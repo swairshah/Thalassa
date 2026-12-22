@@ -20,7 +20,7 @@ export default {
     boarders.forEach((ship, i) => {
       const prize = prizes[Math.floor(i / params.perPrize)];
       if (!prize) return;
-      draw.line(ship, prize, '#7fe0a2');
+      draw.line(ship, prize, '#ffd98a');
       ship.board(prize);
       if (ship.distanceTo(prize) < 60) ship.sprint();
     });

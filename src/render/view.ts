@@ -15,7 +15,7 @@ import { makeOcean, makeShroud, makeSky, Wake } from './ocean';
 import { Crowd, ShipView } from './ships';
 
 /** A mark on the water. `hull` hugs a ship's waterline, `ghost` previews one, `star` marks a place. */
-export interface Mark { k: 'hull' | 'ghost' | 'star'; x: number; z: number; h: number; w: number; l: number; color: string; a?: number }
+export interface Mark { k: 'hull' | 'ghost' | 'star'; x: number; z: number; h: number; w: number; l: number; color: string; a?: number; /** Hull condition, 0 to 1. */ v?: number }
 
 export class View {
   r: THREE.WebGLRenderer; cam = new THREE.PerspectiveCamera(38, 1, 1, 9000); scene = new THREE.Scene();
@@ -64,13 +64,16 @@ export class View {
       fragmentShader: `varying vec4 c, d; varying vec2 p; uniform float uTime; uniform sampler2D uNoise;
         // Signed distance to a hull seen from above: two arcs meeting at bow and stern.
         float hull(vec2 q, float w, float l){ q = abs(q); float k = .5 * (l * l - w * w) / w; return (q.y - l) * k > q.x * l ? length(q - vec2(0., l)) : length(q + vec2(k, 0.)) - k - w; }
-        void main(){ float a; float n = texture2D(uNoise, p * .06 + uTime * .03).g;
+        void main(){ float a; vec3 col = c.rgb * (d.z < .5 ? .8 : 1.25); float n = texture2D(uNoise, p * .06 + uTime * .03).g;
           if (d.z > 1.5) { vec2 q = abs(p) / d.x; float s = 1. - pow(pow(q.x, .55) + pow(q.y, .55), 1.8); a = smoothstep(0., .18, s); }
           else { float M = 3.4, w = d.x - M, l = d.y - M, e = hull(p, w, l);
             if (d.z > .5) { float px = fwidth(e), keel = (1. - smoothstep(.06, .06 + px, abs(p.x))) * step(abs(p.y), l * .55), bow = 1. - smoothstep(.1, .1 + px, abs(abs(p.x) * .8 + p.y - l * .55)); bow *= step(abs(p.x), w * .45);
               a = (1. - smoothstep(.09, .09 + px, abs(e))) * .75 + step(e, 0.) * (.07 + .4 * max(keel, bow)); }
-            else a = smoothstep(-.8, .1, e) * exp(-max(e, 0.) * (1.7 + n * 1.2)) * .5 * (1. - smoothstep(M * .6, M, e)); }
-          if (a < .01) discard; gl_FragColor = vec4(c.rgb * 1.25, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
+            else { // A brushed line from the prow aft, as long as the hull is sound. Dots mark what is lost.
+              float px = fwidth(e), t = (l - p.y) / (2. * l), th = max(mix(.3, .1, clamp(t, 0., 1.)) * (.6 + n * .8), px * .8), k = abs(e - 1.) - th; vec2 o = vec2(mod(p.y, 2.) - 1., e - 1.); k = t < d.w ? k : length(o) - max(.19, px);
+              vec2 b = p - vec2(0., l + 1.9); k = min(k, max(-.7 - b.y + abs(b.x) * .6, abs(b.x) - (1.1 - b.y) * .42)); float ink = 1. - smoothstep(0., px, k);
+              a = .7 * (1. - smoothstep(.12, .12 + px * 1.5, k)); col = mix(vec3(.006, .003, .008), col, ink); a = max(a, ink); } }
+          if (a < .01) discard; gl_FragColor = vec4(col, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
     for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
     S.add(makeOcean(env, this.wake), makeLand(env, w.map), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
@@ -252,7 +255,7 @@ export class View {
   }
   private stepRings() {
     const c = new THREE.Color(); let n = 0;
-    for (const r of this.rings) { if (n >= 400) break; this.ringMesh.setMatrixAt(n, this.m.compose(this.p.set(r.x, this.env.wave(r.x, r.z) + 0.75, r.z), this.q.setFromAxisAngle(this.up, r.h), this.s.set(r.w, 1, r.l))); c.set(r.color); this.ringCol.setXYZW(n, c.r, c.g, c.b, r.a ?? 1); this.ringDim.setXYZW(n++, r.w, r.l, r.k === 'hull' ? 0 : r.k === 'ghost' ? 1 : 2, 0); }
+    for (const r of this.rings) { if (n >= 400) break; this.ringMesh.setMatrixAt(n, this.m.compose(this.p.set(r.x, this.env.wave(r.x, r.z) + 0.75, r.z), this.q.setFromAxisAngle(this.up, r.h), this.s.set(r.w, 1, r.l))); c.set(r.color); this.ringCol.setXYZW(n, c.r, c.g, c.b, r.a ?? 1); this.ringDim.setXYZW(n++, r.w, r.l, r.k === 'hull' ? 0 : r.k === 'ghost' ? 1 : 2, r.v ?? 1); }
     this.s.set(1, 1, 1); this.ringMesh.count = n; this.ringMesh.instanceMatrix.needsUpdate = this.ringCol.needsUpdate = this.ringDim.needsUpdate = true;
   }
 }
