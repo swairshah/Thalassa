@@ -75,7 +75,7 @@ export class View {
 
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.r, rt); this.composer.addPass(new RenderPass(S, this.cam));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.55, 1.15); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.3, 0.5, 1.2); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: 'varying vec2 v; uniform sampler2D tDiffuse; uniform float t; void main(){ vec3 c = texture2D(tDiffuse, v).rgb; float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.1); c = mix(c, c * c * (3. - 2. * c), .28); c += mix(vec3(-.004, .006, .014), vec3(.014, .005, -.012), l); vec2 q = v - .5; c *= 1. - dot(q, q) * .5; c += (fract(sin(dot(v * 917. + t, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .016; gl_FragColor = vec4(c, 1.); }' });
     this.composer.addPass(this.grade); this.resize();
@@ -96,7 +96,7 @@ export class View {
     if (e.k === 'shot' && see(e.x, e.z)) {
       const v = [...this.ships.values()].find((q) => Math.hypot(q.ship.x - e.x, q.ship.z - e.z) < 0.01);
       if (e.kind === 'stone' || e.kind === 'fire') { if (v) v.recoil = 1; }
-      if (e.kind === 'flame') { const L = v?.ship.cls.length ?? 10, x = e.x + Math.sin(e.h) * (L / 2 + 2), z = e.z + Math.cos(e.h) * (L / 2 + 2), d = Math.hypot(e.tx - x, e.tz - z) || 1; for (let i = 0; i < 9; i++) { const sp = 20 + R() * 12; fx.add(x, 3.5 + this.env.wave(x, z), z, { vx: ((e.tx - x) / d) * sp + (R() - 0.5) * 5, vy: 2 - R() * 3, vz: ((e.tz - z) / d) * sp + (R() - 0.5) * 5, life: 0.55 + R() * 0.4, s0: 1, s1: 5.5, r: 5, g: 4, b: 2.4, a: 0.8, add: 1, kind: 1, drag: 0.9 }); } if (R() < 0.6) fx.smoke(e.tx, 3, e.tz, 1.1, 0.06, 0.6); }
+      if (e.kind === 'flame') { const L = v?.ship.cls.length ?? 10, x = e.x + Math.sin(e.h) * (L / 2 + 2), z = e.z + Math.cos(e.h) * (L / 2 + 2), d = Math.hypot(e.tx - x, e.tz - z) || 1; for (let i = 0; i < 9; i++) { const sp = 20 + R() * 12; fx.add(x, 3.5 + this.env.wave(x, z), z, { vx: ((e.tx - x) / d) * sp + (R() - 0.5) * 5, vy: 2 - R() * 3, vz: ((e.tz - z) / d) * sp + (R() - 0.5) * 5, life: 0.55 + R() * 0.4, s0: 1, s1: 5.5, r: 1.5, g: 1.1, b: 0.7, a: 0.5, add: 0.8, kind: 1, drag: 0.9 }); } if (R() < 0.6) fx.smoke(e.tx, 3, e.tz, 1.1, 0.06, 0.6); }
       if (e.kind === 'slam') { fx.splash(e.tx, e.tz, 2.4); this.debris.burst(e.tx, 3, e.tz, 14, 1.2); near(e.tx, e.tz, 0.7); }
     }
     if (e.k === 'impact' && see(e.x, e.z)) {
@@ -136,7 +136,7 @@ export class View {
     const fires: { x: number; y: number; z: number; p: number }[] = [];
     this.stepShips(a, dt, fires); this.stepProjectiles(a, dt, fires); this.stepTowns(dt, fires); this.stepProps(); this.stepRings();
     fires.sort((p, q) => q.p / (60 + Math.hypot(q.x - at.x, q.z - at.z)) - p.p / (60 + Math.hypot(p.x - at.x, p.z - at.z)));
-    const F = env.u.uFires.value as THREE.Vector4[]; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < 5) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 260; } }
+    const F = env.u.uFires.value as THREE.Vector4[]; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < 5) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 130; } }
     const ws = 1.5 + w.wind.strength * 5; fx.update(dt, Math.sin(w.wind.dir) * ws, Math.cos(w.wind.dir) * ws);
     this.debris.update(dt, (x, z) => env.wave(x, z), (x, z) => { if (Math.random() < 0.3) fx.splash(x, z, 0.15); });
     this.wake.render(this.r, dt);

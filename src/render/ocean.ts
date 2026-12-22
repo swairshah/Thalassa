@@ -130,7 +130,7 @@ export function makeOcean(env: Env, wake: Wake) {
 
         // Burning ships light the water around them.
         for (int i = 0; i < ${FIRES}; i++) { vec4 f = uFires[i]; if (f.w <= 0.) continue; vec3 L = f.xyz - vP; float d2 = dot(L, L); L /= sqrt(d2);
-          float s = pow(max(dot(N, normalize(L + V)), 0.), 50.); c += vec3(1., .36, .08) * f.w * (s * 60. + .5 * max(dot(N, L), 0.)) / (d2 * .09 + 9.); }
+          float s = pow(max(dot(N, normalize(L + V)), 0.), 50.); c += vec3(1., .36, .08) * f.w * (s * 16. + .3 * max(dot(N, L), 0.)) / (d2 * .09 + 9.); }
 
         // Foam: surf at the shore, whitecaps, wakes.
         float n1 = texture2D(uNoise, p * .06 + uWind * uTime * .012).g, n2 = texture2D(uNoise, p * .21 - uTime * .01).b, n3 = texture2D(uNoise, p * .013).r;
@@ -181,20 +181,20 @@ export function makeSky(env: Env) {
 
 /** Unexplored water lies under a bank of cloud, built from stacked slices. */
 export function makeShroud(env: Env) {
-  const L = 14, g = new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2);
+  const L = 30, g = new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2);
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { ...env.u, uLayers: { value: L } },
-    vertexShader: `varying vec3 vP; varying float vL; uniform float uLayers; void main(){ vL = float(gl_InstanceID) / (uLayers - 1.); vec4 w = modelMatrix * vec4(position, 1.); w.y = 3. + vL * 27.; vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    vertexShader: `varying vec3 vP; varying float vL; uniform float uLayers; void main(){ vL = float(gl_InstanceID) / (uLayers - 1.); vec4 w = modelMatrix * vec4(position, 1.); w.y = 3. + vL * 24.; vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `#include <common>
       ${COMMON} varying vec3 vP; varying float vL;
-      float dens(vec2 p){ vec2 w = uWind * uTime * .0007; return texture2D(uNoise, p * .0034 + w).r * .62 + texture2D(uNoise, p * .013 - w * 1.7).g * .27 + texture2D(uNoise, p * .045 + w * 3.).b * .11; }
+      float dens(vec2 p){ vec2 w = uWind * uTime * .0007; return texture2D(uNoise, p * .0021 + w).r * .7 + texture2D(uNoise, p * .0062 - w * 1.7).g * .24 + texture2D(uNoise, p * .019 + w * 3.).g * .06; }
       void main(){
         float e = 1. - fow(vP.xz).y; if (e < .02) discard;
         float n = dens(vP.xz), thr = mix(.74, .26, smoothstep(0., .75, e)) + vL * .36 + pow(1. - vL, 6.) * .1;
-        float a = smoothstep(thr, thr + .1, n); if (a < .01) discard;
-        float lit = clamp(.5 + (n - dens(vP.xz + uSun.xz * 9.)) * 4.5 + (vL - .45) * .75, 0., 1.);
+        float a = smoothstep(thr, thr + .07, n); if (a < .01) discard;
+        float lit = clamp(.5 + (n - dens(vP.xz + uSun.xz * 14.)) * 5. + (vL - .45) * .75, 0., 1.);
         vec3 c = mix(uCloudShade * .72, uCloud * .98, lit) + uFlash * .7;
-        gl_FragColor = vec4(haze(c, vP, cameraPosition), a * .62);
+        gl_FragColor = vec4(haze(c, vP, cameraPosition), a * .42);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

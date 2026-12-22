@@ -50,14 +50,14 @@ export class Particles {
   }
 
   smoke(x: number, y: number, z: number, s = 1, dark = 0.12, a = 0.5) { const R = Math.random; this.add(x + R() - 0.5, y, z + R() - 0.5, { vx: R() - 0.5, vy: 2.2 + R() * 2, vz: R() - 0.5, life: 4 + R() * 4.5, s0: 1.6 * s, s1: (8 + R() * 6) * s, r: dark, g: dark * 0.97, b: dark * 0.95, a, drag: 0.35 }); }
-  flame(x: number, y: number, z: number, s = 1) { const R = Math.random; this.add(x, y, z, { vx: (R() - 0.5) * 0.8, vy: 1.6 + R() * 2.4, vz: (R() - 0.5) * 0.8, life: 0.5 + R() * 0.6, s0: (2.4 + R() * 1.2) * s, s1: 0.9 * s, r: 5, g: 4, b: 2.6, a: 0.8, add: 1, kind: 1, drag: 0.4 }); if (R() < 0.12) this.ember(x, y, z); }
+  flame(x: number, y: number, z: number, s = 1) { const R = Math.random; this.add(x, y, z, { vx: (R() - 0.5) * 0.8, vy: 1.6 + R() * 2.4, vz: (R() - 0.5) * 0.8, life: 0.5 + R() * 0.6, s0: (2.4 + R() * 1.2) * s, s1: 0.9 * s, r: 1.15, g: 0.72, b: 0.4, a: 0.5, add: 0.7, kind: 1, drag: 0.4 }); if (R() < 0.12) this.ember(x, y, z); }
   ember(x: number, y: number, z: number, p = 3) { const R = Math.random; this.add(x, y, z, { vx: (R() - 0.5) * p, vy: 2 + R() * p * 1.3, vz: (R() - 0.5) * p, life: 1 + R() * 2, s0: 0.35, s1: 0.12, r: 9, g: 3.2, b: 0.6, add: 1, kind: 2, drag: 0.6, grav: 0.4 }); }
   splash(x: number, z: number, p = 1, y = 0) {
     const R = Math.random;
     for (let i = 0; i < 14 * p + 6; i++) { const a = R() * 6.3, q = R() * 3.4 * p; this.add(x + Math.sin(a) * q * 0.2, y, z + Math.cos(a) * q * 0.2, { vx: Math.sin(a) * q, vy: 5 + R() * 10 * Math.sqrt(p), vz: Math.cos(a) * q, life: 1 + R() * 1.1, s0: 0.8 + p * 0.6, s1: 2.2 + p * 1.8, r: 1.5, g: 1.6, b: 1.65, a: 0.55, grav: 11, drag: 0.3 }); }
     for (let i = 0; i < 6; i++) this.add(x, y + 0.6, z, { vx: (R() - 0.5) * 6, vy: 1, vz: (R() - 0.5) * 6, life: 1.5 + R(), s0: 2, s1: 7 * p, r: 1.3, g: 1.4, b: 1.45, a: 0.2, drag: 1 });
   }
-  blast(x: number, y: number, z: number, p = 1) { const R = Math.random; for (let i = 0; i < 20 * p; i++) this.add(x, y, z, { vx: (R() - 0.5) * 12 * p, vy: R() * 9 * p, vz: (R() - 0.5) * 12 * p, life: 0.4 + R() * 0.5, s0: 2 * p, s1: 5 * p, r: 6, g: 4, b: 2, a: 0.8, add: 1, kind: 1, drag: 2.5 }); for (let i = 0; i < 16 * p; i++) this.ember(x, y, z, 9 * p); for (let i = 0; i < 5 * p; i++) this.smoke(x, y, z, 1.1 * p); }
+  blast(x: number, y: number, z: number, p = 1) { const R = Math.random; for (let i = 0; i < 20 * p; i++) this.add(x, y, z, { vx: (R() - 0.5) * 12 * p, vy: R() * 9 * p, vz: (R() - 0.5) * 12 * p, life: 0.4 + R() * 0.5, s0: 2 * p, s1: 5 * p, r: 1.9, g: 1.3, b: 0.7, a: 0.55, add: 0.85, kind: 1, drag: 2.5 }); for (let i = 0; i < 16 * p; i++) this.ember(x, y, z, 9 * p); for (let i = 0; i < 5 * p; i++) this.smoke(x, y, z, 1.1 * p); }
 }
 
 /** Splintered timber that tumbles, falls, and floats for a while. */

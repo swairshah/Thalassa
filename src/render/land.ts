@@ -51,7 +51,7 @@ function plants(env: Env, map: GameMap) {
     if (y < 2.4) { if (y > -1.2 && y < 1.4 && roll < 0.35) { const s = rng.range(0.5, 2.4); kinds[3].push(m.compose(new THREE.Vector3(x, y - s * 0.3, z), q.setFromEuler(new THREE.Euler(roll * 9, roll * 40, 0)), new THREE.Vector3(s, s * 0.8, s)).clone()); } continue; }
     if (map.harbours.some((h) => Math.hypot(h.x - x, h.z - z) < (h.hq ? 50 : 36))) continue;
     const slope = Math.hypot(map.h(x + 1.5, z) - map.h(x - 1.5, z), map.h(x, z + 1.5) - map.h(x, z - 1.5)) / 3, wood = fbm(x * 0.016, z * 0.016 + 9, 3);
-    if (slope > 0.75) { if (roll < 0.12) { const s = rng.range(0.8, 2.6); kinds[3].push(m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(roll * 90, roll * 140, 0)), new THREE.Vector3(s, s, s)).clone()); } continue; }
+    if (slope > 0.75) { if (roll < 0.03) { const s = rng.range(0.8, 2.6); kinds[3].push(m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(roll * 90, roll * 140, 0)), new THREE.Vector3(s, s, s)).clone()); } continue; }
     if (roll > (wood - 0.36) * 4.2 || y > 38) continue;
     const kind = wood > 0.57 && rng.next() < 0.45 ? 0 : rng.next() < 0.62 ? 1 : 2, s = rng.range(0.75, 1.4);
     kinds[kind].push(m.compose(new THREE.Vector3(x, y - 0.15, z), q.setFromAxisAngle(up, roll * 60), new THREE.Vector3(s, s * rng.range(0.85, 1.2), s)).clone());
@@ -61,7 +61,7 @@ function plants(env: Env, map: GameMap) {
     new Kit().rod([0, 0, 0], [0, 1, 0], 0.12, 0x4a3826).add(new THREE.ConeGeometry(0.62, 2.6, 7), 0x23391d, [0, 1.8, 0]).add(new THREE.ConeGeometry(0.48, 2.6, 7), 0x2b4522, [0, 3, 0]).build(),
     new Kit().rod([0, 0, 0], [0.2, 1.3, 0], 0.17, 0x5b4a38).add(blob(1.15), 0x5c6d3d, [0.2, 1.9, 0], [0, 0, 0], [1.1, 0.75, 1.1]).add(blob(0.8), 0x71804c, [-0.6, 1.6, 0.4], [0, 1, 0], [1, 0.8, 1]).build(),
     new Kit().add(blob(0.7), 0x4a5a2c, [0, 0.3, 0], [0, 0, 0], [1.2, 0.7, 1.2]).build(),
-    new Kit().add(blob(0.9), 0x8d8475).build(),
+    new Kit().add(blob(0.9), 0xa39a88).build(),
   ];
   return geos.map((g, i) => {
     const mesh = new THREE.InstancedMesh(g, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: i === 3 }), { key: 'plant' + i, vertex: i < 2 ? 'transformed.x += sin(uTime * 1.6 + instanceMatrix[3].x * .3 + instanceMatrix[3].z * .2) * .035 * position.y;' : '' }), kinds[i].length);
