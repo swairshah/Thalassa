@@ -1,6 +1,6 @@
-import { BUILDABLE, CLASSES, type Upgrade } from '../sim/defs';
-import { TOWER_DOWN, type World } from '../sim/world';
-import { angTo, clamp, dist, type FactionId, type Guns, type Harbour, type Helm, type Region, type Role, type Ship, type Vec } from '../sim/types';
+import { BUILDABLE, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, type Upgrade } from '../sim/defs';
+import { hold, TOWER_DOWN, type World } from '../sim/world';
+import { angTo, clamp, dist, type Craft, type FactionId, type Guns, type Power, type Harbour, type Helm, type Region, type Role, type Ship, type Vec } from '../sim/types';
 
 export interface Host {
   world: World;
@@ -24,8 +24,9 @@ export class Fleet extends Array<Unit> {
   get bombers() { return this.role('bomber'); }
   get fireships() { return this.role('fire'); }
   get traders() { return this.role('trader'); }
+  get boats() { return this.role('boat'); }
   get flagship() { return this.role('flagship').first; }
-  get warships() { return this.filter((s) => s.role !== 'trader') as Fleet; }
+  get warships() { return this.filter((s) => !civil(s.role)) as Fleet; }
   within(p: Vec, r: number) { need(p, 'within()'); return this.filter((s) => dist(s, p) <= r) as Fleet; }
   inside(region: { contains(p: Vec): boolean } | null) { return (region ? this.filter((s) => region.contains(s)) : new Fleet()) as Fleet; }
   without(...x: (Unit | Unit[] | null | undefined)[]) { const ids = new Set(x.flat().filter(Boolean).map((s) => (s as Unit).id)); return this.filter((s) => !ids.has(s.id)) as Fleet; }
@@ -58,6 +59,9 @@ export class HarbourView {
   get tower() { return this.q.tower; }
   get yard() { return this.q.yard; }
   get market() { return this.q.market; }
+  /** Level of a building here, 0 if it has not been built. */
+  has(b: Upgrade) { if (!BUILDINGS[b]) throw new Error(`Unknown building '${b}'. Try one of: ${Object.keys(BUILDINGS).join(', ')}.`); return this.q[b]; }
+  get building() { return this.mine ? this.q.works?.what ?? null : null; }
   get queue() { return this.mine ? this.q.queue.map((e) => e.cls) : []; }
   get underAttack() { return this.h.world.time - this.q.lastHitAt < 6; }
 }
@@ -99,6 +103,7 @@ export class Unit {
   get docked() { return this.#s.docked; }
   get kills() { return this.#s.kills; }
   get cargo() { return this.#s.cargo ? { kind: this.#s.cargo.kind, amount: this.#s.cargo.amount } : null; }
+  get full() { return (this.#s.cargo?.amount ?? 0) >= hold(this.#s.role) - 0.5; }
   get lastPort() { return this.#s.tradeFrom; }
   get underAttack() { return this.#h.world.time - this.#s.lastHitAt < 4; }
   get attacker(): Unit | null { const a = this.#h.world.get(this.#s.lastHitBy); return a && this.#h.world.sees(this.#h.faction, a) ? view(this.#h, a) : null; }
@@ -143,12 +148,13 @@ export class Unit {
     if (!h.open) this.#guns({ k: 'harbour', id: h.id });
     return this.#helm({ k: 'assault', harbour: h.id });
   }
-  fish(shoal: { id: number } | null) { if (!shoal) return false; return this.#helm({ k: 'fish', shoal: shoal.id }); }
+  fish(shoal: { id: number } | null) { return this.gather(shoal); }
+  gather(shoal: { id: number } | null) { if (!shoal || !civil(this.role)) return false; return this.#helm({ k: 'fish', shoal: shoal.id }); }
   fireAt(t: Unit | HarbourView | null) { if (t == null) return false; return t instanceof HarbourView ? this.#guns({ k: 'harbour', id: t.id }) : this.#guns({ k: 'target', id: this.#foe(t, 'fireAt()').id }); }
   fireAtWill() { return this.#guns({ k: 'free' }); }
   holdFire() { return this.#guns({ k: 'ceasefire' }); }
   sprint(on = true) { const s = this.#s, by = this.#h.by; if (!this.mine || (s.sprint && s.sprint.by !== by)) return false; s.sprint = { v: on, by }; return true; }
-  ammo(kind: 'stone' | 'fire') { const s = this.#s, by = this.#h.by; if (!this.mine || (s.ammoClaim && s.ammoClaim.by !== by)) return false; if (kind !== 'stone' && kind !== 'fire') throw new Error("ammo() takes 'stone' or 'fire'."); s.ammoClaim = { v: kind, by }; return true; }
+  ammo(kind: 'stone' | 'fire' | 'lime') { const s = this.#s, by = this.#h.by; if (!this.mine || (s.ammoClaim && s.ammoClaim.by !== by)) return false; if (!['stone', 'fire', 'lime'].includes(kind)) throw new Error("ammo() takes 'stone', 'fire' or 'lime'."); s.ammoClaim = { v: kind, by }; return true; }
   say(text: string) { if (this.mine) this.#s.say = { text: String(text).slice(0, 40), until: this.#h.world.time + 1.2 }; }
   nearestDock(): HarbourView | null {
     let b: Harbour | null = null, d = Infinity;
@@ -182,7 +188,11 @@ export class WorldView {
   get enemies() { this.#sync(); return this.#enemies; }
   get harbours() { return this.#h.world.harbours.map((q) => new HarbourView(this.#h, q)); }
   get treasures() { return this.#h.world.treasures.filter((t) => this.#h.world.visible(this.#h.faction, t.x, t.z)).map((t) => ({ x: t.x, z: t.z, gold: t.gold })); }
-  get shoals() { return this.#h.world.shoals.map((s) => ({ id: s.id, x: s.x, z: s.z, fish: s.fish })); }
+  #beds(kind: 'fish' | 'amber') { const w = this.#h.world; return w.shoals.filter((s) => s.kind === kind && w.known(this.#h.faction, s)).map((s) => ({ id: s.id, kind, x: s.x, z: s.z, left: s.fish, fish: s.fish })); }
+  /** Fishing grounds and amber beds appear once someone has seen them. */
+  get shoals() { return this.#beds('fish'); }
+  get amber() { return this.#beds('amber'); }
+  explored(p: Vec) { need(p, 'explored()'); return this.#h.world.known(this.#h.faction, p as any); }
   get regions() { return this.#h.faction === 1 ? this.#h.world.regions.map((r) => new RegionView(r)) : []; }
   region(name: string) { return this.regions.find((r) => r.name.toLowerCase() === String(name).toLowerCase()) ?? null; }
   distance(a: Vec, b: Vec) { return dist(need(a, 'distance()'), need(b, 'distance()')); }
@@ -197,6 +207,7 @@ export class RealmView {
   constructor(h: Host) { this.#h = h; }
   get gold() { return this.#h.world.realms[this.#h.faction].gold; }
   get fish() { return this.#h.world.realms[this.#h.faction].fish; }
+  get amber() { return this.#h.world.realms[this.#h.faction].amber; }
   get income() { return this.#h.world.income(this.#h.faction); }
   get fleetCap() { return this.#h.world.fleetCap(this.#h.faction); }
   get harbours() { return this.#h.world.harbours.filter((q) => q.faction === this.#h.faction).map((q) => new HarbourView(this.#h, q)); }
@@ -209,5 +220,9 @@ export class RealmView {
     for (const q of c) if (w.build(f, q, role)) return true;
     return false;
   }
+  /** Fleet upgrades from the Smithy: armour, speed or ram. */
+  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed or ram.`); return this.#h.world.craft(this.#h.faction, what); }
+  /** Powers from the Temple of War: wrath, mending, fury or wind. */
+  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
   upgrade(at: HarbourView, what: Upgrade) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what); }
 }

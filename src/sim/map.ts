@@ -9,8 +9,8 @@ export const NAV = 200;
 export const NCELL = WORLD / NAV;
 
 export interface IslandDef { x: number; z: number; r: number; sx?: number; rot?: number; peak?: number; dry?: number }
-export interface HarbourDef { island: number; angle: number; faction: FactionId; name: string; hq?: boolean; tower?: number; yard?: number; market?: number; garrison?: number }
-export interface MapDef { seed: number; islands: IslandDef[]; harbours: HarbourDef[]; shoals?: Vec[]; chests?: Vec[] }
+export interface HarbourDef { island: number; angle: number; faction: FactionId; name: string; hq?: boolean; tower?: number; yard?: number; market?: number; garrison?: number; moorage?: number; workshop?: number; smithy?: number; sea?: number; war?: number; school?: number }
+export interface MapDef { seed: number; islands: IslandDef[]; harbours: HarbourDef[]; shoals?: Vec[]; amber?: Vec[]; chests?: Vec[] }
 
 export class GameMap {
   height = new Float32Array(HN * HN);
@@ -90,7 +90,7 @@ export class GameMap {
       dock: { x: x + sx * (q + 6), z: z + sz * (q + 6) },
       maxHp: 250 + tower * 200 + (d.hq ? 250 : 0), hp: 250 + tower * 200 + (d.hq ? 250 : 0),
       maxGarrison: d.garrison ?? (d.hq ? 70 : 30), garrison: d.garrison ?? (d.hq ? 70 : 30),
-      tower, yard: d.yard ?? (d.hq ? 1 : 0), market: d.market ?? (d.hq ? 1 : 0),
+      tower, yard: d.yard ?? 0, market: d.market ?? 0, moorage: d.moorage ?? 0, workshop: d.workshop ?? 0, smithy: d.smithy ?? 0, sea: d.sea ?? 0, war: d.war ?? 0, school: d.school ?? 0, works: null,
       reload: 0, lastHitAt: -99, queue: [], rally: null,
     });
   }

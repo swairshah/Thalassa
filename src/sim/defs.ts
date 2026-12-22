@@ -1,4 +1,4 @@
-import type { FactionId, Role, ShipClass, WeaponDef } from './types';
+import type { Building, Craft, FactionId, Power, Price, Role, ShipClass, WeaponDef } from './types';
 
 const W = (w: Partial<WeaponDef> & Pick<WeaponDef, 'kind' | 'range' | 'reload' | 'hull' | 'crew'>): WeaponDef =>
   ({ min: 0, speed: 50, splash: 6, spread: 0.05, volley: 1, ...w });
@@ -8,7 +8,7 @@ export const CLASSES: Record<Role, ShipClass> = {
     role: 'scout', name: 'Pentekonter', plural: 'Scouts', blurb: 'Fast eyes of the fleet. Outruns everything, fights nothing.',
     hull: 95, crew: 14, speed: 17.5, turn: 1.15, accel: 6, length: 13, vision: 165, ram: 0, boarding: 0.6,
     weapons: [W({ kind: 'arrows', range: 46, reload: 2.6, hull: 3, crew: 1.1, volley: 6 })],
-    gold: 120, fish: 40, time: 14, yard: 1,
+    gold: 120, fish: 40, time: 14, yard: 0,
   },
   boarder: {
     role: 'boarder', name: 'Marine Galley', plural: 'Boarders', blurb: 'Sixty hoplites and grapnels. Takes ships and harbours intact.',
@@ -26,18 +26,23 @@ export const CLASSES: Record<Role, ShipClass> = {
     role: 'bomber', name: 'Catapult Barge', plural: 'Bombers', blurb: 'Outranges everything. Helpless when anything gets close.',
     hull: 165, crew: 20, speed: 9.8, turn: 0.55, accel: 2.4, length: 18, vision: 120, ram: 0, boarding: 0.6,
     weapons: [W({ kind: 'stone', range: 112, min: 26, reload: 5.4, hull: 34, crew: 1.6, speed: 38, splash: 7, spread: 0.045 })],
-    gold: 340, fish: 80, time: 30, yard: 2,
+    gold: 340, fish: 80, time: 30, yard: 1,
   },
   fire: {
     role: 'fire', name: 'Fire Siphon', plural: 'Fire ships', blurb: 'Pours burning naphtha at arm’s length. Fire spreads.',
     hull: 150, crew: 18, speed: 15, turn: 1, accel: 5, length: 15, vision: 105, ram: 0, boarding: 0.6,
     weapons: [W({ kind: 'flame', range: 27, reload: 0.25, hull: 2.1, crew: 0.1 })],
-    gold: 320, fish: 100, time: 26, yard: 2,
+    gold: 320, fish: 100, time: 26, yard: 1,
   },
   trader: {
     role: 'trader', name: 'Merchantman', plural: 'Traders', blurb: 'Fishes shoals and runs cargo between harbours.',
     hull: 120, crew: 8, speed: 11.4, turn: 0.75, accel: 3, length: 14, vision: 90, ram: 0, boarding: 0.4,
-    weapons: [], gold: 140, fish: 0, time: 12, yard: 1,
+    weapons: [], gold: 140, fish: 0, time: 12, yard: 0,
+  },
+  boat: {
+    role: 'boat', name: 'Fishing Boat', plural: 'Boats', blurb: 'Small and cheap. Finds and gathers fish and amber.',
+    hull: 55, crew: 4, speed: 13, turn: 1.3, accel: 5, length: 8, vision: 95, ram: 0, boarding: 0.3,
+    weapons: [], gold: 45, fish: 0, time: 6, yard: 0,
   },
   flagship: {
     role: 'flagship', name: 'Royal Quinquereme', plural: 'Flagships', blurb: 'Twin catapults, eighty marines. Nearby ships reload faster.',
@@ -57,7 +62,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   },
 };
 
-export const BUILDABLE: Role[] = ['trader', 'scout', 'boarder', 'ram', 'bomber', 'fire', 'flagship'];
+export const BUILDABLE: Role[] = ['boat', 'trader', 'scout', 'boarder', 'ram', 'bomber', 'fire', 'flagship'];
 
 export const FACTIONS: Record<FactionId, { name: string; adj: string; css: string; primary: number; secondary: number; hull: number }> = {
   0: { name: 'Free Cities', adj: 'neutral', css: '#cfc6ae', primary: 0xd9d0b8, secondary: 0x9a9079, hull: 0x7a5a3c },
@@ -67,12 +72,36 @@ export const FACTIONS: Record<FactionId, { name: string; adj: string; css: strin
   4: { name: 'The Deep', adj: 'monstrous', css: '#4fd6b8', primary: 0x1f6b5c, secondary: 0x89e0c4, hull: 0x1f4a48 },
 };
 
-export const UPGRADES = {
-  tower: { max: 3, cost: [0, 250, 400, 650], name: 'Tower' },
-  yard: { max: 2, cost: [0, 200, 450], name: 'Shipyard' },
-  market: { max: 3, cost: [0, 220, 380, 600], name: 'Market' },
-} as const;
-export type Upgrade = keyof typeof UPGRADES;
+export interface BuildingDef { name: string; max: number; cost: Price[]; time: number; needs?: Building; blurb: string; gives: string }
+const G = (gold: number, amber = 0): Price => ({ gold, amber });
+export const BUILDINGS: Record<Building, BuildingDef> = {
+  moorage: { name: 'Moorage', max: 3, cost: [G(120), G(220, 20), G(360, 40)], time: 14, blurb: 'Covered slips along the quay.', gives: 'Room for 4 more ships, and more ships repair at once.' },
+  yard: { name: 'Shipyard', max: 2, cost: [G(180), G(420, 60)], time: 20, blurb: 'Where warships are laid down.', gives: 'Level 1 builds triremes and marine galleys. Level 2 builds the flagship.' },
+  market: { name: 'Market', max: 3, cost: [G(140), G(260, 20), G(420, 40)], time: 14, blurb: 'Stalls for merchants from every island.', gives: 'More gold every minute, and richer trade.' },
+  workshop: { name: 'Workshop', max: 1, cost: [G(220, 30)], time: 22, needs: 'yard', blurb: 'Timber, sinew and engineers.', gives: 'Catapult barges.' },
+  smithy: { name: 'Smithy', max: 1, cost: [G(200, 40)], time: 22, needs: 'yard', blurb: 'Bronze for hulls and beaks.', gives: 'Armour, speed and ram upgrades for the whole fleet.' },
+  tower: { name: 'Fortress', max: 4, cost: [G(180), G(280, 20), G(420, 50), G(600, 90)], time: 24, blurb: 'Walls and catapults over the harbour.', gives: 'Stronger walls, a larger garrison and faster shots.' },
+  sea: { name: 'Temple of the Sea', max: 1, cost: [G(320, 90)], time: 30, needs: 'workshop', blurb: 'Priests who keep the secret of sea fire.', gives: 'Fire pots, quicklime and fire siphons.' },
+  war: { name: 'Temple of War', max: 1, cost: [G(320, 110)], time: 30, needs: 'smithy', blurb: 'Offerings in amber, answered in battle.', gives: 'Four powers you can call on at sea.' },
+  school: { name: 'Sage School', max: 1, cost: [G(240, 50)], time: 24, blurb: 'Star charts, tides and arguments.', gives: 'Ships see further, and every upgrade costs a quarter less.' },
+};
+export const BUILDING_LIST = Object.keys(BUILDINGS) as Building[];
+export const UPGRADES = BUILDINGS;
+export type Upgrade = Building;
+/** What a ship needs besides the shipyard level in its class. */
+export const SHIP_NEEDS: Partial<Record<Role, Building>> = { bomber: 'workshop', fire: 'sea' };
+export const CRAFTS: Record<Craft, { name: string; max: number; cost: Price[]; blurb: string }> = {
+  armour: { name: 'Bronze plating', max: 3, cost: [G(180, 40), G(300, 80), G(460, 130)], blurb: 'Every hull takes 11% less damage for each level.' },
+  speed: { name: 'Long oars', max: 3, cost: [G(150, 30), G(260, 60), G(400, 110)], blurb: 'Every ship is 6% faster for each level.' },
+  ram: { name: 'Bronze beaks', max: 3, cost: [G(170, 40), G(290, 80), G(440, 130)], blurb: 'Rams hit 22% harder for each level.' },
+};
+export const POWERS: Record<Power, { name: string; amber: number; wait: number; lasts: number; radius: number; blurb: string }> = {
+  wrath: { name: 'Wrath of the Sea', amber: 60, wait: 75, lasts: 0, radius: 42, blurb: 'A great wave breaks over enemy ships at the place you choose.' },
+  mending: { name: 'Mending Tide', amber: 45, wait: 60, lasts: 0, radius: 55, blurb: 'Puts out fires and restores 40% of the hull to your ships nearby.' },
+  fury: { name: 'War Cry', amber: 40, wait: 80, lasts: 25, radius: 0, blurb: 'For 25 seconds your fleet reloads faster and fights harder on deck.' },
+  wind: { name: 'Fair Wind', amber: 25, wait: 60, lasts: 30, radius: 0, blurb: 'For 30 seconds your fleet sails 35% faster.' },
+};
+export const civil = (r: Role) => r === 'trader' || r === 'boat';
 
 export const SHIP_NAMES: Record<FactionId, string[]> = {
   0: ['Wanderer'],

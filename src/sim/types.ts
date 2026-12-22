@@ -1,8 +1,13 @@
 export interface Vec { x: number; z: number }
 export type FactionId = 0 | 1 | 2 | 3 | 4;
-export type Role = 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'flagship' | 'monster';
-export type Ammo = 'stone' | 'fire';
-export type ProjectileKind = 'arrows' | 'bolt' | 'stone' | 'fire';
+export type Role = 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
+export type Ammo = 'stone' | 'fire' | 'lime';
+export type Good = 'gold' | 'fish' | 'amber';
+export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school';
+export type Craft = 'armour' | 'speed' | 'ram';
+export type Power = 'wrath' | 'fury' | 'mending' | 'wind';
+export interface Price { gold: number; amber: number }
+export type ProjectileKind = 'arrows' | 'bolt' | 'stone' | 'fire' | 'lime';
 
 export interface WeaponDef {
   kind: ProjectileKind | 'flame' | 'slam';
@@ -98,7 +103,7 @@ export interface Ship {
   lastHitAt: number;
   lastHitBy: number;
   kills: number;
-  cargo: { kind: 'gold' | 'fish'; amount: number } | null;
+  cargo: { kind: Good; amount: number } | null;
   tradeFrom: number;
   post: Vec;
   say: { text: string; until: number } | null;
@@ -106,7 +111,7 @@ export interface Ship {
   docked: boolean;
 }
 
-export interface Harbour {
+export interface Harbour extends Record<Building, number> {
   id: number;
   name: string;
   faction: FactionId;
@@ -116,9 +121,8 @@ export interface Harbour {
   dir: number;
   hp: number; maxHp: number;
   garrison: number; maxGarrison: number;
-  tower: number;
-  yard: number;
-  market: number;
+  /** The building going up, if any. */
+  works: { what: Building; t: number; total: number; paid: Price } | null;
   reload: number;
   lastHitAt: number;
   queue: { cls: Role; t: number; paid: { gold: number; fish: number } }[];
@@ -140,13 +144,18 @@ export interface Projectile {
 }
 
 export interface Treasure { id: number; x: number; z: number; gold: number; until: number; chest: boolean }
-export interface Shoal { id: number; x: number; z: number; r: number; fish: number }
+/** A place to gather: a fishing ground or an amber bed. `fish` is what is left, whatever the kind. */
+export interface Shoal { id: number; kind: 'fish' | 'amber'; x: number; z: number; r: number; fish: number }
 export interface Region { name: string; x: number; z: number; r: number }
 
 export interface Realm {
   faction: FactionId;
   gold: number;
   fish: number;
+  amber: number;
+  craft: Record<Craft, number>;
+  /** When each power can next be called, and when lasting ones end. */
+  ready: Record<Power, number>; until: Record<Power, number>;
   explored: Uint8Array;
   visible: Uint8Array;
   defeated: boolean;
@@ -165,8 +174,10 @@ export type SimEvent =
   | { k: 'towerDown'; harbour: number }
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'upgraded'; harbour: number; what: string }
+  | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
+  | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }
   | { k: 'treasure'; x: number; z: number; gold: number; faction: FactionId }
-  | { k: 'delivered'; ship: number; amount: number; what: 'gold' | 'fish'; faction: FactionId; x: number; z: number }
+  | { k: 'delivered'; ship: number; amount: number; what: Good; faction: FactionId; x: number; z: number }
   | { k: 'hit'; ship: number; by: number }
   | { k: 'wave'; n: number; of: number }
   | { k: 'message'; text: string; tone?: 'good' | 'bad' };

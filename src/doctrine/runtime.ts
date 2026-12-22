@@ -1,4 +1,6 @@
 import type { World } from '../sim/world';
+import { civil } from '../sim/defs';
+import { hold } from '../sim/world';
 import { dist, type FactionId, type Order, type Ship, type SimEvent, type Vec } from '../sim/types';
 import { Fleet, HarbourView, RealmView, RegionView, Unit, view, WorldView, type Host } from './api';
 import { compile, DoctrineError, locate, resetBudget, type Hooks, type ParamDef } from './compile';
@@ -237,9 +239,14 @@ export class Runtime {
         const p = o.leg ? { x: o.bx, z: o.bz } : { x: o.ax, z: o.az };
         if (dist(s, p) < 14) o.leg = 1 - o.leg;
         const t = foe(90);
-        return helm(t && s.role !== 'trader' ? { k: 'engage', target: t.id } : { k: 'move', ...p, arrive: 6 });
+        return helm(t && !civil(s.role) ? { k: 'engage', target: t.id } : { k: 'move', ...p, arrive: 6 });
       }
-      case 'fish': return helm({ k: 'fish', shoal: o.shoal });
+      case 'fish': {
+        // Gather until full, unload at the nearest dock, go back.
+        const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed) return done();
+        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= hold(s.role) - 0.5), home = w.harbours.filter((h) => h.faction === s.faction).sort((a, b) => dist(a.dock, s) - dist(b.dock, s))[0];
+        return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
+      }
       case 'hold': s.post = { x: s.x, z: s.z }; return helm({ k: 'hold' });
     }
   }
