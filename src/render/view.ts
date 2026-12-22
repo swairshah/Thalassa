@@ -1,3 +1,4 @@
+import { BUILDING_LIST } from '../sim/defs';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -17,6 +18,8 @@ import { Crowd, ShipView } from './ships';
 /** A mark on the water. `hull` hugs a ship's waterline, `ghost` previews one, `star` marks a place. */
 export interface Mark { k: 'hull' | 'ghost' | 'star'; x: number; z: number; h: number; w: number; l: number; color: string; a?: number; /** Hull condition, 0 to 1. */ v?: number }
 
+const w0 = (p: string) => (p === 'mending' ? [1, 6, 4] : p === 'fury' ? [8, 1.4, 0.6] : [4, 5, 7]);
+
 export class View {
   r: THREE.WebGLRenderer; cam = new THREE.PerspectiveCamera(38, 1, 1, 9000); scene = new THREE.Scene();
   env!: Env; w!: World; fx!: Particles; ships = new Map<number, ShipView>();
@@ -25,7 +28,7 @@ export class View {
   tiltBias = 0; shake = 0; rings: Mark[] = []; t = 0; fps = 60; follow: number | null = null;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private shroud!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
   private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute; private ringDim!: THREE.InstancedBufferAttribute;
-  private chests!: THREE.InstancedMesh; private gulls!: THREE.InstancedMesh; private rain: THREE.LineSegments | null = null; private lights: THREE.PointLight[] = []; private nextBolt = 4;
+  private chests!: THREE.InstancedMesh; private lumps!: THREE.InstancedMesh; private gulls!: THREE.InstancedMesh; private rain: THREE.LineSegments | null = null; private lights: THREE.PointLight[] = []; private nextBolt = 4; private sky!: THREE.HemisphereLight; private dome!: THREE.Object3D; private sheen: THREE.WebGLRenderTarget | null = null; private taken = 0;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private up = new THREE.Vector3(0, 1, 0);
 
   constructor(public canvas: HTMLCanvasElement) {
@@ -39,20 +42,27 @@ export class View {
     this.composer?.setPixelRatio(pr); this.composer?.setSize(w, h);
   }
 
+  /** The sky as the materials reflect it. Taken again as the hours pass. */
+  private reflect() {
+    const S = this.scene, pm = new THREE.PMREMGenerator(this.r), only = new THREE.Scene(), old = this.sheen; only.add(this.dome);
+    this.sheen = pm.fromScene(only, 0.02, 1, 300); S.environment = this.sheen.texture; S.environmentIntensity = 0.55; S.add(this.dome); pm.dispose(); old?.dispose(); this.taken = this.env.hour;
+  }
+
   start(w: World, sky: Sky) {
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { if (!(o.material as THREE.Material).userData.keep) (o.material as THREE.Material).dispose(); } });
     this.scene.clear(); this.ships.clear(); this.towns = []; this.lights = []; this.wake?.dispose(); this.env?.dispose(); this.follow = null; this.rain = null;
     this.w = w; const env = (this.env = new Env(sky, w.map, w.wind.dir)), d = env.def, S = this.scene;
     this.r.toneMappingExposure = d.exposure;
     const dome = makeSky(env); S.add(dome);
-    const pm = new THREE.PMREMGenerator(this.r), only = new THREE.Scene(); only.add(dome); S.environment = pm.fromScene(only, 0.02, 1, 300).texture; S.environmentIntensity = 0.55; S.add(dome); pm.dispose();
+    this.dome = dome; this.reflect();
     const sun = (this.sun = new THREE.DirectionalLight(d.sunCol, d.sunPow)); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35; S.add(sun, sun.target);
-    S.add(new THREE.HemisphereLight(d.ambient, d.ground, d.ambPow * 0.75));
+    this.sky = new THREE.HemisphereLight(d.ambient, d.ground, d.ambPow * 0.75); S.add(this.sky);
     this.wake = new Wake(); this.fx = new Particles(env); this.crowd = new Crowd(env);
     const std = (o: THREE.MeshStandardMaterialParameters, key: string) => tint(env, new THREE.MeshStandardMaterial(o), { key });
     this.debris = new Debris(std({ color: 0x6b4c30, roughness: 0.9 }, 'debris'));
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.count = 0; q.frustumCulled = false; q.castShadow = true; S.add(q); return q; };
     this.stones = inst(new THREE.IcosahedronGeometry(0.6, 1), std({ color: 0x6d675c, roughness: 0.95 }, 'stone'), 256);
+    this.lumps = inst(new THREE.DodecahedronGeometry(0.9, 0), std({ color: 0xff9a1c, roughness: 0.18, metalness: 0.1, emissive: 0xc25a00, emissiveIntensity: 0.9, flatShading: true }, 'amber'), 400);
     this.shafts = inst(new THREE.BoxGeometry(0.09, 0.09, 1), std({ color: 0x3b2c1c }, 'shaft'), 2000);
     this.ropes = inst(new THREE.CylinderGeometry(0.06, 0.06, 1, 4).rotateX(Math.PI / 2), std({ color: 0xc8b48a }, 'rope'), 256);
     this.chests = inst(new Kit().box(1.8, 1.1, 1.2, 0x8a5a2c, [0, 0.2, 0]).box(1.9, 0.18, 1.3, 0xffc83a, [0, 0.75, 0]).add(new THREE.SphereGeometry(0.7, 8, 5, 0, 7, 0, 1.57), 0xffc83a, [0, 0.75, 0], [0, 0, 0], [1, 0.6, 0.7]).build(), std({ vertexColors: true, roughness: 0.4, metalness: 0.4, emissive: 0x6a4200, emissiveIntensity: 0.8 }, 'chest'), 128);
@@ -110,7 +120,7 @@ export class View {
     const R = Math.random;
     if (e.k === 'shot' && see(e.x, e.z)) {
       const v = [...this.ships.values()].find((q) => Math.hypot(q.ship.x - e.x, q.ship.z - e.z) < 0.01);
-      if (e.kind === 'stone' || e.kind === 'fire') { if (v) v.recoil = 1; }
+      if (e.kind === 'stone' || e.kind === 'fire' || e.kind === 'lime') { if (v) v.recoil = 1; }
       if (e.kind === 'flame') { const L = v?.ship.cls.length ?? 10, x = e.x + Math.sin(e.h) * (L / 2 + 2), z = e.z + Math.cos(e.h) * (L / 2 + 2), d = Math.hypot(e.tx - x, e.tz - z) || 1; for (let i = 0; i < 9; i++) { const sp = 20 + R() * 12; fx.add(x, 3.5 + this.env.wave(x, z), z, { vx: ((e.tx - x) / d) * sp + (R() - 0.5) * 5, vy: 2 - R() * 3, vz: ((e.tz - z) / d) * sp + (R() - 0.5) * 5, life: 0.55 + R() * 0.4, s0: 1, s1: 5.5, r: 1.5, g: 1.1, b: 0.7, a: 0.5, add: 0.8, kind: 1, drag: 0.9 }); } if (R() < 0.6) fx.smoke(e.tx, 3, e.tz, 1.1, 0.06, 0.6); }
       if (e.kind === 'slam') { fx.splash(e.tx, e.tz, 2.4); this.debris.burst(e.tx, 3, e.tz, 14, 1.2); near(e.tx, e.tz, 0.7); }
     }
@@ -119,10 +129,16 @@ export class View {
       const land = this.w.map.h(e.x, e.z) > 0;
       if (e.hit || land) { this.debris.burst(e.x, 3, e.z, 11); for (let i = 0; i < 6; i++) fx.smoke(e.x, 2, e.z, 0.7, 0.5, 0.4); near(e.x, e.z, 0.35); } else { fx.splash(e.x, e.z, 1.35); this.wake.stamp(e.x, e.z, 0, 9, 9, 1); }
       if (e.kind === 'fire') fx.blast(e.x, 2, e.z, 1);
+      if (e.kind === 'lime') for (let i = 0; i < 26; i++) { const q = R() * 6.3, v = 2 + R() * 7; fx.add(e.x, 2 + R() * 2, e.z, { vx: Math.sin(q) * v, vy: 1 + R() * 3, vz: Math.cos(q) * v, life: 2 + R() * 2, s0: 1.2, s1: 6, r: 1.6, g: 1.65, b: 1.4, a: 0.34 }); }
     }
     if (e.k === 'ram' && see(e.x, e.z)) { this.debris.burst(e.x, 2, e.z, 34, 1.2); fx.splash(e.x, e.z, 1.9); near(e.x, e.z, 1.1); const v = this.ships.get(e.target); if (v) v.heel += 0.35 * v.roll; }
     if (e.k === 'sunk' && see(e.x, e.z)) { fx.splash(e.x, e.z, 1.8); this.debris.burst(e.x, 2, e.z, 26); near(e.x, e.z, 0.5); if (this.w.byId.get(e.ship)?.burning) fx.blast(e.x, 3, e.z, 1.4); }
     if (e.k === 'towerDown') { const h = this.w.harbours[e.harbour]; for (let i = 0; i < 26; i++) fx.smoke(h.x + (R() - 0.5) * 24, 4 + R() * 9, h.z + (R() - 0.5) * 16, 1.6, 0.5, 0.6); this.debris.burst(h.x, 14, h.z, 40, 1.5); near(h.x, h.z, 1.2); }
+    if (e.k === 'power') {
+      const own = w0(e.what), n = e.what === 'wrath' ? 90 : 60;
+      if (e.what === 'wrath') { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283 * 3, r = 5 + (i / n) * 38; fx.splash(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 2.6 + R() * 1.6); this.wake.stamp(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0, 15, 15, 1); } this.env.flash = 0.7; near(e.x, e.z, 1.6); }
+      else for (const s of this.w.fleet(e.faction)) { if (e.what === 'mending' && Math.hypot(s.x - e.x, s.z - e.z) > 55) continue; for (let i = 0; i < 18; i++) { const q = R() * 6.3; fx.add(s.x + Math.sin(q) * s.cls.length * 0.4, 1, s.z + Math.cos(q) * s.cls.length * 0.4, { vy: 3 + R() * 6, life: 1.2 + R(), s0: 0.9, s1: 0.2, r: own[0], g: own[1], b: own[2], add: 1, kind: 2 }); } }
+    }
     if (e.k === 'treasure' && e.faction === 1) for (let i = 0; i < 26; i++) fx.add(e.x, 1, e.z, { vx: (R() - 0.5) * 7, vy: 5 + R() * 7, vz: (R() - 0.5) * 7, life: 1 + R(), s0: 0.5, s1: 0.2, r: 7, g: 4.6, b: 1, add: 1, kind: 2, grav: 9 });
   }
 
@@ -146,7 +162,8 @@ export class View {
     if (Math.abs(o.right - span) > span * 0.06) { o.left = o.bottom = -span; o.right = o.top = span; o.near = 1; o.far = 1400; o.updateProjectionMatrix(); }
     const fxx = Math.round((at.x - Math.sin(at.yaw) * span * 0.25) / snap / 8) * snap * 8, fz = Math.round((at.z - Math.cos(at.yaw) * span * 0.25) / snap / 8) * snap * 8;
     this.sun.target.position.set(fxx, 0, fz); this.sun.position.copy(this.sun.target.position).addScaledVector(env.u.uSun.value, 600);
-    this.sun.intensity = env.def.sunPow + env.flash * 5;
+    this.sun.intensity = env.def.sunPow + env.flash * 5; this.sun.color.setHex(env.def.sunCol); this.sky.color.setHex(env.def.ambient); this.sky.groundColor.setHex(env.def.ground); this.sky.intensity = env.def.ambPow * 0.75; this.r.toneMappingExposure = env.def.exposure;
+    if (Math.abs(env.hour - this.taken) > 0.7) this.reflect();
 
     const fires: { x: number; y: number; z: number; p: number }[] = [];
     this.stepShips(a, dt, fires); this.stepProjectiles(a, dt, fires); this.stepTowns(dt, fires); this.stepProps(); this.stepRings();
@@ -221,9 +238,9 @@ export class View {
     for (const p of this.w.projectiles) {
       const u = clamp((p.t + (a - 1) * 0.05) / p.dur, 0, 1), x = lerp(p.x0, p.x1, u), z = lerp(p.z0, p.z1, u), y = p.y0 * (1 - u) + 1.5 * u + p.apex * 4 * u * (1 - u);
       if (!this.w.visible(1, x, z)) continue;
-      if (p.kind === 'stone' || p.kind === 'fire') {
+      if (p.kind === 'stone' || p.kind === 'fire' || p.kind === 'lime') {
         if (ns < 256) this.stones.setMatrixAt(ns++, this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(new THREE.Euler(p.t * 6, p.t * 4, 0)), this.s.set(1.1, 1.1, 1.1)));
-        if (p.kind === 'fire') { fires.push({ x, y, z, p: 0.8 }); if (dt > 0) for (let i = 0; i < 2; i++) fx1(this.fx, x, y, z, R); } else if (R() < dt * 16) this.fx.add(x, y, z, { life: 0.7, s0: 0.7, s1: 1.8, r: 0.7, g: 0.7, b: 0.7, a: 0.14 });
+        if (p.kind === 'fire') { fires.push({ x, y, z, p: 0.8 }); if (dt > 0) for (let i = 0; i < 2; i++) fx1(this.fx, x, y, z, R); } else if (p.kind === 'lime') { if (dt > 0) this.fx.add(x, y, z, { life: 1.3, s0: 0.8, s1: 3, r: 1.5, g: 1.55, b: 1.35, a: 0.4 }); } else if (R() < dt * 16) this.fx.add(x, y, z, { life: 0.7, s0: 0.7, s1: 1.8, r: 0.7, g: 0.7, b: 0.7, a: 0.14 });
       } else {
         dir.set((p.x1 - p.x0), p.apex * 4 * (1 - 2 * u) - p.y0, (p.z1 - p.z0)).normalize(); this.q.setFromUnitVectors(Zp, dir); const n = p.kind === 'bolt' ? 1 : p.volley, big = p.kind === 'bolt' ? 1.8 : 1;
         for (let i = 0; i < n && na < 2000; i++) { const o = i * 2.4 + p.id, rr = n > 1 ? 0.7 + (i % 4) * 0.8 : 0; this.shafts.setMatrixAt(na++, this.m.compose(this.p.set(x + Math.sin(o) * rr, y + Math.cos(o * 1.7) * rr * 0.6, z + Math.cos(o) * rr), this.q, this.s.set(big, big, 1.5 * big))); }
@@ -234,7 +251,7 @@ export class View {
 
   private stepTowns(dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
     this.w.harbours.forEach((h, i) => {
-      const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, h.tower, h.yard, h.market, ruined].join(), t = this.towns[i];
+      const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, ruined].join(), t = this.towns[i];
       if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
       const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
@@ -248,9 +265,10 @@ export class View {
     const { w, env, t } = this; let n = 0;
     for (const c of w.treasures) if (n < 128 && w.visible(1, c.x, c.z)) this.chests.setMatrixAt(n++, this.m.compose(this.p.set(c.x, env.wave(c.x, c.z) + 0.2, c.z), this.q.setFromEuler(new THREE.Euler(Math.sin(t + c.id) * 0.2, c.id + t * 0.2, Math.cos(t * 1.2) * 0.2)), this.s.set(1.5, 1.5, 1.5)));
     this.chests.count = n; this.chests.instanceMatrix.needsUpdate = true; n = 0;
-    const spots = [...w.shoals.map((s) => ({ x: s.x, z: s.z, k: 7 })), ...w.harbours.map((h) => ({ x: h.dock.x, z: h.dock.z, k: 3 }))];
+    const spots = [...w.shoals.filter((s) => s.kind === 'fish').map((s) => ({ x: s.x, z: s.z, k: 7 })), ...w.harbours.map((h) => ({ x: h.dock.x, z: h.dock.z, k: 3 }))];
     for (const s of spots) { if (!w.visible(1, s.x, s.z)) continue; for (let i = 0; i < s.k && n < 60; i++) { const a = t * (0.32 + (i % 3) * 0.06) + i * 2.2, r = 9 + ((i * 5) % 14), y = 12 + (i % 4) * 4 + Math.sin(t * 0.7 + i) * 2, flap = Math.sin(t * 7 + i * 2) > -0.2 ? 1 + Math.sin(t * 11 + i) * 1.6 : 0.4; this.gulls.setMatrixAt(n++, this.m.compose(this.p.set(s.x + Math.sin(a) * r, y, s.z + Math.cos(a) * r), this.q.setFromAxisAngle(this.up, a + Math.PI / 2), this.s.set(1, flap, 1))); } }
-    for (const s of w.shoals) if (w.visible(1, s.x, s.z) && Math.random() < 0.1 * Math.min(1, s.fish / 200)) { const a = Math.random() * 6.3, r = Math.random() * 15; this.fx.splash(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0.12); this.wake.stamp(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0, 3, 3, 0.5); }
+    this.lumps.count = 0; for (const s of w.shoals) if (s.kind === 'amber' && w.known(1, s)) for (let i = 0; i < 26; i++) { const q = i * 2.4, r = 2 + Math.sqrt(i) * 2.5; if (i > 25 * (s.fish / 500) + 2) break; const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r; this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, env.wave(x, z) + 0.12, z), this.q.setFromEuler(new THREE.Euler(i, i * 2 + t * 0.15, Math.sin(t + i) * 0.3)), this.s.setScalar(0.75 + (i % 4) * 0.28))); } this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
+    for (const s of w.shoals) if (s.kind === 'fish' && w.visible(1, s.x, s.z) && Math.random() < 0.1 * Math.min(1, s.fish / 200)) { const a = Math.random() * 6.3, r = Math.random() * 15; this.fx.splash(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0.12); this.wake.stamp(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0, 3, 3, 0.5); }
     this.s.set(1, 1, 1); this.gulls.count = n; this.gulls.instanceMatrix.needsUpdate = true;
   }
   private stepRings() {

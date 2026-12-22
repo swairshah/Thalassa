@@ -15,6 +15,36 @@ export const SKIES: Record<Sky, SkyDef> = {
   storm: { sun: [34, -2.4], sunCol: 0xc8d8dc, sunPow: 1.5, zenith: 0x26343e, horizon: 0x7d9094, ambient: 0x8ea6b0, ground: 0x3c4444, ambPow: 1.15, deep: 0x06222b, shallow: 0x2c7470, haze: 0.0013, sea: 1.75, cloud: 0x9fb0b4, cloudShade: 0x36454e, glow: 0.4, exposure: 1.1, overcast: 0.85, fire: 0.75 },
 };
 
+const at = (base: Sky, o: Partial<SkyDef>): SkyDef => ({ ...SKIES[base], ...o });
+const NIGHT = at('dusk', { sun: [42, 1.9], sunCol: 0xa9c0ff, sunPow: 1.5, zenith: 0x070d24, horizon: 0x22335a, ambient: 0x6c86c4, ground: 0x23253c, ambPow: 1.25, deep: 0x03102a, shallow: 0x135468, haze: 0.0007, sea: 0.7, cloud: 0x66749c, cloudShade: 0x1b2342, glow: 0.7, exposure: 1.25, overcast: 0.25, fire: 1 });
+/** The day, hour by hour. The sun fades out before the moon takes its place, so shadows never swing. */
+const DAY: [number, SkyDef][] = [
+  [4.4, { ...NIGHT, sun: [48, 0.9], sunPow: 0 }], [4.5, at('dusk', { sun: [3, -0.3], sunPow: 0, zenith: 0x1c2c5c, horizon: 0x7a6d86 })], [6, at('dusk', { sun: [9, 0], sunCol: 0xffb27a, zenith: 0x35589a, horizon: 0xf0b48e, deep: 0x08304e, fire: 0.7 })],
+  [8.5, at('morning', { sun: [30, 0.45] })], [12, at('noon', { sun: [55, 1.1] })], [15.5, at('noon', { sun: [42, 1.9] })], [18.2, at('dusk', {})], [19.4, at('dusk', { sun: [3, 2.9], sunPow: 0, zenith: 0x141d46, horizon: 0x6a4a66, exposure: 1.2 })],
+  [19.5, { ...NIGHT, sun: [36, 2.6], sunPow: 0 }], [20.6, NIGHT], [27.4, { ...NIGHT, sun: [48, 0.9] }],
+];
+/** Seconds of play in a full day. */
+export const DAY_LENGTH = 480;
+const FIRST: Record<Sky, number> = { morning: 7.5, noon: 10.5, dusk: 17.6, storm: 11 };
+export const hourAt = (sky: Sky, t: number) => (FIRST[sky] + (t * 24) / DAY_LENGTH) % 24;
+const COLOURS = new Set(['sunCol', 'zenith', 'horizon', 'ambient', 'ground', 'deep', 'shallow', 'cloud', 'cloudShade']);
+const ca = new THREE.Color(), cb = new THREE.Color();
+function blend(a: SkyDef, b: SkyDef, k: number): SkyDef {
+  const o: Record<string, unknown> = {};
+  for (const [n, v] of Object.entries(a)) {
+    const w = (b as unknown as Record<string, unknown>)[n];
+    o[n] = n === 'sun' ? [0, 1].map((i) => a.sun[i] + (b.sun[i] - a.sun[i]) * k) : COLOURS.has(n) ? ca.setHex(v as number).lerp(cb.setHex(w as number), k).getHex() : (v as number) + ((w as number) - (v as number)) * k;
+  }
+  return o as unknown as SkyDef;
+}
+export function skyAt(sky: Sky, hour: number): SkyDef {
+  const h = hour < 4.4 ? hour + 24 : hour, next = DAY.findIndex(([q]) => q > h), i = next < 0 ? DAY.length - 1 : next - 1, a = DAY[i], b = DAY[i + 1] ?? [28.4, DAY[0][1]], d = blend(a[1], b[1], (h - a[0]) / (b[0] - a[0]));
+  return sky === 'storm' ? { ...blend(SKIES.storm, d, 0.55 * nightAt(hour)), sun: SKIES.storm.sun } : d;
+}
+const ramp = (a: number, b: number, v: number) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+export const nightAt = (h: number) => (h > 12 ? ramp(18.6, 20.4, h) : 1 - ramp(4.2, 6, h));
+export const duskAt = (h: number) => (h > 12 ? ramp(15.8, 18, h) * (1 - ramp(18.8, 20.4, h)) : ramp(4.2, 5.4, h) * (1 - ramp(6.4, 8.5, h)));
+
 const WAVES = 6;
 export const FIRES = 8;
 const LEN = [118, 71, 43, 27, 17, 11];
@@ -63,9 +93,10 @@ export class Env {
   private fog = new Uint8Array(VIS * VIS * 4);
   private fogF = new Float32Array(VIS * VIS * 2);
   flash = 0;
+  hour = 12; night = 0;
 
   constructor(public sky: Sky, map: GameMap, wind: number) {
-    const d = (this.def = SKIES[sky]);
+    const d = (this.def = skyAt(sky, (this.hour = hourAt(sky, 0)))); this.night = nightAt(this.hour);
     const e = (d.sun[0] * Math.PI) / 180;
     const sun = new THREE.Vector3(Math.cos(e) * Math.sin(d.sun[1]), Math.sin(e), Math.cos(e) * Math.cos(d.sun[1]));
     const rng = new Rng(4);
@@ -80,13 +111,18 @@ export class Env {
       uAmb: { value: col(d.ambient).multiplyScalar(d.ambPow) }, uDeep: { value: col(d.deep) }, uShallow: { value: col(d.shallow) }, uCloud: { value: col(d.cloud) }, uCloudShade: { value: col(d.cloudShade) },
       uHaze: { value: d.haze }, uGlow: { value: d.glow }, uSea: { value: d.sea }, uOvercast: { value: d.overcast }, uFlash: { value: 0 }, uWind: { value: new THREE.Vector2(Math.sin(wind), Math.cos(wind)) },
       uWaves: { value: this.waves }, uNoise: { value: t.noise }, uRipple: { value: t.ripple },
-      uHeight: { value: tex(height, HN, THREE.RedFormat, THREE.FloatType) }, uFog: { value: tex(this.fog, VIS, THREE.RGBAFormat, THREE.UnsignedByteType) }, uFogOn: { value: 1 },
+      uHeight: { value: tex(height, HN, THREE.RedFormat, THREE.FloatType) }, uFog: { value: tex(this.fog, VIS, THREE.RGBAFormat, THREE.UnsignedByteType) }, uFogOn: { value: 1 }, uNight: { value: this.night },
       uFires: { value: Array.from({ length: FIRES }, () => new THREE.Vector4(0, 0, 0, 0)) },
     };
   }
 
   update(t: number, dt: number, w: World, instant = false) {
-    this.u.uTime.value = t;
+    this.u.uTime.value = t; this.hour = hourAt(this.sky, w.time); this.u.uNight.value = this.night = nightAt(this.hour);
+    const d = (this.def = skyAt(this.sky, this.hour)), u = this.u, e = (d.sun[0] * Math.PI) / 180;
+    u.uSun.value.set(Math.cos(e) * Math.sin(d.sun[1]), Math.sin(e), Math.cos(e) * Math.cos(d.sun[1]));
+    u.uSunCol.value.setHex(d.sunCol).multiplyScalar(d.sunPow); u.uAmb.value.setHex(d.ambient).multiplyScalar(d.ambPow);
+    u.uZenith.value.setHex(d.zenith); u.uHorizon.value.setHex(d.horizon); u.uDeep.value.setHex(d.deep); u.uShallow.value.setHex(d.shallow); u.uCloud.value.setHex(d.cloud); u.uCloudShade.value.setHex(d.cloudShade);
+    u.uHaze.value = d.haze; u.uGlow.value = d.glow; u.uOvercast.value = d.overcast;
     this.flash *= Math.exp(-dt * 7);
     this.u.uFlash.value = this.flash;
     const r = w.realms[1], k = instant ? 1 : 1 - Math.exp(-dt * 2.2), F = this.fogF, B = this.fog;
@@ -108,7 +144,7 @@ export class Env {
 }
 
 export const COMMON = /* glsl */ `
-uniform float uTime, uHaze, uGlow, uSea, uOvercast, uFlash, uFogOn;
+uniform float uTime, uHaze, uGlow, uSea, uOvercast, uFlash, uFogOn, uNight;
 uniform vec3 uSun, uSunCol, uZenith, uHorizon, uAmb, uDeep, uShallow, uCloud, uCloudShade;
 uniform vec2 uWind;
 uniform sampler2D uNoise, uRipple, uHeight, uFog;
@@ -143,7 +179,7 @@ vec3 shroud(vec3 c, vec2 p){
 `;
 
 /** Patches a built-in material with atmospheric haze, drifting cloud shadow and fog of war. */
-export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean; bump?: string } = {}): T {
+export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean; bump?: string; glow?: string } = {}): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env.u, o.uniforms ?? {});
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime;\n${o.vertexHead ?? ''}`)
@@ -161,6 +197,7 @@ export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: str
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(bh) * r1 + dFdy(bh) * r2)); }` : ''}`)
       .replace('#include <opaque_fragment>', `
         outgoingLight *= mix(1., cloudShadow(vWp.xz), .7);
+        ${o.glow ? `outgoingLight += ${o.glow};` : ''}
         ${o.shroud === false ? '' : 'outgoingLight = shroud(outgoingLight, vWp.xz);'}
         outgoingLight = haze(outgoingLight, vWp, cameraPosition);
         #include <opaque_fragment>`);
