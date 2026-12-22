@@ -37,7 +37,7 @@ export default {
     if (alarm && invaders.length) return this.fight(army, invaders, world);
 
     // Commit once strong enough, and call it off when the fleet is spent.
-    if (!mem.goal && army.strength >= params.mass) {
+    if (mem.goal === undefined && army.strength >= params.mass) {
       const from = army.center;
       mem.goal = ports.filter((h) => !h.mine)
         .sort((a, b) => world.distance(a, from) * (a.neutral ? 0.6 : 1) - world.distance(b, from) * (b.neutral ? 0.6 : 1))[0]?.id;

@@ -538,7 +538,7 @@ export class World {
         s.docked = s.speed < 6;
         const calm = this.time - s.lastHitAt > 4 ? 1 : 0.3;
         if (s.docked) {
-          s.hull = Math.min(s.maxHull, s.hull + (5 + s.maxHull * 0.018) * DT * calm);
+          s.hull = Math.min(s.maxHull, s.hull + (5 + s.maxHull * 0.018) * DT * calm * this.slip(s, h));
           s.crew = Math.min(s.maxCrew, s.crew + 1.8 * DT * calm);
           s.burning = Math.max(0, s.burning - 3 * DT);
         }
@@ -548,6 +548,11 @@ export class World {
       }
       if (s.role === 'trader' && s.speed < 6 && !this.hostile(s.faction, h.faction)) this.unload(s, h);
     }
+  }
+  /** A dock mends a few ships at full speed. More than that and they share the shipwrights. */
+  private slip(s: Ship, h: Harbour) {
+    let n = 0; for (const q of this.ships) if (q.alive && q.docked && q.faction === s.faction && q.hull < q.maxHull && dist(q, h.dock) <= DOCK_RANGE) n++;
+    return Math.min(1, (1 + h.yard) / Math.max(1, n));
   }
   private hostileNear(h: Harbour) { return this.time - h.lastHitAt < 3; }
 

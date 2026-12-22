@@ -18,6 +18,11 @@ export interface Mission {
   outcome(w: World): { won: boolean; text: string } | null;
 }
 
+const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => s.role !== 'trader');
+/** The last stragglers give up instead of being chased across the map. */
+const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
+const since = new WeakMap<World, { bare: number; relief: number }>();
+
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
   const ships = roles.map((r) => w.spawn(r, f, at, face));
   const slots = w.formation(ships, at, face);
@@ -42,7 +47,7 @@ const waves: Role[][] = [
   ['fire', 'fire', 'ram', 'ram', 'boarder'],
   ['bomber', 'bomber', 'boarder', 'boarder', 'ram', 'ram'],
   ['fire', 'fire', 'fire', 'bomber', 'bomber', 'boarder', 'boarder', 'ram'],
-  ['flagship', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'fire'],
+  ['flagship', 'ram', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'boarder', 'bomber', 'bomber', 'fire', 'fire'],
 ];
 const GATES: Vec[] = [{ x: -430, z: -300 }, { x: 430, z: -330 }, { x: 0, z: -450 }];
 const WAVE_GAP = 75;
@@ -71,7 +76,7 @@ export const MISSIONS: Mission[] = [
       { text: 'Break the Persian squadron', done: !w.fleet(2).length, progress: `${w.fleet(2).length} left` },
       { text: 'Capture at least two ships', done: w.realms[1].captured >= 2, progress: `${w.realms[1].captured}/2` },
     ],
-    outcome: (w) => !w.fleet(2).length ? { won: true, text: 'The strait is yours. The survivors will tell Susa what they saw.' }
+    outcome: (w) => routed(w) ? { won: true, text: 'The strait is yours. The survivors will tell Susa what they saw.' }
       : !w.fleet(1).filter((s) => s.role !== 'trader').length ? { won: false, text: 'The last Greek hull slid under at dusk.' } : null,
   },
   {
@@ -104,7 +109,14 @@ export const MISSIONS: Mission[] = [
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
       w.realms[1].gold = 900; w.realms[1].fish = 320; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 40 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
+      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 32 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
+    },
+    tick(w) {
+      const s = since.get(w) ?? { bare: w.time, relief: 0 }; since.set(w, s); if (warships(w, 2).length) s.bare = w.time;
+      if (s.relief < 2 && w.time > 240 && w.harbours[0].faction === 1 && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
+        s.relief++; const d = w.harbours[0].dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
+        w.emit({ k: 'message', text: 'The League has sent a relief squadron to Naxos', tone: 'good' });
+      }
     },
     objectives: (w) => [
       { text: 'Capture Halikarnassos', done: w.harbours[1].faction === 1 },
@@ -112,6 +124,7 @@ export const MISSIONS: Mission[] = [
       { text: 'Silence the raiders at Gull Rock', done: w.harbours[2].faction !== 3 },
     ],
     outcome: (w) => w.harbours[1].faction === 1 ? { won: true, text: 'Halikarnassos has fallen. The islands are free, and they owe you a statue.' }
+      : w.time - (since.get(w)?.bare ?? w.time) > 45 && w.harbours.filter((h) => h.faction === 1).length >= 4 && warships(w, 1).length >= 8 ? { won: true, text: 'Persia has no fleet left to fight with. Halikarnassos opens its gates.' }
       : !w.harbours.some((h) => h.faction === 1) ? { won: false, text: 'Naxos burns. The League has no harbour left to sail from.' } : null,
   },
   {
@@ -148,7 +161,7 @@ export const MISSIONS: Mission[] = [
       ];
     },
     outcome: (w) => w.harbours[0].faction !== 1 ? { won: false, text: 'Salamis is lost, and the city with it.' }
-      : w.realms[2].built >= waves.length && !w.fleet(2).length ? { won: true, text: 'The storm clears on empty water. Everyone got out.' } : null,
+      : w.realms[2].built >= waves.length && routed(w) ? { won: true, text: 'The storm clears on empty water. Everyone got out.' } : null,
   },
   {
     id: 'proving', title: 'Proving Grounds', kicker: 'Doctrine sandbox', sky: 'noon',
