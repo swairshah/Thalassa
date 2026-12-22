@@ -1,3 +1,4 @@
+import { civil } from './defs';
 import type { Runtime } from '../doctrine/runtime';
 import type { MapDef } from './map';
 import { World } from './world';
@@ -18,7 +19,7 @@ export interface Mission {
   outcome(w: World): { won: boolean; text: string } | null;
 }
 
-const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => s.role !== 'trader');
+const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.role));
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
 const since = new WeakMap<World, { bare: number; relief: number }>();
@@ -77,7 +78,7 @@ export const MISSIONS: Mission[] = [
       { text: 'Capture at least two ships', done: w.realms[1].captured >= 2, progress: `${w.realms[1].captured}/2` },
     ],
     outcome: (w) => routed(w) ? { won: true, text: 'The strait is yours. The survivors will tell Susa what they saw.' }
-      : !w.fleet(1).filter((s) => s.role !== 'trader').length ? { won: false, text: 'The last Greek hull slid under at dusk.' } : null,
+      : !w.fleet(1).filter((s) => !civil(s.role)).length ? { won: false, text: 'The last Greek hull slid under at dusk.' } : null,
   },
   {
     id: 'cyclades', title: 'War for the Cyclades', kicker: 'Full campaign map', sky: 'morning',

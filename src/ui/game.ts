@@ -1,3 +1,4 @@
+import { civil } from '../sim/defs';
 import { Runtime, DIRECT, type Assignment } from '../doctrine/runtime';
 import { FACTIONS, BUILDABLE, CLASSES, UPGRADES, type Upgrade } from '../sim/defs';
 import { HALF, WORLD } from '../sim/map';
@@ -48,7 +49,7 @@ export class Game {
   start(m: Mission, play = true) {
     this.m = m; this.w = startMission(m, this.rt); this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
     if (!play) { this.rt.assign('board-and-bombard'); this.rt.assign('repair-when-hurt'); }
-    const f = this.w.fleet(1).filter((s) => s.role !== 'trader'), c = this.mid(f); this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
+    const f = this.w.fleet(1).filter((s) => !civil(s.role)), c = this.mid(f); this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
     this.chart = this.survey();
     document.body.classList.toggle('playing', play); $('modebar').classList.add('hide'); if (play) $('menu').classList.add('hide');
   }
@@ -145,7 +146,7 @@ export class Game {
   private harbourAt(p: Vec) { return this.w.harbours.find((h) => dist(p, h) < 32 || dist(p, { x: h.x - Math.sin(h.dir) * 22, z: h.z - Math.cos(h.dir) * 22 }) < 26); }
   private pick(d: { x: number; y: number; at: Vec; moved: boolean; shift: boolean }, e: PointerEvent) {
     if (!d.shift) this.sel.clear();
-    if (d.moved) { const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b), [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b); const hit = this.w.fleet(1).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }), war = hit.filter((s) => s.role !== 'trader'); for (const s of war.length ? war : hit) this.sel.add(s.id); this.port = null; return; }
+    if (d.moved) { const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b), [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b); const hit = this.w.fleet(1).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }), war = hit.filter((s) => !civil(s.role)); for (const s of war.length ? war : hit) this.sel.add(s.id); this.port = null; return; }
     const s = this.under(e.clientX, e.clientY, (q) => q.faction === 1); if (s) { const now = performance.now(); this.port = null; if (this.lastClick.id === s.id && now - this.lastClick.t < 350) for (const q of this.w.fleet(1)) { if (q.role === s.role && this.view.project(q.x, 0, q.z).on) this.sel.add(q.id); } else if (d.shift && this.sel.has(s.id)) this.sel.delete(s.id); else this.sel.add(s.id); this.lastClick = { t: now, id: s.id }; return; }
     const h = this.harbourAt(d.at); this.port = h ? h.id : null;
   }
@@ -158,7 +159,7 @@ export class Game {
     if (to) { const dx = to.x - at.x, dz = to.z - at.z, L = Math.hypot(dx, dz); return this.sail({ x: at.x + dx / 2, z: at.z + dz / 2 }, Math.atan2(-dz, dx) + (this.facing(at, to) ? 0 : Math.PI), q, false, this.sel.size > 1 ? L : undefined); }
     const foe = x >= 0 ? this.under(x, y, (s) => s.faction !== 1) : undefined; if (foe) { this.ping(foe, RED); return this.order((s) => ({ k: s.role === 'boarder' && foe.role !== 'monster' ? 'board' : s.role === 'ram' ? 'ram' : 'attack', target: foe.id }), q); }
     const h = this.harbourAt(at); if (h) { this.ping(h.dock, h.faction === 1 ? GOLD : RED); return this.order(() => (h.faction === 1 ? { k: 'repair', harbour: h.id } : { k: 'assault', harbour: h.id }), q); }
-    const sh = this.w.shoals.find((s) => dist(s, at) < 20); if (sh && this.ships().every((s) => s.role === 'trader')) { this.ping(sh, '#9be3ea'); return this.order(() => ({ k: 'fish', shoal: sh.id }), q); }
+    const sh = this.w.shoals.find((s) => dist(s, at) < 20); if (sh && this.ships().every((s) => civil(s.role))) { this.ping(sh, '#9be3ea'); return this.order(() => ({ k: 'fish', shoal: sh.id }), q); }
     this.sail(at, undefined, q);
   }
   /** A dragged line faces away from where the ships are coming from. */
@@ -186,7 +187,7 @@ export class Game {
       case 'repair': this.order((s) => { const p = this.w.harbours.filter((q) => q.faction === 1).sort((x, y) => dist(x, s) - dist(y, s))[0]; return p ? { k: 'repair', harbour: p.id } : null; }); break;
       case 'shape': this.shape = SHAPES[(SHAPES.indexOf(this.shape) + 1) % 3]; break;
       case 'ammo': { const fire = this.rt.assignments.find((q) => q.doctrine.id === 'fire-pots'); if (fire) this.rt.unassign(fire); else { if (!this.rt.library.has('fire-pots')) this.rt.define('fire-pots', `export default {\n  name: 'Fire Pots',\n  description: 'Catapults throw burning pots instead of stone.',\n  roles: ['bomber', 'flagship'],\n  priority: 90,\n  tick(ship) { ship.ammo('fire'); },\n};\n`, true); this.rt.assign('fire-pots'); } break; }
-      case 'pickship': { const id = Number(d.id); if (ev?.shiftKey) this.sel.delete(id); else { this.sel = new Set([id]); } break; } case 'role': this.port = null; this.sel = new Set(this.w.fleet(1).filter((s) => (d.v === 'war' ? s.role !== 'trader' : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
+      case 'pickship': { const id = Number(d.id); if (ev?.shiftKey) this.sel.delete(id); else { this.sel = new Set([id]); } break; } case 'role': this.port = null; this.sel = new Set(this.w.fleet(1).filter((s) => (d.v === 'war' ? !civil(s.role) : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
       case 'build': if (h && !this.w.build(1, h, d.v as Role)) this.say(this.w.canBuild(1, h, d.v as Role) ?? '', 'bad'); break; case 'cancel': if (h) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) this.w.upgrade(1, h, d.v as Upgrade); break;
       case 'sheet': { const v: Sheet = d.v === 'orders' || d.v === 'add' ? d.v : Number(d.v); this.show(this.sheet === v ? null : v); break; } case 'set': this.set(d.k!, d.v === 'true' ? true : d.v === 'false' ? false : d.n ? Number(d.n) : d.v ?? null); break;
       case 'assign': { const doc = this.rt.library.get(d.id!)!, needs = Object.values(doc.hooks?.params ?? {}).some((p) => p.type === 'region'); const fleet = !!doc.hooks?.admiral || !this.sel.size; const x = this.rt.assign(d.id!, { ships: fleet ? undefined : this.sel }); if (x.priority < DIRECT && !fleet) for (const s of this.ships()) s.orders = []; this.show(null); this.hinted.doctrine = true; this.say(`${doc.name} assigned to ${fleet ? 'the whole fleet' : `${this.sel.size} ship${this.sel.size > 1 ? 's' : ''}`}`, 'good'); if (needs && !this.w.regions.length) this.setMode('region'); break; }
@@ -258,7 +259,7 @@ export class Game {
     this.put('cmd', q); $('quill').classList.toggle('hide', !!port); const h = s.length ? `Write to ${s.length === 1 ? s[0].name : `these ${s.length} ships`}` : 'Write to the whole fleet', i = this.quill, hint = document.activeElement === i ? EXAMPLE : h; if (i.placeholder !== hint) i.placeholder = hint;
   }
   private yard(h: Harbour) {
-    const w = this.w, own = h.faction === 1, head = `<div class="head"><h3>${h.name}</h3><p>${FACTIONS[h.faction].name}. Walls <em>${Math.ceil(h.hp)}</em> of ${h.maxHp}, garrison <em>${Math.ceil(h.garrison)}</em> of ${h.maxGarrison}.</p>${own ? `<p>${(Object.keys(UPGRADES) as Upgrade[]).map((u) => { const c = w.upgradeCost(h, u); return `<button class="act" data-act="upgrade" data-v="${u}" ${c === null || w.realms[1].gold < c ? 'disabled' : ''}>${UPGRADES[u].name} ${h[u]}${c === null ? ', finished' : `, raise for ${c} gold`}</button>`; }).join('')}</p>` : ''}</div>`; if (!own) return head;
+    const w = this.w, own = h.faction === 1, head = `<div class="head"><h3>${h.name}</h3><p>${FACTIONS[h.faction].name}. Walls <em>${Math.ceil(h.hp)}</em> of ${h.maxHp}, garrison <em>${Math.ceil(h.garrison)}</em> of ${h.maxGarrison}.</p>${own ? `<p>${(Object.keys(UPGRADES) as Upgrade[]).map((u) => { const c = w.upgradeCost(h, u); return `<button class="act" data-act="upgrade" data-v="${u}" ${c === null || w.realms[1].gold < c.gold ? 'disabled' : ''}>${UPGRADES[u].name} ${h[u]}${c === null ? ', finished' : `, raise for ${c.gold} gold${c.amber ? ` and ${c.amber} amber` : ''}`}</button>`; }).join('')}</p>` : ''}</div>`; if (!own) return head;
     const queue = h.queue.length ? h.queue.map((x, i) => { const v = i ? 0 : Math.round((1 - x.t / CLASSES[x.cls].time) * 40) / 40; return `<button data-act="cancel" data-v="${i}" data-tip="Cancel and refund">${svg(80, 54, `<g transform="translate(6 6) scale(1.1)">${hull(x.cls, v, '#ffd77a', `q${i}`, 1.2)}</g>`)}<i>${i ? 'waiting' : `${Math.ceil(x.t)} s`}</i></button>`; }).join('') : '<i>The slipway is empty. Choose a hull to lay it down. Right-click the sea to set where new ships gather.</i>';
     const wd = Math.min(180, (innerWidth - 48) / BUILDABLE.length), k = Math.min(2, wd / 80);
     return `<div class="slip">${head}<div class="queue">${queue}</div></div><div class="row">${BUILDABLE.map((r, i) => { const c = CLASSES[r], cost = w.price(1, r), no = w.canBuild(1, h, r); return `<button class="hullb" data-act="build" data-v="${r}" ${no ? 'disabled' : ''} style="width:${wd.toFixed(0)}px" data-tip="${esc(c.blurb)}${cost.gold > c.gold ? ` Price includes ${cost.gold - c.gold} gold for missing provisions.` : ''}${no ? ` ${esc(no)}.` : ''}">${svg(70 * k, 44 * k, `<g transform="scale(${k.toFixed(2)}) translate(3 3)">${hull(r, 1, BONE, `y${r}`, 1.1)}</g>`)}<span><em>${i + 1}</em> ${c.name}</span><small>${cost.gold} gold${cost.fish ? `, ${cost.fish} provisions` : ''}</small></button>`; }).join('')}</div>`;

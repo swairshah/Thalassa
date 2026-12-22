@@ -14,6 +14,7 @@ const SPEC: Record<Exclude<Role, 'monster'>, { beam: number; free: number; masts
   ram: { beam: 1.75, free: 2.1, masts: 1, oars: 16, rows: 2, crew: 14 },
   bomber: { beam: 2.9, free: 1.8, masts: 1, oars: 9, rows: 1, crew: 10 },
   fire: { beam: 1.7, free: 1.6, masts: 1, oars: 12, rows: 1, crew: 8 },
+  boat: { beam: 1.1, free: 0.9, masts: 1, oars: 4, rows: 1, crew: 3 },
   trader: { beam: 2.7, free: 2.2, masts: 1, oars: 2, rows: 1, crew: 5 },
   flagship: { beam: 3, free: 2.8, masts: 2, oars: 20, rows: 3, crew: 36 },
 };
@@ -54,7 +55,7 @@ function model(role: Exclude<Role, 'monster'>, faction: FactionId, L: number): M
   }
   // Stern ornament and prow.
   const sy = top(0), sz = Z(0);
-  if (role !== 'trader') {
+  if (role !== 'trader' && role !== 'boat') {
     for (const e of [-0.3, 0, 0.3]) k.tube([[e, sy - 0.3, sz + 0.6], [e * 1.2, sy + 1.2, sz - 0.7], [e * 1.4, sy + 2.7, sz - 0.4], [e * 1.8, sy + 3.3 + Math.abs(e), sz + 0.9]], 0.13, e ? f.secondary : f.primary, 12);
     k.tube([[0, top(1) - 0.7, Z(1) - 0.4], [0, top(1) + 0.9, Z(1) + 0.5], [0, top(1) + 1.9, Z(1) + 0.1]], 0.16, f.secondary, 10);
   } else { k.tube([[0, sy - 0.4, sz + 0.5], [0, sy + 1.4, sz - 0.6], [0, sy + 2.2, sz + 0.3]], 0.2, 0x6b4a2e, 10); k.tube([[0, top(1) - 0.6, Z(1) - 0.3], [0, top(1) + 0.8, Z(1) + 0.4]], 0.2, 0x6b4a2e, 6); }
