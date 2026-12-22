@@ -1,3 +1,4 @@
+import type { Building, Harbour } from '../sim/types';
 import { BUILDING_LIST } from '../sim/defs';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -112,6 +113,10 @@ export class View {
     return { x: clamp(o.x + v.x * t, -495, 495), z: clamp(o.z + v.z * t, -495, 495) };
   }
   /** Half-width of a ship including its oars' inner sweep, for waterline marks. */
+  /** Where each building of a harbour stands, or would stand. */
+  sites(h: Harbour): [Building, { x: number; y: number; z: number }][] {
+    const c = Math.cos(h.dir), s = Math.sin(h.dir); return Object.entries((this.towns[h.id]?.g.userData.sites ?? {}) as Record<Building, { x: number; y: number; z: number }>).map(([b, l]) => [b as Building, { x: h.x + l.x * c + l.z * s, y: l.y, z: h.z - l.x * s + l.z * c }]);
+  }
   beamOf(id: number) { return this.ships.get(id)?.model?.beam ?? 6; }
   heightOf(id: number) { return this.ships.get(id)?.root.position.y ?? 0; }
 

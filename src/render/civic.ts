@@ -47,6 +47,14 @@ export function civic(k: Kit, what: Building, l: Lot, colour: number) {
     // Armillary sphere on the roof ridge.
     k.surface = 0; k.rod(L(0, 4.6, -1.6), L(0, 6.2, -1.6), 0.14, BRONZE); for (const a of [0, 1.05, 2.1]) k.add(new THREE.TorusGeometry(1.2, 0.09, 6, 26), BRONZE, L(0, 7.2, -1.6), [a, l.r + a, 0]);
   }
+  // Quayside works are modelled with the harbour itself. These stand in for them in the build menu.
+  else if (what === 'yard') {
+    box(3, 8.4, 0.5, 9, DARK, 0, 0.4, 0); for (const e of [-3.6, 3.6]) for (let i = 0; i < 4; i++) column(e, -3.6 + i * 2.4, 0.5, 3.6); roof(8, 8.6, 1.9, 0, 4.2, -0.2); as(4); for (let i = 0; i < 9; i++) for (const e of [-1, 1]) k.rod(L(0, 1, -3 + i * 0.95), L(e * 1.7 * Math.sin(0.5 + i * 0.27), 2.7, -3 + i * 0.95), 0.11, 0xb58a58); k.rod(L(0, 1, -3.6), L(0, 1.2, 5.4), 0.2, WOOD);
+  } else if (what === 'market') {
+    for (let i = 0; i < 3; i++) { const x = (i - 1) * 3.2, z = i % 2 ? 1.2 : -0.8; as(4); for (const a of [-1.2, 1.2]) for (const b of [-1, 1]) k.rod(L(x + a, 0.4, z + b), L(x + a, b > 0 ? 2.6 : 3.2, z + b), 0.09, WOOD); box(4, 2.2, 0.9, 1, WOOD, x, 0.9, z + 0.4); for (let q = 0; q < 6; q++) as(0).box(0.46, 0.08, 2.7, q % 2 ? 0xf4ead6 : i % 2 ? 0x2f6f88 : colour, L(x - 1.15 + q * 0.46, 2.95, z), [0.26, l.r, 0]); for (let q = 0; q < 5; q++) as(0).add(new THREE.SphereGeometry(0.24, 8, 6), [0xd8662a, 0x8aa544, 0xe2b254][q % 3], L(x - 0.8 + q * 0.4, 1.5, z + 0.5)); }
+  } else if (what === 'tower') {
+    box(3, 5.6, 9, 5.6, STONE, 0, 4.4, 0); box(3, 6.2, 1.2, 6.2, DARK, 0, 0.6, 0); box(3, 6.4, 0.6, 6.4, CREAM, 0, 9, 0); for (const e of [-1, 1]) for (const a of [-2.5, 0, 2.5]) { box(3, 1.3, 1.2, 0.6, STONE, a, 9.8, e * 2.9); box(3, 0.6, 1.2, 1.3, STONE, e * 2.9, 9.8, a); } box(0, 1.7, 4.4, 0.1, colour, 0, 5.8, 2.86); for (const e of [-1.9, 1.9]) box(0, 0.3, 1.2, 0.1, 0x1a1612, e, 5, 2.84); for (const e of [-1, 1]) box(3, 5, 4.4, 1.6, STONE, e * 5, 1.8, -0.6);
+  }
   k.surface = 0; if (what === 'workshop' || what === 'smithy') k.box(1, 1.7, 0.08, colour, L(what === 'workshop' ? -4.2 : -3.8, 3.1, what === 'workshop' ? 3.8 : 3.48), rot);
 }
 

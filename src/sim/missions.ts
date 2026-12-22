@@ -63,7 +63,7 @@ export const MISSIONS: Mission[] = [
         { x: -230, z: -40, r: 125, sx: 1.2, rot: 0.6, peak: 46 }, { x: 245, z: 30, r: 130, sx: 1.25, rot: -0.5, peak: 54 },
         { x: -330, z: 300, r: 90, peak: 30 }, { x: 330, z: -300, r: 95, peak: 34 }, { x: 40, z: -20, r: 26, peak: 16 }, { x: -120, z: 270, r: 34, peak: 12 },
       ],
-      harbours: [{ island: 2, angle: 1.9, faction: 1, name: 'Aulis', hq: true, tower: 1 }],
+      harbours: [{ island: 2, angle: 1.9, faction: 1, name: 'Aulis', hq: true, tower: 1, yard: 1, workshop: 1, sea: 1, market: 1 }],
       shoals: [{ x: 60, z: 330 }], chests: [{ x: 90, z: 110 }, { x: -330, z: -330 }],
     },
     setup(w, r) {
@@ -138,12 +138,12 @@ export const MISSIONS: Mission[] = [
         { x: 0, z: 330, r: 150, sx: 1.7, rot: 0, peak: 60 }, { x: -280, z: 40, r: 88, sx: 1.2, rot: 0.8, peak: 40 }, { x: 290, z: 20, r: 92, sx: 1.2, rot: -0.7, peak: 44 },
         { x: -90, z: -190, r: 38, peak: 22 }, { x: 130, z: -230, r: 42, peak: 26 },
       ],
-      harbours: [{ island: 0, angle: Math.PI, faction: 1, name: 'Salamis', hq: true, tower: 2, yard: 2, workshop: 1, market: 1 }, { island: 1, angle: 1.9, faction: 1, name: 'Megara' }, { island: 2, angle: -1.9, faction: 1, name: 'Phaleron' }],
+      harbours: [{ island: 0, angle: Math.PI, faction: 1, name: 'Salamis', hq: true, tower: 2, yard: 2, workshop: 1, market: 1, sea: 1, smithy: 1, war: 1 }, { island: 1, angle: 1.9, faction: 1, name: 'Megara' }, { island: 2, angle: -1.9, faction: 1, name: 'Phaleron' }],
       shoals: [{ x: -120, z: 100 }, { x: 120, z: 110 }], amber: [{ x: -60, z: 130 }, { x: 180, z: 130 }, { x: -170, z: -60 }], chests: [{ x: 0, z: -300 }],
     },
     setup(w, r) {
       group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);
-      w.realms[1].gold = 700; w.realms[1].fish = 400;
+      w.realms[1].amber = 160; w.realms[1].gold = 700; w.realms[1].fish = 400;
       defaults(r); mind(r, 2, 'onslaught');
     },
     tick(w) {
@@ -171,12 +171,12 @@ export const MISSIONS: Mission[] = [
     map: {
       seed: 42,
       islands: [{ x: -330, z: 260, r: 105, peak: 36 }, { x: 330, z: -260, r: 105, peak: 36 }, { x: 60, z: 40, r: 30, peak: 18 }, { x: -260, z: -260, r: 60, peak: 24 }, { x: 270, z: 270, r: 60, peak: 24 }],
-      harbours: [{ island: 0, angle: 1.9, faction: 1, name: 'Academy', hq: true, yard: 2 }, { island: 1, angle: -1.3, faction: 2, name: 'Rival', hq: true, yard: 2 }],
-      shoals: [{ x: -120, z: 260 }],
+      harbours: [{ island: 0, angle: 1.9, faction: 1, name: 'Academy', hq: true, yard: 2, moorage: 3, workshop: 1, smithy: 1, sea: 1, war: 1, school: 1, market: 2 }, { island: 1, angle: -1.3, faction: 2, name: 'Rival', hq: true, yard: 2, workshop: 1, smithy: 1, sea: 1, war: 1 }],
+      shoals: [{ x: -120, z: 260 }], amber: [{ x: 60, z: 240 }],
     },
     setup(w, r) {
       group(w, 1, { x: -90, z: 150 }, 2.4, ['boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber']);
-      w.revealed = true; w.realms[1].gold = 99999; w.realms[1].fish = 99999;
+      w.revealed = true; w.realms[1].amber = 9999; w.realms[1].gold = 99999; w.realms[1].fish = 99999;
       defaults(r); mind(r, 2, 'onslaught');
     },
     objectives: () => [{ text: 'Experiment', done: false }],
