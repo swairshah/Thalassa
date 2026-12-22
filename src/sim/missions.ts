@@ -111,7 +111,7 @@ export const MISSIONS: Mission[] = [
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
       w.realms[1].gold = 420; w.realms[1].fish = 120; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 32 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
+      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 54 }); mind(r, 3, 'raiders', { rest: 270 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 300 } });
     },
     tick(w) {
       const s = since.get(w) ?? { bare: w.time, relief: 0 }; since.set(w, s); if (warships(w, 2).length) s.bare = w.time;

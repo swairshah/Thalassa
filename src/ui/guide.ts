@@ -15,6 +15,7 @@ export function guide(w: World): Step | null {
   if (!amber.length) return { title: 'find amber', how: 'Amber lies in golden patches on the water. Send the scout into the dark to look for it.', select: ['scout'] };
   if (boats < (war < 2 && !has('workshop') ? 5 : 2)) return { title: 'put more boats to work', how: 'Build Fishing Boats in the town. They gather fish and amber by themselves.', progress: boats / 5, tab: 'ships', focus: 'boat' };
   if (r.amber < 40 && !has('smithy') && !has('workshop')) return { title: 'gather amber', how: 'Select your boats and right-click the amber patch to send them all there.', progress: r.amber / 40, at: near(amber), select: ['boat'] };
+  const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
   if (war < 4) return { title: 'build your first warships', how: 'Triremes ram. Marine Galleys board. Four of them will hold off a raid.', progress: war / 4, tab: 'ships', focus: war % 2 ? 'boarder' : 'ram' };
   if (!has('workshop')) return raise('workshop', 'build a Workshop', 'It makes Catapult Barges, which knock down harbour walls.');
   const free = w.harbours.filter((h) => h.faction === 0), taken = w.harbours.filter((h) => h.faction === 1).length;
@@ -23,6 +24,7 @@ export function guide(w: World): Step | null {
   if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Choose armour, speed or rams at the Smithy.', tab: 'smithy' };
   if (!has('war')) return raise('war', 'build a Temple of War', 'Its powers turn battles: a great wave, a healing tide, a war cry and a fair wind.');
   if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'It gives your catapults fire pots and quicklime, and unlocks Fire Siphons.');
-  if (war < 14) return { title: 'gather a war fleet', how: 'Halikarnassos is well defended. Bring at least fourteen warships.', progress: war / 14, tab: 'ships', focus: 'bomber' };
+  if (war < 14 && full && home.moorage < 3) return raise('moorage', 'make room for more ships', 'Your fleet is at its limit. A Moorage holds four more ships.');
+  if (war < 14 && !full) return { title: 'gather a war fleet', how: 'Halikarnassos is well defended. Bring at least fourteen warships.', progress: war / 14, tab: 'ships', focus: 'bomber' };
   const foe = w.harbours.find((h) => h.faction === 2); return foe ? { title: `attack ${foe.name}`, how: 'Bring catapults for the walls and marines to land. Keep a power ready.', at: foe, select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] } : null;
 }

@@ -64,7 +64,7 @@ export default {
       m.look = null;
       for (let n = 0; n < 12 && !m.look; n++) {
         const a = Math.random() * Math.PI * 2, r = 70 + n * 22, p = { x: ship.x + Math.sin(a) * r, z: ship.z + Math.cos(a) * r };
-        if (Math.abs(p.x) < 460 && Math.abs(p.z) < 460 && world.isWater(p) && !world.explored(p)) m.look = p;
+        if (Math.abs(p.x) < 460 && Math.abs(p.z) < 460 && world.isWater(p) && !world.explored(p) && (n > 8 || !ship.nearestDock() || world.distance(p, ship.nearestDock()) < 230)) m.look = p;
       }
       m.until = world.time + 40;
     }

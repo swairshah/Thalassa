@@ -68,3 +68,4 @@ body.editing :is(#rail, #orders, #sheet, #time) { display: none; } body.editing 
 #tip { position: absolute; pointer-events: none; padding: 7px 11px; max-width: 280px; z-index: 9; background: var(--stone-lit); color: var(--ink); box-shadow: 0 2px 0 var(--side), 0 6px 14px var(--cast); }
 @media (max-width: 1320px) { #top .w { display: none; } #orders { width: 420px; } .bd .n { font-size: 14px; } .bd .p { font-size: 14px; } .bd img { height: 74px; } .sh { min-width: 66px; } #base { gap: 12px; } #base .w { width: 108px; } nav button { padding: 0 9px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.x { width: 20px; line-height: 20px; text-align: center; font-size: 18px; color: var(--red); } .x:hover { background: var(--red); color: #fff3e2; }

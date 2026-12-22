@@ -140,8 +140,8 @@ export class View {
     if (e.k === 'sunk' && see(e.x, e.z)) { fx.splash(e.x, e.z, 1.8); this.debris.burst(e.x, 2, e.z, 26); near(e.x, e.z, 0.5); if (this.w.byId.get(e.ship)?.burning) fx.blast(e.x, 3, e.z, 1.4); }
     if (e.k === 'towerDown') { const h = this.w.harbours[e.harbour]; for (let i = 0; i < 26; i++) fx.smoke(h.x + (R() - 0.5) * 24, 4 + R() * 9, h.z + (R() - 0.5) * 16, 1.6, 0.5, 0.6); this.debris.burst(h.x, 14, h.z, 40, 1.5); near(h.x, h.z, 1.2); }
     if (e.k === 'power') {
-      const own = w0(e.what), n = e.what === 'wrath' ? 90 : 60;
-      if (e.what === 'wrath') { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283 * 3, r = 5 + (i / n) * 38; fx.splash(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 2.6 + R() * 1.6); this.wake.stamp(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0, 15, 15, 1); } this.env.flash = 0.7; near(e.x, e.z, 1.6); }
+      const own = w0(e.what), n = 34;
+      if (e.what === 'wrath') { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283 * 3, r = 5 + (i / n) * 38; fx.splash(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0.9 + R() * 0.7); this.wake.stamp(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0, 15, 15, 1); } this.env.flash = 0.7; near(e.x, e.z, 1.6); }
       else for (const s of this.w.fleet(e.faction)) { if (e.what === 'mending' && Math.hypot(s.x - e.x, s.z - e.z) > 55) continue; for (let i = 0; i < 18; i++) { const q = R() * 6.3; fx.add(s.x + Math.sin(q) * s.cls.length * 0.4, 1, s.z + Math.cos(q) * s.cls.length * 0.4, { vy: 3 + R() * 6, life: 1.2 + R(), s0: 0.9, s1: 0.2, r: own[0], g: own[1], b: own[2], add: 1, kind: 2 }); } }
     }
     if (e.k === 'treasure' && e.faction === 1) for (let i = 0; i < 26; i++) fx.add(e.x, 1, e.z, { vx: (R() - 0.5) * 7, vy: 5 + R() * 7, vz: (R() - 0.5) * 7, life: 1 + R(), s0: 0.5, s1: 0.2, r: 7, g: 4.6, b: 1, add: 1, kind: 2, grav: 9 });
