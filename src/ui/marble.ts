@@ -83,7 +83,7 @@ export function ship(role: Role, o: { off?: boolean; fire?: boolean } = {}) {
 // ---------- stone through the day
 const NAMES = ['stone', 'stone-lit', 'stone-low', 'side', 'recess', 'ground', 'ink', 'soft', 'red', 'violet', 'cast'];
 const pal = (s: string) => s.split(' ').map((h) => new THREE.Color().setHex(parseInt(h, 16), THREE.LinearSRGBColorSpace));
-const DAYLIGHT = pal('eeebe4 ffffff d3cdc1 968d80 c0b8ab 6f675d 2b2723 574f47 981d12 51388f 04222a'), DUSK = pal('f1d8c0 ffeed8 dcb698 a37c69 cba58d 7a5848 33201a 62443a 941a10 4b2f83 1c0812'), NIGHT = pal('93a5c4 bccbe6 7286a8 46587a 7487a4 36455f 0a1120 1b2840 69090c 32196c 02040c');
+const DAYLIGHT = pal('d6cdbd e8e0d1 bcb19e 85796a a89c8a 625950 241f1b 483f37 8c180f 472f82 04222a'), DUSK = pal('f1d8c0 ffeed8 dcb698 a37c69 cba58d 7a5848 33201a 62443a 941a10 4b2f83 1c0812'), NIGHT = pal('93a5c4 bccbe6 7286a8 46587a 7487a4 36455f 0a1120 1b2840 69090c 32196c 02040c');
 const q = new THREE.Color();
 /** Colours the marble for the hour: white by day, warm at dusk, moonlit at night. Dark letters stay readable throughout. */
 export function light(hour: number) {
