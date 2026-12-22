@@ -99,17 +99,18 @@ export const MISSIONS: Mission[] = [
         { island: 6, angle: -1.2, faction: 0, name: 'Seriphos' }, { island: 7, angle: 1.5, faction: 0, name: 'Amorgos' },
       ],
       shoals: [{ x: -130, z: 210 }, { x: -230, z: 160 }, { x: 180, z: -200 }, { x: 160, z: 150 }, { x: -160, z: -170 }],
+      amber: [{ x: -200, z: 250 }, { x: -60, z: 130 }, { x: -260, z: 70 }, { x: 210, z: -200 }, { x: 330, z: -90 }, { x: 90, z: 190 }],
       chests: [{ x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
     },
     setup(w, r) {
       const home = w.harbours[0].dock;
-      group(w, 1, { x: home.x + 55, z: home.z - 10 }, 1.2, ['trader', 'trader', 'scout', 'ram', 'boarder']);
+      group(w, 1, { x: home.x + 55, z: home.z - 10 }, 1.2, ['boat', 'boat', 'boat', 'trader', 'scout']);
       const en = w.harbours[1].dock;
-      group(w, 2, { x: en.x - 50, z: en.z + 20 }, -1.7, ['trader', 'trader', 'scout', 'ram', 'boarder']);
+      group(w, 2, { x: en.x - 50, z: en.z + 20 }, -1.7, ['boat', 'boat', 'trader', 'scout']);
       const ra = w.harbours[2].dock;
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
-      w.realms[1].gold = 900; w.realms[1].fish = 320; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
+      w.realms[1].gold = 420; w.realms[1].fish = 120; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
       defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 32 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
     },
     tick(w) {
@@ -137,8 +138,8 @@ export const MISSIONS: Mission[] = [
         { x: 0, z: 330, r: 150, sx: 1.7, rot: 0, peak: 60 }, { x: -280, z: 40, r: 88, sx: 1.2, rot: 0.8, peak: 40 }, { x: 290, z: 20, r: 92, sx: 1.2, rot: -0.7, peak: 44 },
         { x: -90, z: -190, r: 38, peak: 22 }, { x: 130, z: -230, r: 42, peak: 26 },
       ],
-      harbours: [{ island: 0, angle: Math.PI, faction: 1, name: 'Salamis', hq: true, tower: 2, yard: 2 }, { island: 1, angle: 1.9, faction: 1, name: 'Megara' }, { island: 2, angle: -1.9, faction: 1, name: 'Phaleron' }],
-      shoals: [{ x: -120, z: 100 }, { x: 120, z: 110 }], chests: [{ x: 0, z: -300 }],
+      harbours: [{ island: 0, angle: Math.PI, faction: 1, name: 'Salamis', hq: true, tower: 2, yard: 2, workshop: 1, market: 1 }, { island: 1, angle: 1.9, faction: 1, name: 'Megara' }, { island: 2, angle: -1.9, faction: 1, name: 'Phaleron' }],
+      shoals: [{ x: -120, z: 100 }, { x: 120, z: 110 }], amber: [{ x: -60, z: 130 }, { x: 180, z: 130 }, { x: -170, z: -60 }], chests: [{ x: 0, z: -300 }],
     },
     setup(w, r) {
       group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);

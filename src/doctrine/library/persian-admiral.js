@@ -16,10 +16,12 @@ export default {
     const have = (role) => world.fleet.role(role).length + queued.filter((q) => q === role).length;
     const home = realm.harbours.find((h) => h.capital) ?? realm.harbours[0];
     if (!home) return;
+    if (have('boat') < 4 && realm.build('boat')) return;
     if (have('trader') < params.traders && realm.build('trader')) return;
-    if (home.yard < 2 && world.time > 150) { if (realm.upgrade(home, 'yard')) return; if (realm.gold > 380) return; }
-    if (home.market < 2 && world.time > 260 && realm.gold > 700 && realm.upgrade(home, 'market')) return;
-    const plan = home.yard >= 2 ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : ['ram', 'boarder', 'ram', 'scout'];
+    const town = [['yard', 60], ['workshop', 200], ['market', 260], ['smithy', 320], ['sea', 480], ['war', 640]];
+    if (!home.building) for (const [what, at] of town) if (!home.has(what) && world.time > at) { if (realm.upgrade(home, what)) return; if (realm.gold < 380) return; break; }
+    if (world.time > 500) for (const what of ['ram', 'armour']) if (realm.gold > 700 && realm.craft(what)) return;
+    const plan = home.has('sea') ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : home.has('workshop') ? ['ram', 'bomber', 'boarder'] : ['ram', 'boarder', 'ram', 'scout'];
     mem.i ??= 0;
     if (world.time < (mem.nextHull ?? 0)) return;
     if (world.time > 700 && !have('flagship') && realm.gold > 1000 && realm.build('flagship')) return;
