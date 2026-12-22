@@ -158,7 +158,7 @@ export class Game {
     if (!q) this.setMode(null);
   }
   private quick(src: string) {
-    if (!src.trim()) return; const id = `order-${Date.now().toString(36)}`, name = src.trim().slice(0, 42), code = `const { boarders, bombers, rams, scouts, fireships, traders, warships } = group, { enemies, fleet, harbours, regions } = world;\nconst ship = group[0];\n${src}`; const d = this.rt.define(id, code, false, name), i = $('cmd').querySelector('form input') as HTMLInputElement;
+    if (!src.trim()) return; const id = `order-${Date.now().toString(36)}`, name = src.trim().length > 38 ? src.trim().slice(0, 36) + '…' : src.trim(), code = `const { boarders, bombers, rams, scouts, fireships, traders, warships } = group, { enemies, fleet, harbours, regions } = world; const ship = group[0]; ${src}`; const d = this.rt.define(id, code, false, name), i = $('cmd').querySelector('form input') as HTMLInputElement;
     if (d.error) { i.classList.add('bad'); this.say(d.error.message, 'bad'); this.rt.remove(id); return; } i.classList.remove('bad'); this.rt.assign(id, { ships: this.sel.size ? this.sel : undefined, priority: 110 }); this.say(`Standing order given to ${this.sel.size || 'all'} ship${this.sel.size === 1 ? '' : 's'}`, 'good');
   }
 

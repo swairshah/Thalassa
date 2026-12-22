@@ -126,23 +126,25 @@ export class Unit {
   }
   #foe(t: any, what: string): Unit { if (!(t instanceof Unit)) throw new Error(`${what} needs a ship, but got ${t === null ? 'null' : typeof t}.`); return t; }
 
+  // Orders aimed at nothing do nothing, so `ship.ram(enemies.nearest(ship))` is safe with no enemy in sight.
   moveTo(p: Vec, o: { arrive?: number; face?: number } = {}) { need(p, 'moveTo()'); return this.#helm({ k: 'move', x: clamp(p.x, -480, 480), z: clamp(p.z, -480, 480), arrive: o.arrive ?? 8, face: o.face }); }
-  engage(t: Unit, distance?: number) { this.#foe(t, 'engage()'); this.#guns({ k: 'target', id: t.id }); return this.#helm({ k: 'engage', target: t.id, dist: distance }); }
-  follow(t: Unit, distance = 22) { this.#foe(t, 'follow()'); return this.#helm({ k: 'keep', target: t.id, dist: distance }); }
-  board(t: Unit) { this.#foe(t, 'board()'); if (t.role === 'monster') return false; return this.#helm({ k: 'board', target: t.id }); }
-  ram(t: Unit) { this.#foe(t, 'ram()'); return this.#helm({ k: 'ram', target: t.id }); }
-  flee(from: Vec) { need(from, 'flee()'); return this.#helm({ k: 'flee', x: from.x, z: from.z }); }
+  engage(t: Unit | null, distance?: number) { if (t == null) return false; this.#foe(t, 'engage()'); this.#guns({ k: 'target', id: t.id }); return this.#helm({ k: 'engage', target: t.id, dist: distance }); }
+  follow(t: Unit | null, distance = 22) { if (t == null) return false; this.#foe(t, 'follow()'); return this.#helm({ k: 'keep', target: t.id, dist: distance }); }
+  board(t: Unit | null) { if (t == null) return false; this.#foe(t, 'board()'); if (t.role === 'monster') return false; return this.#helm({ k: 'board', target: t.id }); }
+  ram(t: Unit | null) { if (t == null) return false; this.#foe(t, 'ram()'); return this.#helm({ k: 'ram', target: t.id }); }
+  flee(from: Vec | null) { if (from == null) return false; need(from, 'flee()'); return this.#helm({ k: 'flee', x: from.x, z: from.z }); }
   hold() { return this.#helm({ k: 'hold' }); }
   steer(heading: number, throttle = 1) { if (!Number.isFinite(heading)) throw new Error('steer() needs a heading in radians.'); return this.#helm({ k: 'steer', heading, throttle: clamp(throttle, 0, 1) }); }
   dock(h?: HarbourView | null) { h ??= this.nearestDock(); return h ? this.#helm({ k: 'dock', harbour: h.id }) : false; }
   repair(h?: HarbourView | null) { const q = h ?? this.nearestDock(); if (!q) return false; this.say(this.docked ? 'Repairing' : `Making for ${q.name}`); return this.dock(q); }
-  assault(h: HarbourView) {
+  assault(h: HarbourView | null) {
+    if (h == null) return false;
     if (!(h instanceof HarbourView)) throw new Error('assault() needs a harbour.');
     if (!h.open) this.#guns({ k: 'harbour', id: h.id });
     return this.#helm({ k: 'assault', harbour: h.id });
   }
-  fish(shoal: { id: number }) { if (!shoal) throw new Error('fish() needs a shoal.'); return this.#helm({ k: 'fish', shoal: shoal.id }); }
-  fireAt(t: Unit | HarbourView) { return t instanceof HarbourView ? this.#guns({ k: 'harbour', id: t.id }) : this.#guns({ k: 'target', id: this.#foe(t, 'fireAt()').id }); }
+  fish(shoal: { id: number } | null) { if (!shoal) return false; return this.#helm({ k: 'fish', shoal: shoal.id }); }
+  fireAt(t: Unit | HarbourView | null) { if (t == null) return false; return t instanceof HarbourView ? this.#guns({ k: 'harbour', id: t.id }) : this.#guns({ k: 'target', id: this.#foe(t, 'fireAt()').id }); }
   fireAtWill() { return this.#guns({ k: 'free' }); }
   holdFire() { return this.#guns({ k: 'ceasefire' }); }
   sprint(on = true) { const s = this.#s, by = this.#h.by; if (!this.mine || (s.sprint && s.sprint.by !== by)) return false; s.sprint = { v: on, by }; return true; }

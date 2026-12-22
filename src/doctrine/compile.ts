@@ -29,6 +29,20 @@ export class DoctrineError extends Error {
 const BUDGET = 400_000;
 const budget = { n: 0 };
 const guard = () => { if (++budget.n > BUDGET) throw new DoctrineError('Took too many steps in one tick. Is there an endless loop?'); };
+const HIDDEN = new Set(['constructor', '__proto__', 'prototype']);
+/** Checks computed keys at run time, where `'con' + 'structor'` can no longer hide. */
+const key = (k: unknown) => {
+  if (typeof k === 'number' || typeof k === 'symbol') return k;
+  const s = String(k);
+  if (HIDDEN.has(s)) throw new DoctrineError(`\`${s}\` is not available to doctrines.`);
+  return s;
+};
+
+const compileJs = Function;
+// Second lock: even if a script reaches a function's constructor, it cannot build code from text.
+for (const f of [function () {}, async function () {}, function* () {}, async function* () {}])
+  Object.defineProperty(Object.getPrototypeOf(f), 'constructor', { value: function Blocked() { throw new DoctrineError('Building code from text is not available to doctrines.'); }, configurable: false, writable: false });
+
 export const resetBudget = () => { budget.n = 0; };
 
 const BANNED = new Set(['eval', 'Function', 'window', 'document', 'globalThis', 'self', 'top', 'parent', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Worker', 'localStorage', 'sessionStorage', 'indexedDB', 'navigator', 'location', 'process', 'require', 'module', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask', 'Promise', 'Atomics', 'WebAssembly']);
@@ -70,7 +84,13 @@ export function compile(source: string, random: () => number): Hooks {
         if (BANNED.has(n.name) && !(p?.type === 'MemberExpression' && key === 'property' && !p.computed) && !(p?.type === 'Property' && key === 'key' && !p.shorthand)) fail(n, `\`${n.name}\` is not available to doctrines.`);
         return;
       case 'MemberExpression':
-        if (!n.computed && ['constructor', '__proto__', 'prototype'].includes(n.property.name)) fail(n, `\`.${n.property.name}\` is not available to doctrines.`);
+        if (!n.computed && HIDDEN.has(n.property.name)) fail(n, `\`.${n.property.name}\` is not available to doctrines.`);
+        if (n.computed) { put(n.property.start, '__k('); put(n.property.end, ')', 0, -1); }
+        return;
+      case 'Property':
+        if (p?.type !== 'ObjectPattern') return;
+        if (n.computed) { put(n.key.start, '__k('); put(n.key.end, ')', 0, -1); }
+        else if (HIDDEN.has(n.key.name ?? n.key.value)) fail(n, `\`${n.key.name ?? n.key.value}\` is not available to doctrines.`);
         return;
       case 'WhileStatement': case 'DoWhileStatement': case 'ForStatement': case 'ForInStatement': case 'ForOfStatement':
         if (n.body.type === 'BlockStatement') put(n.body.start + 1, '__g();');
@@ -90,12 +110,12 @@ export function compile(source: string, random: () => number): Hooks {
   const shadows = SHADOW.map(() => undefined);
   try {
     if (!full) {
-      const fn = new Function('__g', 'Math', ...SHADOW, `"use strict"; return function(group, ctx) { const { world, realm, mem, params, draw, log } = ctx; ${code}\n}`)(guard, math, ...shadows);
+      const fn = new compileJs('__g', '__k', 'Math', ...SHADOW, `"use strict"; return function(group, ctx) { const { world, realm, mem, params, draw, log } = ctx; ${code}\n}`)(guard, key, math, ...shadows);
       return { squad: fn };
     }
     const out: { default?: Hooks } = {};
     resetBudget();
-    new Function('__g', '__out', 'Math', ...SHADOW, `"use strict"; ${code}\n`)(guard, out, math, ...shadows);
+    new compileJs('__g', '__k', '__out', 'Math', ...SHADOW, `"use strict"; ${code}\n`)(guard, key, out, math, ...shadows);
     const h = out.default!;
     if (!HOOKS.some((k) => typeof h[k] === 'function') && !h.verbs) throw new DoctrineError('A doctrine needs at least one of: tick, squad, admiral, onHit, onKill, onLost, verbs.');
     for (const k of HOOKS) if (h[k] !== undefined && typeof h[k] !== 'function') throw new DoctrineError(`\`${k}\` must be a function.`);
