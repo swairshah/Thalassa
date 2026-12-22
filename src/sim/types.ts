@@ -111,6 +111,9 @@ export interface Ship {
   docked: boolean;
 }
 
+/** Where one building stands, and the way it faces. */
+export interface Plot { id: number; what: Building; x: number; z: number; r: number }
+
 export interface Harbour extends Record<Building, number> {
   id: number;
   name: string;
@@ -122,7 +125,10 @@ export interface Harbour extends Record<Building, number> {
   hp: number; maxHp: number;
   garrison: number; maxGarrison: number;
   /** The building going up, if any. */
-  works: { what: Building; t: number; total: number; paid: Price } | null;
+  works: { what: Building; t: number; total: number; paid: Price; plot: Plot | null } | null;
+  plots: Plot[];
+  /** 0 for a settlement, 1 once it is a town. */
+  town: number;
   reload: number;
   lastHitAt: number;
   queue: { cls: Role; t: number; paid: { gold: number; fish: number } }[];

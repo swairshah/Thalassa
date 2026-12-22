@@ -1,9 +1,10 @@
-import { BUILDABLE, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
+import { pickSpot, repeats, survey } from './plots';
+import { BUILDABLE, BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
 import { GameMap, HALF, type MapDef } from './map';
 import { Rng } from './rng';
 import {
   angTo, clamp, dist, lerp, wrap,
-  type Ammo, type Building, type Craft, type FactionId, type Good, type Guns, type Power, type Price, type Harbour, type Helm, type Order, type Projectile, type Realm, type Region,
+  type Ammo, type Building, type Plot, type Craft, type FactionId, type Good, type Guns, type Power, type Price, type Harbour, type Helm, type Order, type Projectile, type Realm, type Region,
   type Role, type Ship, type Shoal, type SimEvent, type Treasure, type Vec, type WeaponDef,
 } from './types';
 
@@ -55,6 +56,7 @@ export class World {
     for (const s of def.shoals ?? []) { const p = this.map.nearestOpen(s); this.shoals.push({ id: this.nextId++, kind: 'fish', x: p.x, z: p.z, r: 20, fish: SHOAL.fish }); }
     for (const s of def.amber ?? []) { const p = this.map.nearestOpen(s); this.shoals.push({ id: this.nextId++, kind: 'amber', x: p.x, z: p.z, r: 17, fish: SHOAL.amber }); }
     for (const c of def.chests ?? []) { const p = this.map.nearestOpen(c); this.treasures.push({ id: this.nextId++, x: p.x, z: p.z, gold: 250, until: Infinity, chest: true }); }
+    for (const h of this.harbours) for (const b of BUILDING_LIST) for (let i = 0; i < (repeats(b) ? h[b] : Math.min(1, h[b])); i++) { const p = pickSpot(this.map, this.harbours, h, b); if (p) h.plots.push({ id: this.nextId++, what: b, ...p }); }
     this.wind.dir = this.windGoal.dir = this.rng.range(-3, 3);
   }
 
@@ -136,13 +138,15 @@ export class World {
     return this.afford(f, c);
   }
   /** Starts a building, or its next level. It takes time and one harbour works on one at a time. */
-  upgrade(f: FactionId, h: Harbour, u: Building) {
+  upgrade(f: FactionId, h: Harbour, u: Building, at?: Vec) {
     if (this.canRaise(f, h, u)) return false;
+    let plot: Plot | null = null;
+    if (!h[u] || repeats(u)) { const p = at ? survey(this.map, this.harbours, h, u, at) : null, spot = at ? (p && 'r' in p ? { x: at.x, z: at.z, r: p.r } : null) : pickSpot(this.map, this.harbours, h, u); if (!spot) return false; plot = { id: this.nextId++, what: u, ...spot }; }
     const paid = this.upgradeCost(h, u)!, total = BUILDINGS[u].time * (1 + h[u] * 0.5); this.pay(f, paid);
-    h.works = { what: u, t: total, total, paid };
+    h.works = { what: u, t: total, total, paid, plot }; if (plot) h.plots.push(plot);
     return true;
   }
-  cancelWorks(h: Harbour) { if (!h.works) return; const r = this.realms[h.faction]; r.gold += h.works.paid.gold; r.amber += h.works.paid.amber; h.works = null; }
+  cancelWorks(h: Harbour) { if (!h.works) return; const r = this.realms[h.faction]; r.gold += h.works.paid.gold; r.amber += h.works.paid.amber; h.plots = h.plots.filter((q) => q !== h.works!.plot); h.works = null; }
   private raise(h: Harbour) {
     const u = h.works!.what; h.works = null; h[u]++;
     if (u === 'tower') { h.maxHp += 200; h.hp += 200; h.maxGarrison += 10; }
@@ -630,7 +634,7 @@ export class World {
     if (s.crew < 2) { s.crew = 2; s.helm = null; }
     if (h.garrison > 0) return;
     const from = h.faction;
-    h.faction = s.faction; h.garrison = Math.min(15, s.crew * 0.35); s.crew = Math.max(2, s.crew * 0.65); h.hp = h.maxHp * 0.3; h.queue = []; h.works = null; h.rally = null;
+    h.faction = s.faction; h.garrison = Math.min(15, s.crew * 0.35); s.crew = Math.max(2, s.crew * 0.65); h.hp = h.maxHp * 0.3; h.queue = []; if (h.works) h.plots = h.plots.filter((q) => q !== h.works!.plot); h.works = null; h.rally = null;
     this.realms[s.faction].gold += 120;
     this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
   }

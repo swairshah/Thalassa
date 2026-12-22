@@ -1,0 +1,40 @@
+import type { GameMap } from './map';
+import { BUILDINGS } from './defs';
+import { dist, type Building, type Harbour, type Plot, type Vec } from './types';
+
+/** Half the ground a building needs. */
+export const ROOM: Record<Building, number> = { moorage: 6, yard: 7, workshop: 7, smithy: 6.5, tower: 4.5, market: 6, sea: 8.5, war: 8.5, school: 7.5 };
+export const SHORE = new Set<Building>(['moorage', 'yard']);
+/** How far from standing buildings the next one may go. */
+const REACH = 30;
+/** Levels of these are separate buildings. A Shipyard is improved where it stands. */
+export const repeats = (b: Building) => b !== 'yard' && BUILDINGS[b].max > 1;
+
+/** Way down to the water, as a heading. */
+const seaward = (m: GameMap, p: Vec) => Math.atan2(m.h(p.x - 6, p.z) - m.h(p.x + 6, p.z), m.h(p.x, p.z - 6) - m.h(p.x, p.z + 6));
+const middle = (h: Harbour): Vec => ({ x: h.x - Math.sin(h.dir) * 17, z: h.z - Math.cos(h.dir) * 17 });
+
+/** Why a building cannot stand here, or the heading it would face. */
+export function survey(m: GameMap, all: Harbour[], h: Harbour, what: Building, p: Vec): { no: string } | { r: number } {
+  const R = ROOM[what], here = m.h(p.x, p.z), ring = Array.from({ length: 8 }, (_, i) => m.h(p.x + Math.sin(i * 0.785) * R, p.z + Math.cos(i * 0.785) * R)), hi = Math.max(here, ...ring), lo = Math.min(here, ...ring);
+  if (dist(p, middle(h)) > 42 && !h.plots.some((q) => dist(p, q) < REACH + ROOM[q.what] * 0.5)) return { no: 'Too far from the town' };
+  if (all.some((o) => o.plots.some((q) => dist(p, q) < (R + ROOM[q.what]) * 0.92))) return { no: 'Too close to another building' };
+  if (SHORE.has(what)) {
+    if (lo > -0.8 || hi < 0.8 || here > 2.6 || here < -3.5) return { no: 'Needs the water’s edge' };
+    if (hi > 9) return { no: 'Too steep' };
+    return { r: seaward(m, p) };
+  }
+  if (lo < 1.2) return { no: 'Needs dry land' };
+  if (hi - lo > 6) return { no: 'Too steep' };
+  return { r: Math.atan2(h.x + Math.sin(h.dir) * 30 - p.x, h.z + Math.cos(h.dir) * 30 - p.z) };
+}
+
+/** A sensible spot for those who do not choose one: the nearest to the middle of town that fits. */
+export function pickSpot(m: GameMap, all: Harbour[], h: Harbour, what: Building): Omit<Plot, 'id' | 'what'> | null {
+  const c = SHORE.has(what) ? { x: h.x, z: h.z } : middle(h);
+  for (let R = SHORE.has(what) ? 18 : 0; R < 130; R += 3) {
+    const n = Math.max(1, Math.round((R * 6.28) / 5));
+    for (let i = 0; i < n; i++) { const a = h.dir + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (6.283 / n), p = { x: c.x + Math.sin(a) * R, z: c.z + Math.cos(a) * R }, s = survey(m, all, h, what, p); if ('r' in s) return { ...p, r: s.r }; }
+  }
+  return null;
+}
