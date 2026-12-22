@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { WORLD } from '../sim/map';
 import { COMMON, FIRES, type Env } from './env';
 
@@ -179,27 +180,26 @@ export function makeSky(env: Env) {
   return mesh;
 }
 
-/** Unexplored water lies under a bank of cloud, built from stacked slices. */
-export function makeShroud(env: Env) {
-  const L = 30, g = new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2);
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { ...env.u, uLayers: { value: L } },
-    vertexShader: `varying vec3 vP; varying float vL; uniform float uLayers; void main(){ vL = float(gl_InstanceID) / (uLayers - 1.); vec4 w = modelMatrix * vec4(position, 1.); w.y = 3. + vL * 24.; vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+/** Unexplored water lies under a bank of cloud, ray-marched against the scene depth. */
+export function makeShroud(env: Env, cam: THREE.PerspectiveCamera) {
+  const pass = new ShaderPass(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
+    uniforms: { ...env.u, tDiffuse: { value: null }, tDepth: { value: null }, uInvP: { value: cam.projectionMatrixInverse }, uCamW: { value: cam.matrixWorld }, uFrame: { value: 0 }, uEye: { value: cam.position } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: `#include <common>
-      ${COMMON} varying vec3 vP; varying float vL;
-      float dens(vec2 p){ vec2 w = uWind * uTime * .0007; return texture2D(uNoise, p * .0021 + w).r * .7 + texture2D(uNoise, p * .0062 - w * 1.7).g * .24 + texture2D(uNoise, p * .019 + w * 3.).g * .06; }
+      ${COMMON} varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvP, uCamW; uniform float uFrame; uniform vec3 uEye;
+      const float LO = 1.5, HI = 34.;
+      float hidden(vec2 p){ vec2 q = p + (texture2D(uNoise, p * .0055).rg - .5) * 40.; vec2 uv = q / 1000. + .5, e = abs(uv - .5); return max(1. - texture2D(uFog, uv).g, smoothstep(.478, .5, max(e.x, e.y))); }
+      float crest(vec2 p, float e){ vec2 w = uWind * uTime * .0007; float n = texture2D(uNoise, p * .0016 + w).r * .7 + texture2D(uNoise, p * .0044 - w * 1.7).g * .24 + texture2D(uNoise, p * .015 + w * 3.).g * .06;
+        return -6. + smoothstep(.3, .68, n) * 38. * smoothstep(.02, .7, e) + e * 7.; }
       void main(){
-        float e = 1. - fow(vP.xz).y; if (e < .02) discard;
-        float n = dens(vP.xz), thr = mix(.74, .26, smoothstep(0., .75, e)) + vL * .36 + pow(1. - vL, 6.) * .1;
-        float a = smoothstep(thr, thr + .07, n); if (a < .01) discard;
-        float lit = clamp(.5 + (n - dens(vP.xz + uSun.xz * 14.)) * 5. + (vL - .45) * .75, 0., 1.);
-        vec3 c = mix(uCloudShade * .72, uCloud * .98, lit) + uFlash * .7;
-        gl_FragColor = vec4(haze(c, vP, cameraPosition), a * .42);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new THREE.InstancedMesh(g, m, L); const I = new THREE.Matrix4(); for (let i = 0; i < L; i++) mesh.setMatrixAt(i, I);
-  mesh.frustumCulled = false; mesh.renderOrder = 20;
-  return mesh;
+        vec4 base = texture2D(tDiffuse, vUv); gl_FragColor = base; if (uFogOn < .5) return;
+        float z = texture2D(tDepth, vUv).r; vec4 v = uInvP * vec4(vUv * 2. - 1., z * 2. - 1., 1.); v.xyz /= v.w; vec3 far = (uCamW * vec4(v.xyz, 1.)).xyz, d = far - uEye; float L = length(d); d /= L;
+        float t0 = uEye.y > HI ? (HI - uEye.y) / d.y : 0., t1 = d.y < 0. ? (LO - uEye.y) / d.y : uEye.y < HI ? (HI - uEye.y) / max(d.y, .001) : 0.;
+        if (d.y >= 0. && uEye.y > HI) return; t1 = min(min(t1, L), t0 + 520.); if (t1 <= t0) return;
+        float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uFrame * .618); const int N = 26; float dt = (t1 - t0) / float(N), T = 1.; vec3 C = vec3(0.);
+        for (int i = 0; i < N; i++) { vec3 p = uEye + d * (t0 + (float(i) + jit) * dt); float e = hidden(p.xz); if (e < .04) continue; float top = crest(p.xz, e), a = clamp((top - p.y) * .16, 0., 1.); if (a < .01) continue;
+          float l = clamp(.16 + (top - crest(p.xz + uSun.xz * 16., e)) * .06 + (p.y - LO) / (HI - LO) * .72, 0., 1.); vec3 c = mix(uCloudShade * .55, uCloud * .9, l) + uFlash * .7; float k = 1. - exp(-a * dt * .3); C += T * k * haze(c, p, uEye); T *= 1. - k; if (T < .02) { T = 0.; break; } }
+        gl_FragColor = vec4(base.rgb * T + C, 1.); }`,
+  }));
+  return pass;
 }

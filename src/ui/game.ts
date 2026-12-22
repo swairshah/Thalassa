@@ -255,9 +255,12 @@ export class Game {
   // ---------- overlay
   private rings(dt: number) {
     const out: View['rings'] = []; if (!this.playing) return out; const over = this.drag ? undefined : this.under(this.mouse.x, this.mouse.y, () => true);
-    for (const s of this.ships()) out.push({ x: s.x, z: s.z, r: s.cls.length * 0.72, color: '#8fffc0' }); if (over && !this.sel.has(over.id)) out.push({ x: over.x, z: over.z, r: over.cls.length * 0.72, color: over.faction === 1 ? '#c8f0d8' : '#ff6a4a', dash: true }); if (this.port !== null) { const h = this.w.harbours[this.port]; out.push({ x: h.dock.x, z: h.dock.z, r: 12, color: '#ffd27a', dash: true }); if (h.rally) out.push({ ...h.rally, r: 6, color: '#8fffc0', dash: true }); }
-    this.pings = this.pings.filter((p) => (p.t += dt * 1.6) < 1); for (const p of this.pings) out.push({ x: p.x, z: p.z, r: 10 * (1 - p.t) + 1.5, color: p.c });
-    if (this.drag?.k === 'order' && this.drag.moved && this.sel.size) { const a = this.drag.at, b = this.view.ground(this.mouse.x, this.mouse.y), f = Math.atan2(-(b.z - a.z), b.x - a.x) + (this.facing(a, b) ? 0 : Math.PI); for (const p of this.w.formation(this.ships(), { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, f, this.shape, this.sel.size > 1 ? dist(a, b) : undefined).values()) out.push({ ...p, r: 6, color: '#8fffc0', dash: true }); }
+    const hull = (s: Ship, color: string, a: number) => { const q = this.view.ships.get(s.id)?.root; out.push({ k: 'hull', x: q?.position.x ?? s.x, z: q?.position.z ?? s.z, h: s.h, w: this.view.beamOf(s.id) + 3.7, l: s.cls.length / 2 + 3.6, color, a }); };
+    for (const s of this.ships()) hull(s, '#ffd98a', 0.95); if (over && !this.sel.has(over.id)) hull(over, over.faction === 1 ? '#ffe9c0' : '#ff5a38', 0.75);
+    const star = (p: Vec, r: number, color: string, a = 1) => out.push({ k: 'star', x: p.x, z: p.z, h: performance.now() * 0.0004, w: r, l: r, color, a });
+    if (this.port !== null && !this.sel.size) { const h = this.w.harbours[this.port]; star(h.rally ?? h.dock, 5, '#ffd98a'); }
+    this.pings = this.pings.filter((p) => (p.t += dt * 1.3) < 1); for (const p of this.pings) star(p, 3 + 5 * (1 - p.t), p.c, 1 - p.t * p.t);
+    if (this.drag?.k === 'order' && this.drag.moved && this.sel.size) { const a = this.drag.at, b = this.view.ground(this.mouse.x, this.mouse.y), f = Math.atan2(-(b.z - a.z), b.x - a.x) + (this.facing(a, b) ? 0 : Math.PI); for (const [id, p] of this.w.formation(this.ships(), { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, f, this.shape, this.sel.size > 1 ? dist(a, b) : undefined)) out.push({ k: 'ghost', x: p.x, z: p.z, h: f, w: this.view.beamOf(id) + 3.4, l: this.w.get(id)!.cls.length / 2 + 3.4, color: '#ffe2a6', a: 0.8 }); }
     return out;
   }
   private overlay(dt: number) {

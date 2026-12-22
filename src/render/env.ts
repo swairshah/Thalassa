@@ -6,13 +6,13 @@ import type { Sky } from '../sim/missions';
 
 interface SkyDef {
   sun: [elevation: number, azimuth: number]; sunCol: number; sunPow: number; zenith: number; horizon: number; ambient: number; ground: number; ambPow: number;
-  deep: number; shallow: number; haze: number; sea: number; cloud: number; cloudShade: number; glow: number; exposure: number; overcast: number;
+  deep: number; shallow: number; haze: number; sea: number; cloud: number; cloudShade: number; glow: number; exposure: number; overcast: number; fire: number;
 }
 export const SKIES: Record<Sky, SkyDef> = {
-  morning: { sun: [30, 2.2], sunCol: 0xffe2b8, sunPow: 3.6, zenith: 0x2f74b8, horizon: 0xc9dde2, ambient: 0xa9cbe8, ground: 0x6a6a58, ambPow: 1.25, deep: 0x04304a, shallow: 0x23a79c, haze: 0.00062, sea: 0.8, cloud: 0xfff4e4, cloudShade: 0x7f9ab4, glow: 1, exposure: 0.95, overcast: 0.3 },
-  noon: { sun: [55, 0.8], sunCol: 0xfff3dc, sunPow: 4, zenith: 0x1f66b4, horizon: 0xbcd9e6, ambient: 0xb4d4ee, ground: 0x77725c, ambPow: 1.3, deep: 0x03344f, shallow: 0x2cb8a8, haze: 0.0005, sea: 0.65, cloud: 0xffffff, cloudShade: 0x8aa6c0, glow: 0.7, exposure: 0.9, overcast: 0.25 },
-  dusk: { sun: [9, 2.75], sunCol: 0xff9a4a, sunPow: 4.6, zenith: 0x2a3a70, horizon: 0xe8925c, ambient: 0x8a86c0, ground: 0x5a4048, ambPow: 1.7, deep: 0x0c2a50, shallow: 0x2a7c88, haze: 0.0008, sea: 0.9, cloud: 0xffb98a, cloudShade: 0x4c4a78, glow: 2.2, exposure: 1.15, overcast: 0.34 },
-  storm: { sun: [34, -2.4], sunCol: 0xc8d8dc, sunPow: 1.5, zenith: 0x26343e, horizon: 0x7d9094, ambient: 0x8ea6b0, ground: 0x3c4444, ambPow: 1.15, deep: 0x06222b, shallow: 0x2c7470, haze: 0.0013, sea: 1.75, cloud: 0x9fb0b4, cloudShade: 0x36454e, glow: 0.4, exposure: 1.1, overcast: 0.85 },
+  morning: { sun: [30, 2.2], sunCol: 0xffe2b8, sunPow: 3.6, zenith: 0x2f74b8, horizon: 0xc9dde2, ambient: 0xa9cbe8, ground: 0x6a6a58, ambPow: 1.25, deep: 0x04304a, shallow: 0x23a79c, haze: 0.00062, sea: 0.8, cloud: 0xfff4e4, cloudShade: 0x7f9ab4, glow: 1, exposure: 0.95, overcast: 0.3, fire: 0.22 },
+  noon: { sun: [55, 0.8], sunCol: 0xfff3dc, sunPow: 4, zenith: 0x1f66b4, horizon: 0xbcd9e6, ambient: 0xb4d4ee, ground: 0x77725c, ambPow: 1.3, deep: 0x03344f, shallow: 0x2cb8a8, haze: 0.0005, sea: 0.65, cloud: 0xffffff, cloudShade: 0x8aa6c0, glow: 0.7, exposure: 0.9, overcast: 0.25, fire: 0.14 },
+  dusk: { sun: [9, 2.75], sunCol: 0xff9a4a, sunPow: 4.6, zenith: 0x2a3a70, horizon: 0xe8925c, ambient: 0x8a86c0, ground: 0x5a4048, ambPow: 1.7, deep: 0x0c2a50, shallow: 0x2a7c88, haze: 0.0008, sea: 0.9, cloud: 0xffb98a, cloudShade: 0x4c4a78, glow: 2.2, exposure: 1.15, overcast: 0.34, fire: 1 },
+  storm: { sun: [34, -2.4], sunCol: 0xc8d8dc, sunPow: 1.5, zenith: 0x26343e, horizon: 0x7d9094, ambient: 0x8ea6b0, ground: 0x3c4444, ambPow: 1.15, deep: 0x06222b, shallow: 0x2c7470, haze: 0.0013, sea: 1.75, cloud: 0x9fb0b4, cloudShade: 0x36454e, glow: 0.4, exposure: 1.1, overcast: 0.85, fire: 0.75 },
 };
 
 const WAVES = 6;
@@ -143,7 +143,7 @@ vec3 shroud(vec3 c, vec2 p){
 `;
 
 /** Patches a built-in material with atmospheric haze, drifting cloud shadow and fog of war. */
-export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean } = {}): T {
+export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean; bump?: string } = {}): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env.u, o.uniforms ?? {});
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime;\n${o.vertexHead ?? ''}`)
@@ -156,6 +156,9 @@ export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: str
         vWp = (modelMatrix * wpq).xyz;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${COMMON}\n${o.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${o.bump ? `{ float bh = ${o.bump}; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(bh) * r1 + dFdy(bh) * r2)); }` : ''}`)
       .replace('#include <opaque_fragment>', `
         outgoingLight *= mix(1., cloudShadow(vWp.xz), .7);
         ${o.shroud === false ? '' : 'outgoingLight = shroud(outgoingLight, vWp.xz);'}

@@ -142,8 +142,9 @@ export class ShipView {
     if (ship.role === 'monster') { this.kraken(env); return; }
     const m = (this.model = model(ship.role, ship.faction, ship.cls.length));
     const hull = new THREE.Mesh(m.hull, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide }), {
-      key: 'hull', uniforms: { uChar: this.char }, head: 'uniform float uChar;', vertexHead: 'varying vec3 vOp;', vertex: 'vOp = position;',
-      color: 'diffuseColor.rgb *= mix(vec3(1.), vec3(.1, .085, .08), smoothstep(.75 - uChar, 1.05 - uChar, texture2D(uNoise, vWp.xz * .06 + vWp.y * .05).g) * uChar);',
+      key: 'hull', uniforms: { uChar: this.char }, head: 'uniform float uChar; varying vec3 vOp;', vertexHead: 'varying vec3 vOp;', vertex: 'vOp = position;',
+      bump: 'texture2D(uNoise, vec2(vOp.z * .05, vOp.y * .8 + vOp.x * .5)).b * .12 - smoothstep(.42, .5, abs(fract(vOp.y * 2.6) - .5)) * .05',
+      color: 'diffuseColor.rgb *= .62 + texture2D(uNoise, vec2(vOp.z * .045, vOp.y * .7 + vOp.x * .45)).b * .8; diffuseColor.rgb *= mix(vec3(1.), vec3(.1, .085, .08), smoothstep(.75 - uChar, 1.05 - uChar, texture2D(uNoise, vWp.xz * .06 + vWp.y * .05).g) * uChar);',
     }));
     hull.castShadow = hull.receiveShadow = true; this.body.add(hull);
     if (m.metal) { const q = new THREE.Mesh(m.metal, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.95 }), { key: 'metal' })); q.castShadow = true; this.body.add(q); }

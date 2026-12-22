@@ -14,16 +14,17 @@ import { makeHarbour, makeLand } from './land';
 import { makeOcean, makeShroud, makeSky, Wake } from './ocean';
 import { Crowd, ShipView } from './ships';
 
-export interface Ring { x: number; z: number; r: number; color: string; dash?: boolean }
+/** A mark on the water. `hull` hugs a ship's waterline, `ghost` previews one, `star` marks a place. */
+export interface Mark { k: 'hull' | 'ghost' | 'star'; x: number; z: number; h: number; w: number; l: number; color: string; a?: number }
 
 export class View {
   r: THREE.WebGLRenderer; cam = new THREE.PerspectiveCamera(38, 1, 1, 9000); scene = new THREE.Scene();
   env!: Env; w!: World; fx!: Particles; ships = new Map<number, ShipView>();
   /** Camera rig: focus point, distance, yaw. Goals are chased smoothly. */
   at = { x: 0, z: 0, d: 170, yaw: 0 }; goal = { x: 0, z: 0, d: 170, yaw: 0 };
-  tiltBias = 0; shake = 0; rings: Ring[] = []; t = 0; fps = 60; follow: number | null = null;
-  private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
-  private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute;
+  tiltBias = 0; shake = 0; rings: Mark[] = []; t = 0; fps = 60; follow: number | null = null;
+  private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private shroud!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
+  private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute; private ringDim!: THREE.InstancedBufferAttribute;
   private chests!: THREE.InstancedMesh; private gulls!: THREE.InstancedMesh; private rain: THREE.LineSegments | null = null; private lights: THREE.PointLight[] = []; private nextBolt = 4;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private up = new THREE.Vector3(0, 1, 0);
 
@@ -57,13 +58,18 @@ export class View {
     this.chests = inst(new Kit().box(1.8, 1.1, 1.2, 0x8a5a2c, [0, 0.2, 0]).box(1.9, 0.18, 1.3, 0xffc83a, [0, 0.75, 0]).add(new THREE.SphereGeometry(0.7, 8, 5, 0, 7, 0, 1.57), 0xffc83a, [0, 0.75, 0], [0, 0, 0], [1, 0.6, 0.7]).build(), std({ vertexColors: true, roughness: 0.4, metalness: 0.4, emissive: 0x6a4200, emissiveIntensity: 0.8 }, 'chest'), 128);
     const wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, -1.7, 0.35, -0.1, 0, 0, -0.3, 0, 0, 0.5, 0, 0, -0.3, 1.7, 0.35, -0.1], 3)); wing.computeVertexNormals();
     this.gulls = inst(wing, std({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x888888 }, 'gull'), 60);
-    const rg = new THREE.RingGeometry(0.955, 1, 72).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol);
+    const rg = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); this.ringDim = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol); rg.setAttribute('rd', this.ringDim);
     this.ringMesh = new THREE.InstancedMesh(rg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: env.u,
-      vertexShader: 'attribute vec4 rc; varying vec4 c; varying vec2 p; void main(){ c = rc; p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec4 c; varying vec2 p; uniform float uTime; void main(){ float a = 1.; if (c.a > .5) a = step(.42, fract(atan(p.x, p.y) * 1.9099 + uTime * .5)); gl_FragColor = vec4(c.rgb * 1.2, a * .7);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }), 400);
+      vertexShader: 'attribute vec4 rc, rd; varying vec4 c, d; varying vec2 p; void main(){ c = rc; d = rd; p = position.xz * rd.xy; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec4 c, d; varying vec2 p; uniform float uTime; uniform sampler2D uNoise;
+        float hull(vec2 q, float w, float l){ q = abs(q); float t = clamp(q.y / l, 0., 1.), s = w * sqrt(max(0., 1. - t * t * t)); return q.y > l ? length(vec2(q.x, q.y - l)) : (q.x - s) * (.55 + .45 * (1. - t)); }
+        void main(){ float a; float n = texture2D(uNoise, p * .06 + uTime * .03).g;
+          if (d.z > 1.5) { vec2 q = abs(p) / d.x; float s = 1. - pow(pow(q.x, .55) + pow(q.y, .55), 1.8); a = smoothstep(0., .18, s); }
+          else { float M = 3.4, e = hull(p, d.x - M, d.y - M); if (d.z > .5) a = (1. - smoothstep(.0, .32, abs(e + .3))) * .55 + step(e, -.3) * .05; else a = smoothstep(-.9, .1, e) * exp(-max(e, 0.) * (1.15 + n * .9)) * (.85 + .15 * sin(uTime * 2.4)); a *= 1. - smoothstep(M - 1., M, e); }
+          if (a < .01) discard; gl_FragColor = vec4(c.rgb * 1.9, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
     for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
-    S.add(makeOcean(env, this.wake), makeLand(env, w.map), makeShroud(env), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
+    S.add(makeOcean(env, this.wake), makeLand(env, w.map), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
     if (sky === 'storm') {
       const n = 5000, p = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = Math.random(), z = Math.random() * 2 - 1; p.set([x, y, z, x, y, z], i * 6); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('e', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => i % 2), 1));
@@ -73,8 +79,8 @@ export class View {
     for (const _ of w.harbours) this.towns.push({ key: '', g: new THREE.Group() });
     env.update(0, 0, w, true);
 
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.r, rt); this.composer.addPass(new RenderPass(S, this.cam));
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) });
+    this.composer = new EffectComposer(this.r, rt); this.composer.addPass(new RenderPass(S, this.cam)); this.shroud = makeShroud(env, this.cam); const draw = this.shroud.render.bind(this.shroud); this.shroud.render = (r, w2, rb, ...q) => { this.shroud.uniforms.tDepth.value = rb.depthTexture; this.shroud.uniforms.uFrame.value = (this.shroud.uniforms.uFrame.value + 1) % 64; draw(r, w2, rb, ...q); }; this.composer.addPass(this.shroud);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.3, 0.5, 1.2); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: 'varying vec2 v; uniform sampler2D tDiffuse; uniform float t; void main(){ vec3 c = texture2D(tDiffuse, v).rgb; float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.1); c = mix(c, c * c * (3. - 2. * c), .28); c += mix(vec3(-.004, .006, .014), vec3(.014, .005, -.012), l); vec2 q = v - .5; c *= 1. - dot(q, q) * .5; c += (fract(sin(dot(v * 917. + t, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .016; gl_FragColor = vec4(c, 1.); }' });
@@ -88,6 +94,8 @@ export class View {
     const v = new THREE.Vector3((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5).unproject(this.cam).sub(this.cam.position).normalize(), o = this.cam.position, t = v.y < -0.01 ? -o.y / v.y : 2000;
     return { x: clamp(o.x + v.x * t, -495, 495), z: clamp(o.z + v.z * t, -495, 495) };
   }
+  /** Half-width of a ship including its oars' inner sweep, for waterline marks. */
+  beamOf(id: number) { return this.ships.get(id)?.model?.beam ?? 6; }
   heightOf(id: number) { return this.ships.get(id)?.root.position.y ?? 0; }
 
   event(e: SimEvent) {
@@ -136,7 +144,7 @@ export class View {
     const fires: { x: number; y: number; z: number; p: number }[] = [];
     this.stepShips(a, dt, fires); this.stepProjectiles(a, dt, fires); this.stepTowns(dt, fires); this.stepProps(); this.stepRings();
     fires.sort((p, q) => q.p / (60 + Math.hypot(q.x - at.x, q.z - at.z)) - p.p / (60 + Math.hypot(p.x - at.x, p.z - at.z)));
-    const F = env.u.uFires.value as THREE.Vector4[]; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < 5) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 130; } }
+    const F = env.u.uFires.value as THREE.Vector4[], day = env.def.fire; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * day * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < 5) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 130; } }
     const ws = 1.5 + w.wind.strength * 5; fx.update(dt, Math.sin(w.wind.dir) * ws, Math.cos(w.wind.dir) * ws);
     this.debris.update(dt, (x, z) => env.wave(x, z), (x, z) => { if (Math.random() < 0.3) fx.splash(x, z, 0.15); });
     this.wake.render(this.r, dt);
@@ -222,6 +230,7 @@ export class View {
       const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, h.tower, h.yard, h.market, ruined].join(), t = this.towns[i];
       if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
+      const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
       if (!this.w.visible(1, h.x, h.z)) return;
       const hp = h.hp / h.maxHp;
       if (hp < 0.6) { const n = Math.ceil((0.65 - hp) * 6); for (let q = 0; q < n; q++) { const a = q * 2.1 + i, x = h.x + Math.sin(a) * 13 - Math.sin(h.dir) * 14, z = h.z + Math.cos(a) * 13 - Math.cos(h.dir) * 14, y = this.w.map.h(x, z) + 4; if (Math.random() < dt * 22) this.fx.flame(x + Math.random() * 2, y, z, 1.7); if (Math.random() < dt * 5) this.fx.smoke(x, y + 3, z, 1.9, 0.07, 0.6); if (q < 2) fires.push({ x, y: y + 3, z, p: 1.6 }); } }
@@ -238,9 +247,9 @@ export class View {
     this.s.set(1, 1, 1); this.gulls.count = n; this.gulls.instanceMatrix.needsUpdate = true;
   }
   private stepRings() {
-    const c = new THREE.Color(); let n = 0; this.q.identity();
-    for (const r of this.rings) { if (n >= 400) break; this.ringMesh.setMatrixAt(n, this.m.compose(this.p.set(r.x, this.env.wave(r.x, r.z) + 0.9, r.z), this.q, this.s.set(r.r, 1, r.r))); c.set(r.color); this.ringCol.setXYZW(n++, c.r, c.g, c.b, r.dash ? 1 : 0); }
-    this.s.set(1, 1, 1); this.ringMesh.count = n; this.ringMesh.instanceMatrix.needsUpdate = this.ringCol.needsUpdate = true;
+    const c = new THREE.Color(); let n = 0;
+    for (const r of this.rings) { if (n >= 400) break; this.ringMesh.setMatrixAt(n, this.m.compose(this.p.set(r.x, this.env.wave(r.x, r.z) + 0.75, r.z), this.q.setFromAxisAngle(this.up, r.h), this.s.set(r.w, 1, r.l))); c.set(r.color); this.ringCol.setXYZW(n, c.r, c.g, c.b, r.a ?? 1); this.ringDim.setXYZW(n++, r.w, r.l, r.k === 'hull' ? 0 : r.k === 'ghost' ? 1 : 2, 0); }
+    this.s.set(1, 1, 1); this.ringMesh.count = n; this.ringMesh.instanceMatrix.needsUpdate = this.ringCol.needsUpdate = this.ringDim.needsUpdate = true;
   }
 }
 const fx1 = (f: Particles, x: number, y: number, z: number, R: () => number) => { f.flame(x, y, z, 0.8); if (R() < 0.4) f.smoke(x, y, z, 0.35, 0.1, 0.35); };
