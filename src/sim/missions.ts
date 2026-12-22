@@ -1,0 +1,182 @@
+import type { Runtime } from '../doctrine/runtime';
+import type { MapDef } from './map';
+import { World } from './world';
+import type { FactionId, Role, Vec } from './types';
+
+export type Sky = 'morning' | 'noon' | 'dusk' | 'storm';
+export interface Objective { text: string; done: boolean; progress?: string }
+export interface Mission {
+  id: string;
+  title: string;
+  kicker: string;
+  brief: string;
+  sky: Sky;
+  map: MapDef;
+  setup(w: World, r: Runtime): void;
+  objectives(w: World): Objective[];
+  tick?(w: World, r: Runtime): void;
+  outcome(w: World): { won: boolean; text: string } | null;
+}
+
+const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
+  const ships = roles.map((r) => w.spawn(r, f, at, face));
+  const slots = w.formation(ships, at, face);
+  for (const s of ships) { const p = slots.get(s.id)!; s.x = s.px = p.x; s.z = s.pz = p.z; s.post = { ...p }; }
+  return ships;
+};
+const defaults = (r: Runtime) => {
+  r.assign('standard-orders', { system: true });
+  r.assign('merchant-routine', { system: true });
+};
+const mind = (r: Runtime, f: FactionId, id: string, params = {}) => {
+  r.assign('standard-orders', { faction: f, system: true });
+  r.assign('merchant-routine', { faction: f, system: true });
+  r.assign('repair-when-hurt', { faction: f, system: true, params: { leaveAt: 0.2 } });
+  r.assign(id, { faction: f, params });
+};
+const waves: Role[][] = [
+  ['scout', 'scout', 'ram'],
+  ['ram', 'ram', 'boarder'],
+  ['boarder', 'boarder', 'ram', 'scout', 'scout'],
+  ['bomber', 'ram', 'ram', 'boarder'],
+  ['fire', 'fire', 'ram', 'ram', 'boarder'],
+  ['bomber', 'bomber', 'boarder', 'boarder', 'ram', 'ram'],
+  ['fire', 'fire', 'fire', 'bomber', 'bomber', 'boarder', 'boarder', 'ram'],
+  ['flagship', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'fire'],
+];
+const GATES: Vec[] = [{ x: -430, z: -300 }, { x: 430, z: -330 }, { x: 0, z: -450 }];
+const WAVE_GAP = 75;
+
+export const MISSIONS: Mission[] = [
+  {
+    id: 'strait', title: 'The Narrow Strait', kicker: 'A single battle', sky: 'dusk',
+    brief: 'A Persian squadron is forcing the strait at sunset. You are outnumbered in rams and better off in catapults. Take their ships, or sink them.',
+    map: {
+      seed: 11,
+      islands: [
+        { x: -230, z: -40, r: 125, sx: 1.2, rot: 0.6, peak: 46 }, { x: 245, z: 30, r: 130, sx: 1.25, rot: -0.5, peak: 54 },
+        { x: -330, z: 300, r: 90, peak: 30 }, { x: 330, z: -300, r: 95, peak: 34 }, { x: 40, z: -20, r: 26, peak: 16 }, { x: -120, z: 270, r: 34, peak: 12 },
+      ],
+      harbours: [{ island: 2, angle: 1.9, faction: 1, name: 'Aulis', hq: true, tower: 1 }],
+      shoals: [{ x: 60, z: 330 }], chests: [{ x: 90, z: 110 }, { x: -330, z: -330 }],
+    },
+    setup(w, r) {
+      const f = group(w, 1, { x: -30, z: 215 }, Math.PI, ['flagship', 'boarder', 'boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber', 'bomber', 'scout']);
+      f[0].name = 'Artemision';
+      group(w, 2, { x: 10, z: -300 }, 0, ['flagship', 'ram', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'fire', 'fire', 'scout']);
+      w.realms[1].gold = 400; w.realms[1].fish = 200;
+      defaults(r); mind(r, 2, 'onslaught');
+    },
+    objectives: (w) => [
+      { text: 'Break the Persian squadron', done: !w.fleet(2).length, progress: `${w.fleet(2).length} left` },
+      { text: 'Capture at least two ships', done: w.realms[1].captured >= 2, progress: `${w.realms[1].captured}/2` },
+    ],
+    outcome: (w) => !w.fleet(2).length ? { won: true, text: 'The strait is yours. The survivors will tell Susa what they saw.' }
+      : !w.fleet(1).filter((s) => s.role !== 'trader').length ? { won: false, text: 'The last Greek hull slid under at dusk.' } : null,
+  },
+  {
+    id: 'cyclades', title: 'War for the Cyclades', kicker: 'Full campaign map', sky: 'morning',
+    brief: 'Build a fleet, take the free cities, and carry the war to Halikarnassos. Raiders haunt the west. Fishermen refuse to cross the middle water, and will not say why.',
+    map: {
+      seed: 5,
+      islands: [
+        { x: -330, z: 320, r: 150, sx: 1.3, rot: 0.4, peak: 58 }, { x: 345, z: -320, r: 150, sx: 1.3, rot: 0.5, peak: 52 },
+        { x: -330, z: -290, r: 88, rot: 1, sx: 1.3, peak: 40 }, { x: 20, z: 290, r: 62, sx: 1.4, rot: -0.3, peak: 26 },
+        { x: 300, z: 250, r: 84, sx: 1.2, rot: 0.9, peak: 44 }, { x: -30, z: -260, r: 66, sx: 1.3, rot: 0.3, peak: 30 },
+        { x: -170, z: 30, r: 58, sx: 1.2, rot: 1.2, peak: 34 }, { x: 180, z: -30, r: 56, sx: 1.4, rot: -0.7, peak: 28 },
+        { x: 20, z: 70, r: 20, peak: 18 }, { x: 430, z: 30, r: 40, peak: 20 }, { x: -440, z: 40, r: 42, peak: 18 },
+      ],
+      harbours: [
+        { island: 0, angle: 1.2, faction: 1, name: 'Naxos', hq: true }, { island: 1, angle: -1.7, faction: 2, name: 'Halikarnassos', hq: true, tower: 3 },
+        { island: 2, angle: 1.3, faction: 3, name: 'Gull Rock', tower: 1, yard: 1 }, { island: 3, angle: -0.2, faction: 0, name: 'Ios' },
+        { island: 4, angle: -2.2, faction: 0, name: 'Astypalaia' }, { island: 5, angle: 0.3, faction: 0, name: 'Tenos' },
+        { island: 6, angle: -1.2, faction: 0, name: 'Seriphos' }, { island: 7, angle: 1.5, faction: 0, name: 'Amorgos' },
+      ],
+      shoals: [{ x: -130, z: 210 }, { x: -230, z: 160 }, { x: 180, z: -200 }, { x: 160, z: 150 }, { x: -160, z: -170 }],
+      chests: [{ x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
+    },
+    setup(w, r) {
+      const home = w.harbours[0].dock;
+      group(w, 1, { x: home.x + 55, z: home.z - 10 }, 1.2, ['trader', 'trader', 'scout', 'ram', 'boarder']);
+      const en = w.harbours[1].dock;
+      group(w, 2, { x: en.x - 50, z: en.z + 20 }, -1.7, ['trader', 'trader', 'scout', 'ram', 'boarder']);
+      const ra = w.harbours[2].dock;
+      group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
+      w.spawn('monster', 4, { x: 20, z: -90 }, 0);
+      w.realms[1].gold = 650; w.realms[1].fish = 260; w.realms[2].gold = 600; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
+      defaults(r); mind(r, 2, 'persian-admiral'); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
+    },
+    objectives: (w) => [
+      { text: 'Capture Halikarnassos', done: w.harbours[1].faction === 1 },
+      { text: 'Hold four harbours', done: w.harbours.filter((h) => h.faction === 1).length >= 4, progress: `${w.harbours.filter((h) => h.faction === 1).length}/4` },
+      { text: 'Silence the raiders at Gull Rock', done: w.harbours[2].faction !== 3 },
+    ],
+    outcome: (w) => w.harbours[1].faction === 1 ? { won: true, text: 'Halikarnassos has fallen. The islands are free, and they owe you a statue.' }
+      : !w.harbours.some((h) => h.faction === 1) ? { won: false, text: 'Naxos burns. The League has no harbour left to sail from.' } : null,
+  },
+  {
+    id: 'salamis', title: 'Hold Salamis', kicker: 'Eight waves', sky: 'storm',
+    brief: 'The evacuation needs time. Eight waves are coming out of the storm from three directions. Draw your regions, set your doctrines, and hold the harbour.',
+    map: {
+      seed: 23,
+      islands: [
+        { x: 0, z: 330, r: 150, sx: 1.7, rot: 0, peak: 60 }, { x: -280, z: 40, r: 88, sx: 1.2, rot: 0.8, peak: 40 }, { x: 290, z: 20, r: 92, sx: 1.2, rot: -0.7, peak: 44 },
+        { x: -90, z: -190, r: 38, peak: 22 }, { x: 130, z: -230, r: 42, peak: 26 },
+      ],
+      harbours: [{ island: 0, angle: Math.PI, faction: 1, name: 'Salamis', hq: true, tower: 2, yard: 2 }, { island: 1, angle: 1.9, faction: 1, name: 'Megara' }, { island: 2, angle: -1.9, faction: 1, name: 'Phaleron' }],
+      shoals: [{ x: -120, z: 100 }, { x: 120, z: 110 }], chests: [{ x: 0, z: -300 }],
+    },
+    setup(w, r) {
+      group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);
+      w.realms[1].gold = 700; w.realms[1].fish = 400;
+      defaults(r); mind(r, 2, 'onslaught');
+    },
+    tick(w) {
+      const n = w.realms[2].built;
+      if (n < waves.length && w.time > 25 + n * WAVE_GAP) {
+        const g = GATES[n % 3];
+        group(w, 2, g, Math.atan2(-g.x, 150 - g.z), waves[n]);
+        w.realms[2].built++;
+        w.emit({ k: 'wave', n: n + 1, of: waves.length });
+      }
+    },
+    objectives: (w) => {
+      const n = w.realms[2].built;
+      return [
+        { text: 'Break all eight waves', done: n >= waves.length && !w.fleet(2).length, progress: n >= waves.length ? `last wave, ${w.fleet(2).length} left` : `next in ${Math.max(0, Math.ceil(25 + n * WAVE_GAP - w.time))}s, ${n}/8` },
+        { text: 'Keep Salamis', done: false },
+      ];
+    },
+    outcome: (w) => w.harbours[0].faction !== 1 ? { won: false, text: 'Salamis is lost, and the city with it.' }
+      : w.realms[2].built >= waves.length && !w.fleet(2).length ? { won: true, text: 'The storm clears on empty water. Everyone got out.' } : null,
+  },
+  {
+    id: 'proving', title: 'Proving Grounds', kicker: 'Doctrine sandbox', sky: 'noon',
+    brief: 'No stakes and unlimited gold. Spawn any fleet for either side, give the enemy any doctrine, and find out whether your code is as good as you think.',
+    map: {
+      seed: 42,
+      islands: [{ x: -330, z: 260, r: 105, peak: 36 }, { x: 330, z: -260, r: 105, peak: 36 }, { x: 60, z: 40, r: 30, peak: 18 }, { x: -260, z: -260, r: 60, peak: 24 }, { x: 270, z: 270, r: 60, peak: 24 }],
+      harbours: [{ island: 0, angle: 1.9, faction: 1, name: 'Academy', hq: true, yard: 2 }, { island: 1, angle: -1.3, faction: 2, name: 'Rival', hq: true, yard: 2 }],
+      shoals: [{ x: -120, z: 260 }],
+    },
+    setup(w, r) {
+      group(w, 1, { x: -90, z: 150 }, 2.4, ['boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber']);
+      w.realms[1].gold = 99999; w.realms[1].fish = 99999;
+      defaults(r); mind(r, 2, 'onslaught');
+    },
+    objectives: () => [{ text: 'Experiment', done: false }],
+    outcome: () => null,
+  },
+];
+
+export function startMission(m: Mission, r: Runtime, seed?: number) {
+  const w = new World(m.map, seed);
+  r.attach(w);
+  m.setup(w, r);
+  w.onTick = () => {
+    m.tick?.(w, r);
+    if (!w.over && w.tick % 20 === 0 && w.time > 2) w.over = m.outcome(w);
+  };
+  return w;
+}
+export const spawnGroup = group;

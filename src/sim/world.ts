@@ -1,0 +1,652 @@
+import { BUILDABLE, CLASSES, SHIP_NAMES, UPGRADES, type Upgrade } from './defs';
+import { GameMap, HALF, type MapDef } from './map';
+import { Rng } from './rng';
+import {
+  angTo, clamp, dist, lerp, wrap,
+  type FactionId, type Guns, type Harbour, type Helm, type Order, type Projectile, type Realm, type Region,
+  type Role, type Ship, type Shoal, type SimEvent, type Treasure, type Vec, type WeaponDef,
+} from './types';
+
+export const DT = 0.05;
+export const VIS = 100;
+const VCELL = 10;
+export const DOCK_RANGE = 34;
+export const TOWER_DOWN = 0.15;
+export const CARGO = 60;
+
+const HOLD: Helm = { k: 'hold' };
+const FREE: Guns = { k: 'free' };
+
+export class World {
+  rng: Rng;
+  map: GameMap;
+  time = 0;
+  tick = 0;
+  ships: Ship[] = [];
+  byId = new Map<number, Ship>();
+  projectiles: Projectile[] = [];
+  treasures: Treasure[] = [];
+  shoals: Shoal[] = [];
+  regions: Region[] = [];
+  wind = { dir: 0.7, strength: 0.6 };
+  realms: Record<FactionId, Realm>;
+  events: SimEvent[] = [];
+  brain: (() => void) | null = null;
+  onTick: (() => void) | null = null;
+  over: { won: boolean; text: string } | null = null;
+  private nextId = 1;
+  private windGoal = { dir: 0.7, strength: 0.6 };
+  private names: Record<number, number> = {};
+
+  constructor(def: MapDef, seed = def.seed) {
+    this.rng = new Rng(seed);
+    this.map = new GameMap(def);
+    const realm = (faction: FactionId): Realm => ({
+      faction, gold: 0, fish: 0, explored: new Uint8Array(VIS * VIS), visible: new Uint8Array(VIS * VIS),
+      defeated: false, built: 0, lost: 0, sunk: 0, captured: 0, earned: 0,
+    });
+    this.realms = { 0: realm(0), 1: realm(1), 2: realm(2), 3: realm(3), 4: realm(4) };
+    for (const s of def.shoals ?? []) { const p = this.map.nearestOpen(s); this.shoals.push({ id: this.nextId++, x: p.x, z: p.z, r: 20, fish: 600 }); }
+    for (const c of def.chests ?? []) { const p = this.map.nearestOpen(c); this.treasures.push({ id: this.nextId++, x: p.x, z: p.z, gold: 250, until: Infinity, chest: true }); }
+    this.wind.dir = this.windGoal.dir = this.rng.range(-3, 3);
+  }
+
+  get harbours() { return this.map.harbours; }
+  emit(e: SimEvent) { this.events.push(e); if (this.events.length > 2000) this.events.splice(0, 1000); }
+  hostile(a: FactionId, b: FactionId) { return a !== b && a !== 0 && b !== 0; }
+  get(id: number) { const s = this.byId.get(id); return s?.alive ? s : undefined; }
+
+  spawn(role: Role, faction: FactionId, p: Vec, h = 0, name?: string): Ship {
+    const cls = CLASSES[role];
+    const q = this.map.nearestOpen(p);
+    const pool = SHIP_NAMES[faction];
+    const n = (this.names[faction] = (this.names[faction] ?? this.rng.int(pool.length)) + 1);
+    const lap = Math.floor((n - 1) / pool.length);
+    const s: Ship = {
+      id: this.nextId++, cls, role, faction, name: name ?? pool[n % pool.length] + (lap > 0 ? ' ' + ['II', 'III', 'IV', 'V', 'VI'][(lap - 1) % 5] : ''),
+      x: q.x, z: q.z, h, speed: 0, px: q.x, pz: q.z, ph: h, throttle: 0,
+      hull: cls.hull, maxHull: cls.hull, crew: cls.crew, maxCrew: cls.crew, stamina: 1, sprinting: false, burning: 0,
+      reload: cls.weapons.map((w) => this.rng.range(0, w.reload)), ammo: 'stone', grapple: 0, boardingTarget: 0, boardProgress: 0, ramCooldown: 0,
+      orders: [], helm: null, guns: null, sprint: null, ammoClaim: null, speedCap: Infinity,
+      path: [], pathGoal: null, pathAt: -99, stuck: 0, alive: true, sinkAt: 0, lastHitAt: -99, lastHitBy: 0, kills: 0,
+      cargo: null, tradeFrom: -1, post: { x: q.x, z: q.z }, say: null, mem: {}, docked: false,
+    };
+    this.ships.push(s); this.byId.set(s.id, s);
+    return s;
+  }
+
+  fleet(f: FactionId) { return this.ships.filter((s) => s.alive && s.faction === f); }
+  fleetCap(f: FactionId) { return 10 + 5 * this.harbours.filter((h) => h.faction === f).length; }
+  income(f: FactionId) {
+    let g = 0;
+    for (const h of this.harbours) if (h.faction === f) g += 1.1 + (h.hq ? 1.4 : 0) + h.market * 0.9;
+    return g;
+  }
+
+  canBuild(f: FactionId, h: Harbour, role: Role): string | null {
+    const c = CLASSES[role], r = this.realms[f];
+    if (h.faction !== f) return 'Not your harbour';
+    if (!BUILDABLE.includes(role)) return 'Cannot be built';
+    if (h.yard < c.yard) return `Needs shipyard level ${c.yard}`;
+    if (h.queue.length >= 5) return 'Queue is full';
+    if (role === 'flagship' && (this.fleet(f).some((s) => s.role === 'flagship') || this.harbours.some((q) => q.faction === f && q.queue.some((e) => e.cls === 'flagship')))) return 'Only one flagship at a time';
+    const queued = this.harbours.reduce((n, q) => n + (q.faction === f ? q.queue.length : 0), 0);
+    if (this.fleet(f).length + queued >= this.fleetCap(f)) return 'Fleet limit reached: take more harbours';
+    if (r.gold < c.gold) return 'Not enough gold';
+    if (r.fish < c.fish) return 'Not enough provisions';
+    return null;
+  }
+  build(f: FactionId, h: Harbour, role: Role) {
+    if (this.canBuild(f, h, role)) return false;
+    const c = CLASSES[role], r = this.realms[f];
+    r.gold -= c.gold; r.fish -= c.fish;
+    h.queue.push({ cls: role, t: c.time });
+    return true;
+  }
+  cancelBuild(h: Harbour, i: number) {
+    const [q] = h.queue.splice(i, 1);
+    if (q) { this.realms[h.faction].gold += CLASSES[q.cls].gold; this.realms[h.faction].fish += CLASSES[q.cls].fish; }
+  }
+  upgradeCost(h: Harbour, u: Upgrade) { return h[u] >= UPGRADES[u].max ? null : UPGRADES[u].cost[h[u] + 1] as number; }
+  upgrade(f: FactionId, h: Harbour, u: Upgrade) {
+    const c = this.upgradeCost(h, u);
+    if (h.faction !== f || c === null || this.realms[f].gold < c) return false;
+    this.realms[f].gold -= c;
+    h[u]++;
+    if (u === 'tower') { h.maxHp += 200; h.hp += 200; h.maxGarrison += 10; }
+    this.emit({ k: 'upgraded', harbour: h.id, what: UPGRADES[u].name });
+    return true;
+  }
+
+  visible(f: FactionId, x: number, z: number) {
+    const i = clamp(((x + HALF) / VCELL) | 0, 0, VIS - 1), j = clamp(((z + HALF) / VCELL) | 0, 0, VIS - 1);
+    return this.realms[f].visible[j * VIS + i] === 1;
+  }
+  sees(f: FactionId, s: Ship) {
+    if (s.faction === f) return true;
+    if (s.role === 'monster' && this.time - Math.max(s.lastHitAt, (s.mem.struck as number) ?? -99) > 7) return false;
+    return this.visible(f, s.x, s.z);
+  }
+
+  private updateVision() {
+    for (const f of [1, 2, 3, 4] as FactionId[]) {
+      const r = this.realms[f];
+      r.visible.fill(0);
+      const reveal = (x: number, z: number, rad: number) => {
+        const c = (x + HALF) / VCELL, d = (z + HALF) / VCELL, q = rad / VCELL;
+        for (let j = Math.max(0, Math.floor(d - q)); j <= Math.min(VIS - 1, d + q); j++)
+          for (let i = Math.max(0, Math.floor(c - q)); i <= Math.min(VIS - 1, c + q); i++)
+            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; }
+      };
+      for (const s of this.ships) if (s.alive && s.faction === f) reveal(s.x, s.z, s.cls.vision);
+      for (const h of this.harbours) if (h.faction === f) reveal(h.x, h.z, 125);
+    }
+  }
+
+  step() {
+    this.tick++;
+    this.time += DT;
+    if (this.tick % 600 === 0) this.windGoal = { dir: this.wind.dir + this.rng.range(-1, 1), strength: this.rng.range(0.2, 1) };
+    this.wind.dir += wrap(this.windGoal.dir - this.wind.dir) * 0.002;
+    this.wind.strength += (this.windGoal.strength - this.wind.strength) * 0.002;
+    if (this.tick % 5 === 1) { this.updateVision(); this.brain?.(); }
+    for (const s of this.ships) { s.px = s.x; s.pz = s.z; s.ph = s.h; }
+    for (const s of this.ships) if (s.alive) this.stepShip(s);
+    this.collide();
+    this.stepProjectiles();
+    for (const h of this.harbours) this.stepHarbour(h);
+    this.stepLoot();
+    if (this.tick % 20 === 0) this.ships = this.ships.filter((s) => { const keep = s.alive || this.time - s.sinkAt < 14; if (!keep) this.byId.delete(s.id); return keep; });
+    this.onTick?.();
+  }
+
+  /** Follow a cached path to the goal. Returns the desired heading and the distance left. */
+  private nav(s: Ship, goal: Vec) {
+    const moved = s.pathGoal ? dist(s.pathGoal, goal) : Infinity;
+    if (moved > 8 && this.time - s.pathAt > 0.4 || this.time - s.pathAt > 5) {
+      s.path = this.map.path(s, goal); s.pathGoal = { x: goal.x, z: goal.z }; s.pathAt = this.time;
+    }
+    while (s.path.length > 1 && dist(s, s.path[0]) < 8) s.path.shift();
+    const wp = s.path[0] ?? goal;
+    return { h: angTo(s, wp), d: s.path.length > 1 ? dist(s, wp) + 50 : dist(s, wp) };
+  }
+
+  private stepShip(s: Ship) {
+    const c = s.cls;
+    const helm = s.helm?.v ?? HOLD;
+    let want = s.h, thr = 0, avoid = 1, ignore = 0;
+    const go = (p: Vec, arrive = 5) => {
+      const n = this.nav(s, p);
+      if (n.d > arrive) { want = n.h; thr = clamp((n.d - arrive * 0.4) / (c.speed * 0.9), 0.18, 1); }
+      return n.d <= arrive;
+    };
+
+    if (s.grapple) {
+      const t = this.get(s.grapple);
+      if (!t || helm.k !== 'board' || helm.target !== s.grapple) this.release(s);
+    }
+    if (s.grapple) this.melee(s, this.get(s.grapple)!);
+    else switch (helm.k) {
+      case 'move':
+        if (go(helm, helm.arrive) && helm.face !== undefined) { want = helm.face; thr = Math.abs(wrap(want - s.h)) > 0.12 ? 0.1 : 0; }
+        break;
+      case 'engage': {
+        const t = this.get(helm.target);
+        if (!t) break;
+        const w = c.weapons[0], d = dist(s, t);
+        const pref = helm.dist ?? (w ? (c.role === 'fire' ? 9 : w.range * 0.8) : 60);
+        const near = Math.max((w?.min ?? 0) + 14, pref * 0.55);
+        if (c.role === 'fire') { ignore = t.id; if (d > pref) go(this.lead(s, t)); else { want = angTo(s, t); thr = 0.25; } }
+        else if (d > pref) go(this.lead(s, t), 4);
+        else if (d < near) go(this.map.nearestOpen({ x: s.x + (s.x - t.x) / (d || 1) * 40, z: s.z + (s.z - t.z) / (d || 1) * 40 }), 4);
+        else if (c.role === 'bomber' || c.role === 'flagship') { want = angTo(s, t) + 1.2; thr = 0.08; }
+        else {
+          const side = wrap(angTo(s, t) - s.h) > 0 ? 1 : -1;
+          const orbit = { x: s.x + Math.sin(angTo(s, t) - side * 1.45) * 26, z: s.z + Math.cos(angTo(s, t) - side * 1.45) * 26 };
+          go(this.map.nearestOpen(orbit), 3); thr *= 0.7;
+        }
+        break;
+      }
+      case 'keep': {
+        const t = this.get(helm.target);
+        if (!t) break;
+        const d = dist(s, t);
+        if (d > helm.dist + 6) go(t, helm.dist);
+        else if (t.speed > 2) { want = t.h; thr = clamp((t.speed / c.speed) * (d > helm.dist ? 1.05 : 0.9), 0, 1); }
+        break;
+      }
+      case 'board': {
+        const t = this.get(helm.target);
+        if (!t || t.faction === s.faction || t.role === 'monster') break;
+        ignore = t.id;
+        go(this.lead(s, t), 2); thr = Math.max(thr, 0.7);
+        const dx = Math.sin(t.h), dz = Math.cos(t.h);
+        const along = clamp((s.x - t.x) * dx + (s.z - t.z) * dz, -t.cls.length / 2, t.cls.length / 2);
+        if (Math.hypot(s.x - t.x - dx * along, s.z - t.z - dz * along) < c.length * 0.5 + 3) this.grab(s, t);
+        break;
+      }
+      case 'ram': {
+        const t = this.get(helm.target);
+        if (!t) break;
+        ignore = t.id;
+        if (s.ramCooldown > 0) {
+          const a = angTo(t, s);
+          go(this.map.nearestOpen({ x: t.x + Math.sin(a) * 55, z: t.z + Math.cos(a) * 55 }), 6);
+        } else {
+          go(this.lead(s, t), 1); thr = 1;
+          if (dist(s, t) < 60 && Math.abs(wrap(angTo(s, t) - s.h)) < 0.35 && s.stamina > 0.25) s.sprinting = true;
+        }
+        break;
+      }
+      case 'flee': {
+        const a = angTo(helm, s);
+        const p = this.map.nearestOpen({ x: clamp(s.x + Math.sin(a) * 90, -470, 470), z: clamp(s.z + Math.cos(a) * 90, -470, 470) });
+        go(p, 3); thr = 1;
+        break;
+      }
+      case 'dock': go(this.harbours[helm.harbour].dock, 15); break;
+      case 'assault': {
+        const h = this.harbours[helm.harbour];
+        const w = c.weapons[0];
+        const stand = h.hp > h.maxHp * TOWER_DOWN && h.faction !== 0 && w && c.role !== 'boarder' ? w.range * 0.75 : 14;
+        if (dist(s, h) > stand || stand === 14) go(h.dock, 14); else { want = angTo(s, h) + 1.2; thr = 0.05; }
+        break;
+      }
+      case 'steer': want = helm.heading; thr = helm.throttle; break;
+      case 'fish': {
+        const f = this.shoals.find((q) => q.id === helm.shoal);
+        if (!f) break;
+        if (dist(s, f) > f.r * 0.8) go(f, f.r * 0.6);
+        else {
+          want = s.h + 0.5; thr = 0.12;
+          if (f.fish > 0 && (!s.cargo || s.cargo.kind === 'fish')) {
+            s.cargo ??= { kind: 'fish', amount: 0 };
+            const n = Math.min(3 * DT, CARGO - s.cargo.amount, f.fish);
+            s.cargo.amount += n; f.fish -= n;
+          }
+        }
+        break;
+      }
+      case 'hold': avoid = 0.5; break;
+    }
+
+    if (thr > 0 || avoid === 0.5) {
+      let ax = 0, az = 0;
+      for (const o of this.ships) {
+        if (o === s || !o.alive || o.id === ignore) continue;
+        const dx = s.x - o.x, dz = s.z - o.z, d = Math.hypot(dx, dz), R = (c.length + o.cls.length) * 0.72;
+        if (d < R && d > 0.01) { const w = (1 - d / R) ** 1.3 * 2.4; ax += (dx / d) * w; az += (dz / d) * w; }
+      }
+      const look = 11, fx = s.x + Math.sin(s.h) * look, fz = s.z + Math.cos(s.h) * look;
+      if (this.map.isBlocked(fx, fz) && helm.k !== 'steer') {
+        const L = this.map.isBlocked(s.x + Math.sin(s.h + 0.8) * look, s.z + Math.cos(s.h + 0.8) * look);
+        const a = s.h + (L ? -1.5 : 1.5); ax += Math.sin(a) * 0.8; az += Math.cos(a) * 0.8;
+      }
+      if (ax || az) {
+        const m = Math.hypot(ax, az);
+        if (thr > 0) want = Math.atan2(Math.sin(want) + ax, Math.cos(want) + az);
+        else if (m > 0.7) { want = Math.atan2(ax, az); thr = 0.2; }
+      }
+    }
+
+    const engagedMelee = s.grapple || this.isGrappled(s);
+    const wind = 1 + 0.24 * this.wind.strength * Math.cos(wrap(s.h - this.wind.dir));
+    let max = c.speed * wind * (0.55 + 0.45 * (s.hull / s.maxHull)) * (0.65 + 0.35 * Math.min(1, (s.crew / s.maxCrew) * 2.5));
+    if (s.sprint?.v && s.stamina > 0.15) s.sprinting = true;
+    if (s.sprinting) { s.stamina -= DT * 0.16; if (s.stamina <= 0 || thr < 0.5) { s.stamina = Math.max(0, s.stamina); s.sprinting = false; } else max *= 1.6; }
+    else s.stamina = Math.min(1, s.stamina + DT * 0.05);
+    max = Math.min(max, s.speedCap);
+    const err = wrap(want - s.h);
+    if (Math.abs(err) > 1) thr *= 0.55;
+    if (engagedMelee) thr = 0;
+    s.throttle = thr;
+    const target = max * thr;
+    s.speed += clamp(target - s.speed, -c.accel * 1.3 * DT, c.accel * (s.sprinting ? 2 : 1) * DT);
+    if (engagedMelee) s.speed *= 0.9;
+    const rate = c.turn * (0.4 + 0.6 * clamp(s.speed / (c.speed * 0.5), 0, 1)) * (thr > 0.02 ? 1 : 0.15);
+    if (!s.grapple) s.h = wrap(s.h + clamp(err * 1.8, -rate, rate) * DT);
+    const nx = s.x + Math.sin(s.h) * s.speed * DT, nz = s.z + Math.cos(s.h) * s.speed * DT;
+    if (!this.map.isBlocked(nx, nz)) { s.x = nx; s.z = nz; s.stuck = Math.max(0, s.stuck - DT); }
+    else if (!this.map.isBlocked(nx, s.z)) { s.x = nx; s.speed *= 0.97; }
+    else if (!this.map.isBlocked(s.x, nz)) { s.z = nz; s.speed *= 0.97; }
+    else {
+      s.speed *= 0.9; s.stuck += DT;
+      const o = this.map.nearestOpen({ x: s.x + this.rng.range(-4, 4), z: s.z + this.rng.range(-4, 4) }), d = dist(s, o) || 1;
+      s.x += ((o.x - s.x) / d) * 3 * DT; s.z += ((o.z - s.z) / d) * 3 * DT;
+      if (s.stuck > 1.5) { s.pathAt = -99; s.stuck = 0; }
+    }
+
+    if (s.ramCooldown > 0) s.ramCooldown -= DT;
+    if (s.burning > 0) {
+      s.burning -= DT;
+      this.damage(s, 3.4 * DT, 0.12 * DT, s.lastHitBy, true);
+      if (s.alive && this.tick % 20 === s.id % 20) for (const o of this.ships)
+        if (o.alive && o !== s && o.burning <= 0 && dist(o, s) < 13 && this.rng.next() < 0.13) o.burning = 5;
+    }
+    if (s.alive) { this.fire(s); this.port(s); }
+  }
+
+  private lead(s: Ship, t: Ship): Vec {
+    const d = dist(s, t), k = clamp(d / Math.max(6, s.cls.speed), 0, 3.5);
+    const p = { x: t.x + Math.sin(t.h) * t.speed * k, z: t.z + Math.cos(t.h) * t.speed * k };
+    return this.map.isBlocked(p.x, p.z) ? t : p;
+  }
+
+  isGrappled(s: Ship) { return this.ships.some((o) => o.alive && o.grapple === s.id); }
+  private grab(s: Ship, t: Ship) {
+    s.grapple = t.id;
+    this.emit({ k: 'grapple', x: (s.x + t.x) / 2, z: (s.z + t.z) / 2, ship: s.id, target: t.id });
+  }
+  private release(s: Ship) { s.grapple = 0; s.boardProgress = 0; }
+
+  private melee(s: Ship, t: Ship) {
+    const side = (s.x - t.x) * Math.cos(t.h) - (s.z - t.z) * Math.sin(t.h) > 0 ? 1 : -1;
+    const gap = 6.2 + (s.cls.length + t.cls.length) * 0.03;
+    const gx = t.x + Math.cos(t.h) * gap * side, gz = t.z - Math.sin(t.h) * gap * side;
+    if (!this.map.isBlocked(gx, gz)) { s.x = lerp(s.x, gx, 0.06); s.z = lerp(s.z, gz, 0.06); }
+    const par = Math.abs(wrap(t.h - s.h)) > Math.PI / 2 ? t.h + Math.PI : t.h;
+    s.h = wrap(s.h + wrap(par - s.h) * 0.06);
+    const k = 0.03 * DT;
+    const a = s.crew * s.cls.boarding * k * this.rng.range(0.5, 1.5), d = t.crew * t.cls.boarding * 1.15 * k * this.rng.range(0.5, 1.5);
+    t.crew -= a; s.crew -= d;
+    t.lastHitAt = s.lastHitAt = this.time; t.lastHitBy = s.id;
+    s.boardProgress = clamp(1 - t.crew / t.maxCrew, 0, 1);
+    if (this.tick % 10 === 0) this.emit({ k: 'hit', ship: t.id, by: s.id });
+    if (t.crew <= 0) this.capture(t, s);
+    else if (s.crew <= 0) this.capture(s, t);
+  }
+
+  private capture(t: Ship, by: Ship) {
+    const from = t.faction, n = Math.max(3, Math.min(by.crew * 0.4, t.maxCrew * 0.5));
+    by.crew = Math.max(2, by.crew - n);
+    t.crew = n; t.faction = by.faction; t.orders = []; t.helm = t.guns = null; t.cargo = null; t.speedCap = Infinity; t.mem = {};
+    t.post = { x: t.x, z: t.z }; t.pathAt = -99;
+    for (const s of this.ships) if (s.grapple === t.id || s === t) this.release(s);
+    by.kills++;
+    this.realms[by.faction].captured++; this.realms[from].lost++;
+    this.emit({ k: 'captured', ship: t.id, from, to: t.faction, x: t.x, z: t.z, name: t.name });
+  }
+
+  damage(s: Ship, hull: number, crew: number, by: number, quiet = false) {
+    if (!s.alive) return;
+    s.hull -= hull; s.crew = Math.max(1, s.crew - crew);
+    if (!quiet) { s.lastHitAt = this.time; s.lastHitBy = by; this.emit({ k: 'hit', ship: s.id, by }); }
+    if (s.hull > 0) return;
+    s.hull = 0; s.alive = false; s.sinkAt = this.time; s.grapple = 0;
+    const killer = this.byId.get(by);
+    if (killer && killer.faction !== s.faction) { killer.kills++; this.realms[killer.faction].sunk++; }
+    this.realms[s.faction].lost++;
+    const gold = Math.round(s.cls.gold * 0.25 + (s.cargo?.amount ?? 0) * 0.5);
+    if (gold) this.treasures.push({ id: this.nextId++, x: s.x, z: s.z, gold, until: this.time + 90, chest: false });
+    this.emit({ k: 'sunk', ship: s.id, x: s.x, z: s.z, faction: s.faction, name: s.name, by });
+  }
+
+  private pickTarget(s: Ship, w: WeaponDef): Ship | undefined {
+    let best: Ship | undefined, score = Infinity;
+    for (const o of this.ships) {
+      if (!o.alive || !this.hostile(s.faction, o.faction)) continue;
+      const d = dist(s, o);
+      if (d > w.range || d < w.min || !this.sees(s.faction, o)) continue;
+      if (this.ships.some((a) => a.alive && a.grapple === o.id && a.faction === s.faction)) continue;
+      const v = d * (0.6 + 0.4 * (o.hull / o.maxHull)) + (o.role === 'trader' ? 15 : 0);
+      if (v < score) { score = v; best = o; }
+    }
+    return best;
+  }
+
+  private fire(s: Ship) {
+    const guns = s.guns?.v ?? FREE;
+    s.ammo = s.ammoClaim?.v ?? 'stone';
+    const vet = 1 + Math.min(5, s.kills) * 0.05;
+    let rate = vet * (0.5 + 0.5 * Math.min(1, (s.crew / s.maxCrew) * 1.6));
+    if (s.role !== 'flagship' && this.ships.some((o) => o.alive && o.role === 'flagship' && o.faction === s.faction && dist(o, s) < 75)) rate *= 1.18;
+    s.cls.weapons.forEach((w, i) => {
+      s.reload[i] -= DT * rate;
+      if (s.reload[i] > 0 || guns.k === 'ceasefire' || s.grapple) return;
+      let t: Ship | undefined;
+      if (guns.k === 'target') { t = this.get(guns.id); if (t) { const d = dist(s, t); if (d > w.range || d < w.min || !this.sees(s.faction, t)) t = undefined; } }
+      const heavy = w.kind === 'stone' || w.kind === 'bolt' || w.kind === 'flame';
+      const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
+      if (h && heavy && h.faction !== s.faction && h.hp > 0 && dist(s, h) < w.range + 12) return this.shoot(s, w, i, h, 0);
+      t ??= this.pickTarget(s, w);
+      if (!t) {
+        if (heavy) for (const q of this.harbours) if (this.hostile(s.faction, q.faction) && q.hp > 0 && dist(s, q) < w.range && this.realms[s.faction].explored.length) return this.shoot(s, w, i, q, 0);
+        return;
+      }
+      if (w.kind === 'flame') {
+        if (Math.abs(wrap(angTo(s, t) - s.h)) > 0.95) return;
+        s.reload[i] = w.reload;
+        this.damage(t, w.hull, w.crew, s.id);
+        t.burning = Math.min(10, Math.max(t.burning, 1.5) + 0.35);
+        this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: t.x, tz: t.z });
+        return;
+      }
+      if (w.kind === 'slam') {
+        s.reload[i] = w.reload; s.mem.struck = this.time;
+        this.damage(t, w.hull, w.crew, s.id);
+        this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'slam', faction: s.faction, h: s.h, tx: t.x, tz: t.z });
+        return;
+      }
+      const flight = dist(s, t) / w.speed;
+      this.shoot(s, w, i, { x: t.x + Math.sin(t.h) * t.speed * flight, z: t.z + Math.cos(t.h) * t.speed * flight }, t.id);
+    });
+  }
+
+  private shoot(s: Ship, w: WeaponDef, i: number, at: Vec, target: number) {
+    s.reload[i] = w.reload * this.rng.range(0.9, 1.1);
+    const kind = w.kind === 'stone' && s.ammo === 'fire' ? 'fire' : (w.kind as Projectile['kind']);
+    if (w.kind === 'flame') { const h = this.harbours.find((q) => q.x === at.x)!; h.hp = Math.max(0, h.hp - w.hull); h.lastHitAt = this.time; this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: at.x, tz: at.z }); return; }
+    const d = dist(s, at), sp = w.spread * d * (1 - Math.min(5, s.kills) * 0.06);
+    const x1 = at.x + this.rng.range(-sp, sp), z1 = at.z + this.rng.range(-sp, sp);
+    this.launch(s, kind, s.faction, s.id, 3.5, x1, z1, w, target, 1);
+  }
+  private launch(o: Vec, kind: Projectile['kind'], faction: FactionId, from: number, y0: number, x1: number, z1: number, w: WeaponDef, target: number, mul: number) {
+    const d = Math.hypot(x1 - o.x, z1 - o.z);
+    this.projectiles.push({
+      id: this.nextId++, kind, faction, from, x0: o.x, y0, z0: o.z, x1, z1, t: 0, dur: Math.max(0.15, d / w.speed),
+      apex: kind === 'bolt' ? d * 0.03 : kind === 'arrows' ? d * 0.16 : d * 0.24, hull: w.hull, crew: w.crew, splash: w.splash, volley: w.volley, target, mul,
+    });
+    this.emit({ k: 'shot', x: o.x, z: o.z, kind, faction, h: angTo(o, { x: x1, z: z1 }), tx: x1, tz: z1 });
+  }
+
+  private stepProjectiles() {
+    let n = 0;
+    for (const p of this.projectiles) {
+      p.t += DT;
+      if (p.t < p.dur) { this.projectiles[n++] = p; continue; }
+      let hit = false;
+      const at = { x: p.x1, z: p.z1 };
+      for (const s of this.ships) {
+        if (!s.alive || (p.faction ? !this.hostile(p.faction, s.faction) : false)) continue;
+        const along = clamp((at.x - s.x) * Math.sin(s.h) + (at.z - s.z) * Math.cos(s.h), -s.cls.length * 0.45, s.cls.length * 0.45);
+        const d = Math.hypot(at.x - s.x - Math.sin(s.h) * along, at.z - s.z - Math.cos(s.h) * along);
+        if (d > p.splash) continue;
+        hit = true;
+        const k = (1 - 0.6 * (d / p.splash)) * p.mul;
+        const fire = p.kind === 'fire';
+        this.damage(s, p.hull * k * (fire ? 0.45 : 1), p.crew * k, p.from);
+        if (fire) s.burning = Math.min(12, s.burning + 5.5 * k);
+        if (p.kind === 'arrows' || p.kind === 'bolt') break;
+      }
+      if (!hit) for (const h of this.harbours) if (h.faction !== p.faction && p.from > 0 && dist(at, h) < 14 && h.hp > 0) {
+        hit = true;
+        h.lastHitAt = this.time;
+        h.hp = Math.max(0, h.hp - p.hull * (p.kind === 'fire' ? 0.8 : 1)); h.garrison = Math.max(2, h.garrison - p.crew * 0.4);
+        if (h.hp <= h.maxHp * TOWER_DOWN && h.hp + p.hull > h.maxHp * TOWER_DOWN) { h.hp = 0; this.emit({ k: 'towerDown', harbour: h.id }); }
+      }
+      this.emit({ k: 'impact', x: p.x1, z: p.z1, kind: p.kind, hit, power: p.hull });
+    }
+    this.projectiles.length = n;
+  }
+
+  private collide() {
+    const S = this.ships;
+    for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
+      const a = S[i], b = S[j];
+      if (!a.alive || !b.alive || a.grapple === b.id || b.grapple === a.id) continue;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      if (Math.abs(dx) > 26 || Math.abs(dz) > 26) continue;
+      let best = 99, ox = 0, oz = 0;
+      for (const u of [-0.32, 0, 0.32]) for (const v of [-0.32, 0, 0.32]) {
+        const qx = b.x + Math.sin(b.h) * b.cls.length * v - a.x - Math.sin(a.h) * a.cls.length * u;
+        const qz = b.z + Math.cos(b.h) * b.cls.length * v - a.z - Math.cos(a.h) * a.cls.length * u;
+        const d = Math.hypot(qx, qz) - (a.cls.length + b.cls.length) * 0.15;
+        if (d < best) { best = d; ox = qx; oz = qz; }
+      }
+      if (best >= 0) continue;
+      if (this.hostile(a.faction, b.faction)) { this.tryRam(a, b); this.tryRam(b, a); }
+      const m = Math.hypot(ox, oz) || 1, push = -best * 0.35;
+      const ma = a.maxHull / (a.maxHull + b.maxHull);
+      const shove = (s: Ship, x: number, z: number) => { if (!this.map.isBlocked(s.x + x, s.z + z)) { s.x += x; s.z += z; } };
+      shove(a, (-ox / m) * push * (1 - ma) * 2, (-oz / m) * push * (1 - ma) * 2);
+      shove(b, (ox / m) * push * ma * 2, (oz / m) * push * ma * 2);
+      a.speed *= 0.985; b.speed *= 0.985;
+    }
+  }
+
+  private tryRam(a: Ship, b: Ship) {
+    if (!a.alive || !b.alive || a.cls.ram <= 0 || a.ramCooldown > 0) return;
+    const bow = Math.abs(wrap(angTo(a, b) - a.h));
+    if (bow > 0.75) return;
+    const closing = a.speed - b.speed * Math.cos(wrap(b.h - a.h));
+    if (closing < 6) return;
+    const flank = Math.abs(Math.sin(wrap(b.h - a.h)));
+    const power = closing * a.cls.ram * (0.55 + 0.75 * flank) * 5;
+    a.ramCooldown = 5; a.speed *= 0.15; a.sprinting = false;
+    b.x += Math.sin(a.h) * 0.8; b.z += Math.cos(a.h) * 0.8;
+    this.emit({ k: 'ram', x: (a.x * 0.4 + b.x * 0.6), z: (a.z * 0.4 + b.z * 0.6), power, ship: a.id, target: b.id });
+    this.damage(b, power, power * 0.04, a.id);
+    this.damage(a, power * 0.1, 0, b.id, true);
+  }
+
+  private port(s: Ship) {
+    s.docked = false;
+    for (const h of this.harbours) {
+      const d = dist(s, h.dock);
+      if (d > DOCK_RANGE) continue;
+      if (h.faction === s.faction && !this.hostileNear(h)) {
+        s.docked = s.speed < 6;
+        const calm = this.time - s.lastHitAt > 4 ? 1 : 0.3;
+        if (s.docked) {
+          s.hull = Math.min(s.maxHull, s.hull + (5 + s.maxHull * 0.018) * DT * calm);
+          s.crew = Math.min(s.maxCrew, s.crew + 1.8 * DT * calm);
+          s.burning = Math.max(0, s.burning - 3 * DT);
+        }
+      }
+      if (s.helm?.v.k === 'assault' && s.helm.v.harbour === h.id && h.faction !== s.faction) {
+        if (h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h);
+      }
+      if (s.role === 'trader' && s.speed < 6 && !this.hostile(s.faction, h.faction)) this.unload(s, h);
+    }
+  }
+  private hostileNear(h: Harbour) { return this.time - h.lastHitAt < 3; }
+
+  private unload(s: Ship, h: Harbour) {
+    const r = this.realms[s.faction];
+    if (s.cargo?.kind === 'fish' && h.faction === s.faction && s.cargo.amount >= 1) {
+      const n = Math.round(s.cargo.amount); r.fish += n; s.cargo = null;
+      this.emit({ k: 'delivered', ship: s.id, amount: n, what: 'fish', faction: s.faction, x: s.x, z: s.z });
+    }
+    if (s.helm?.v.k !== 'dock') return;
+    if (s.cargo?.kind === 'gold' && s.tradeFrom !== h.id) {
+      const n = Math.round(dist(h, this.harbours[s.tradeFrom]) * 0.24 * (h.faction === 0 ? 1.3 : 1) + 10); r.gold += n; r.earned += n; s.cargo = null;
+      this.emit({ k: 'delivered', ship: s.id, amount: n, what: 'gold', faction: s.faction, x: s.x, z: s.z });
+    }
+    if (!s.cargo) { s.cargo = { kind: 'gold', amount: 1 }; s.tradeFrom = h.id; }
+  }
+
+  private storm(s: Ship, h: Harbour) {
+    const k = 0.03 * DT;
+    h.garrison -= s.crew * s.cls.boarding * k * this.rng.range(0.5, 1.5);
+    s.crew -= Math.max(0, h.garrison) * k * 1.1 * this.rng.range(0.5, 1.5);
+    h.lastHitAt = this.time; s.lastHitAt = this.time;
+    if (s.crew < 2) { s.crew = 2; s.helm = null; }
+    if (h.garrison > 0) return;
+    const from = h.faction;
+    h.faction = s.faction; h.garrison = Math.min(15, s.crew * 0.35); s.crew = Math.max(2, s.crew * 0.65); h.hp = h.maxHp * 0.3; h.queue = []; h.rally = null;
+    this.realms[s.faction].gold += 120;
+    this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
+  }
+
+  private stepHarbour(h: Harbour) {
+    const r = this.realms[h.faction];
+    if (h.faction) { const g = (1.1 + (h.hq ? 1.4 : 0) + h.market * 0.9) * DT; r.gold += g; r.earned += g; r.fish += (h.hq ? 0.35 : 0.12) * DT; }
+    const calm = this.time - h.lastHitAt;
+    if (calm > (h.hp <= 0 ? 30 : 12)) { h.hp = Math.min(h.maxHp, h.hp + 5 * DT); h.garrison = Math.min(h.maxGarrison, h.garrison + 0.5 * DT); }
+    const q = h.queue[0];
+    if (q && (q.t -= DT) <= 0) {
+      h.queue.shift();
+      const s = this.spawn(q.cls, h.faction, { x: h.dock.x + this.rng.range(-6, 6), z: h.dock.z + this.rng.range(-6, 6) }, h.dir);
+      r.built++;
+      const out = h.rally ?? this.map.nearestOpen({ x: h.dock.x + Math.sin(h.dir) * 26 + this.rng.range(-22, 22), z: h.dock.z + Math.cos(h.dir) * 26 + this.rng.range(-22, 22) });
+      s.post = { ...out };
+      if (s.role !== 'trader') s.orders.push({ k: 'move', ...out });
+      this.emit({ k: 'built', ship: s.id, harbour: h.id, faction: h.faction });
+    }
+    h.reload -= DT;
+    if (h.reload > 0 || !h.tower || h.hp <= h.maxHp * TOWER_DOWN) return;
+    let best: Ship | undefined, bd = 84 + h.tower * 8;
+    for (const s of this.ships) {
+      if (!s.alive) continue;
+      const angry = h.faction ? this.hostile(h.faction, s.faction) : (s.helm?.v.k === 'assault' && s.helm.v.harbour === h.id) || (s.guns?.v.k === 'harbour' && s.guns.v.id === h.id);
+      if (!angry || (h.faction && !this.sees(h.faction, s))) continue;
+      const d = dist(s, h);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best) return;
+    h.reload = 5.2 / h.tower;
+    const w: WeaponDef = { kind: 'stone', range: 90, min: 0, reload: 5, hull: 20, crew: 1, speed: 40, splash: 7, spread: 0.05, volley: 1 };
+    const fl = bd / w.speed, sp = bd * 0.05;
+    this.launch(h, 'stone', h.faction, -1 - h.id, 14, best.x + Math.sin(best.h) * best.speed * fl + this.rng.range(-sp, sp), best.z + Math.cos(best.h) * best.speed * fl + this.rng.range(-sp, sp), w, best.id, 1);
+  }
+
+  private stepLoot() {
+    if (this.tick % 4) return;
+    for (const f of this.shoals) f.fish = Math.min(600, f.fish + 0.8 * DT * 4);
+    this.treasures = this.treasures.filter((t) => {
+      if (this.time > t.until) return false;
+      for (const s of this.ships) if (s.alive && s.role !== 'monster' && dist(s, t) < 11) {
+        this.realms[s.faction].gold += t.gold;
+        this.emit({ k: 'treasure', x: t.x, z: t.z, gold: t.gold, faction: s.faction });
+        return false;
+      }
+      return true;
+    });
+  }
+
+  order(ids: number[], make: (s: Ship, i: number) => Order | null, queue = false) {
+    ids.forEach((id, i) => {
+      const s = this.get(id);
+      const o = s && make(s, i);
+      if (!s || !o) return;
+      if (!queue) s.orders = [];
+      s.orders.push(o); s.pathAt = -99;
+    });
+  }
+
+  /** Slot positions for a group, facing `face`. Heavy ships sit behind the line, fast ships on the wings. */
+  formation(ships: Ship[], at: Vec, face: number, shape: Formation = 'line', width?: number): Map<number, Vec> {
+    const out = new Map<number, Vec>();
+    const rank: Record<Role, number> = { flagship: 1, ram: 0, boarder: 0, fire: 0, scout: 0, bomber: 1, trader: 2, monster: 0 };
+    const rows: Ship[][] = [];
+    const sorted = [...ships].sort((a, b) => rank[a.role] - rank[b.role]);
+    const gap = 21;
+    const per = width ? Math.max(1, Math.round(width / gap) + 1) : shape === 'column' ? 2 : shape === 'wedge' ? 99 : Math.max(3, Math.ceil(Math.sqrt(ships.length) * 1.7));
+    for (const s of sorted) {
+      let row = rows[rows.length - 1];
+      if (!row || row.length >= per || (shape === 'line' && !width && rank[row[0].role] !== rank[s.role])) rows.push((row = []));
+      row.push(s);
+    }
+    rows.forEach((row, r) => {
+      const right = (s: Ship) => (s.x - at.x) * Math.cos(face) - (s.z - at.z) * Math.sin(face);
+      row.sort((a, b) => right(a) - right(b));
+      row.forEach((s, i) => {
+        const u = (i - (row.length - 1) / 2) * gap;
+        const v = -r * 25 - (shape === 'wedge' ? Math.abs(i - (row.length - 1) / 2) * 15 : 0);
+        out.set(s.id, this.map.nearestOpen({ x: at.x + Math.cos(face) * u + Math.sin(face) * v, z: at.z - Math.sin(face) * u + Math.cos(face) * v }));
+      });
+    });
+    return out;
+  }
+}
+export type Formation = 'line' | 'wedge' | 'column';
