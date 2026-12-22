@@ -17,6 +17,9 @@ export const CARGO = 60;
 const HOLD: Helm = { k: 'hold' };
 const FREE: Guns = { k: 'free' };
 
+/** Gold per missing unit of provisions. */
+const PROVISION_PRICE = 2;
+
 export class World {
   rng: Rng;
   map: GameMap;
@@ -85,6 +88,11 @@ export class World {
     return g;
   }
 
+  /** What a ship costs right now. Provisions you lack are bought at the quay, at a premium. */
+  price(f: FactionId, role: Role) {
+    const c = CLASSES[role], fish = Math.min(c.fish, Math.floor(this.realms[f].fish));
+    return { gold: c.gold + Math.ceil((c.fish - fish) * PROVISION_PRICE), fish };
+  }
   canBuild(f: FactionId, h: Harbour, role: Role): string | null {
     const c = CLASSES[role], r = this.realms[f];
     if (h.faction !== f) return 'Not your harbour';
@@ -94,20 +102,19 @@ export class World {
     if (role === 'flagship' && (this.fleet(f).some((s) => s.role === 'flagship') || this.harbours.some((q) => q.faction === f && q.queue.some((e) => e.cls === 'flagship')))) return 'Only one flagship at a time';
     const queued = this.harbours.reduce((n, q) => n + (q.faction === f ? q.queue.length : 0), 0);
     if (this.fleet(f).length + queued >= this.fleetCap(f)) return 'Fleet limit reached: take more harbours';
-    if (r.gold < c.gold) return 'Not enough gold';
-    if (r.fish < c.fish) return 'Not enough provisions';
+    if (r.gold < this.price(f, role).gold) return 'Not enough gold';
     return null;
   }
   build(f: FactionId, h: Harbour, role: Role) {
     if (this.canBuild(f, h, role)) return false;
-    const c = CLASSES[role], r = this.realms[f];
-    r.gold -= c.gold; r.fish -= c.fish;
-    h.queue.push({ cls: role, t: c.time });
+    const paid = this.price(f, role), r = this.realms[f];
+    r.gold -= paid.gold; r.fish -= paid.fish;
+    h.queue.push({ cls: role, t: CLASSES[role].time, paid });
     return true;
   }
   cancelBuild(h: Harbour, i: number) {
     const [q] = h.queue.splice(i, 1);
-    if (q) { this.realms[h.faction].gold += CLASSES[q.cls].gold; this.realms[h.faction].fish += CLASSES[q.cls].fish; }
+    if (q) { this.realms[h.faction].gold += q.paid.gold; this.realms[h.faction].fish += q.paid.fish; }
   }
   upgradeCost(h: Harbour, u: Upgrade) { return h[u] >= UPGRADES[u].max ? null : UPGRADES[u].cost[h[u] + 1] as number; }
   upgrade(f: FactionId, h: Harbour, u: Upgrade) {

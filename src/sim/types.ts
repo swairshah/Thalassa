@@ -121,7 +121,7 @@ export interface Harbour {
   market: number;
   reload: number;
   lastHitAt: number;
-  queue: { cls: Role; t: number }[];
+  queue: { cls: Role; t: number; paid: { gold: number; fish: number } }[];
   rally: Vec | null;
 }
 

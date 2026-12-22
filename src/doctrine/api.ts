@@ -200,7 +200,7 @@ export class RealmView {
   get income() { return this.#h.world.income(this.#h.faction); }
   get fleetCap() { return this.#h.world.fleetCap(this.#h.faction); }
   get harbours() { return this.#h.world.harbours.filter((q) => q.faction === this.#h.faction).map((q) => new HarbourView(this.#h, q)); }
-  cost(role: Role) { const c = CLASSES[role]; if (!c) throw new Error(`Unknown ship role '${role}'. Try one of: ${BUILDABLE.join(', ')}.`); return { gold: c.gold, fish: c.fish }; }
+  cost(role: Role) { const c = CLASSES[role]; if (!c) throw new Error(`Unknown ship role '${role}'. Try one of: ${BUILDABLE.join(', ')}.`); return this.#h.world.price(this.#h.faction, role); }
   /** Queue a ship at the given harbour, or at the least busy one that can build it. */
   build(role: Role, at?: HarbourView) {
     this.cost(role);
