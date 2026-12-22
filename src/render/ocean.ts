@@ -107,7 +107,8 @@ export function makeOcean(env: Env, wake: Wake) {
 
         float bed = max(abs(p.x), abs(p.y)) < 499. ? ground(p) : -20.;
         float depth = max(0., vP.y - bed);
-        float sh = getShadowMask() * cloudShadow(p);
+        // Water scatters light into its own shade, so shadows on it stay faint.
+        float sh = mix(.5, 1., getShadowMask()) * cloudShadow(p);
         float sunUp = max(uSun.y, .12);
         vec3 light = uSunCol * sunUp * mix(.35, 1., sh) * .3 + uAmb * .55;
         // Light falls through the water, picks up the sand, and is absorbed on the way back.
@@ -196,8 +197,8 @@ export function makeShroud(env: Env, cam: THREE.PerspectiveCamera) {
         float z = texture2D(tDepth, vUv).r; vec4 v = uInvP * vec4(vUv * 2. - 1., z * 2. - 1., 1.); v.xyz /= v.w; vec3 far = (uCamW * vec4(v.xyz, 1.)).xyz, d = far - uEye; float L = length(d); d /= L;
         float t0 = uEye.y > HI ? (HI - uEye.y) / d.y : 0., t1 = d.y < 0. ? (LO - uEye.y) / d.y : uEye.y < HI ? (HI - uEye.y) / max(d.y, .001) : 0.;
         if (d.y >= 0. && uEye.y > HI) return; t1 = min(min(t1, L), t0 + 520.); if (t1 <= t0) return;
-        float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uFrame * .618); const int N = 26; float dt = (t1 - t0) / float(N), T = 1.; vec3 C = vec3(0.);
-        for (int i = 0; i < N; i++) { vec3 p = uEye + d * (t0 + (float(i) + jit) * dt); float e = hidden(p.xz); if (e < .04) continue; float top = crest(p.xz, e), a = clamp((top - p.y) * .16, 0., 1.); if (a < .01) continue;
+        float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uFrame * .618); const int N = 48; float dt = (t1 - t0) / float(N), T = 1.; vec3 C = vec3(0.);
+        for (int i = 0; i < N; i++) { vec3 p = uEye + d * (t0 + (float(i) + jit) * dt); float e = hidden(p.xz); if (e < .04) continue; float top = crest(p.xz, e) - texture2D(uNoise, p.xz * .011 + p.y * vec2(.012, .009)).g * 13. - texture2D(uNoise, p.xz * .034 - p.y * vec2(.021, .027)).b * 5. + 8., a = clamp((top - p.y) * .16, 0., 1.); if (a < .01) continue;
           float l = clamp(.16 + (top - crest(p.xz + uSun.xz * 16., e)) * .06 + (p.y - LO) / (HI - LO) * .72, 0., 1.); vec3 c = mix(uCloudShade * .55, uCloud * .9, l) + uFlash * .7; float k = 1. - exp(-a * dt * .3); C += T * k * haze(c, p, uEye); T *= 1. - k; if (T < .02) { T = 0.; break; } }
         gl_FragColor = vec4(base.rgb * T + C, 1.); }`,
   }));

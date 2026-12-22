@@ -60,13 +60,17 @@ export class View {
     this.gulls = inst(wing, std({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x888888 }, 'gull'), 60);
     const rg = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); this.ringDim = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol); rg.setAttribute('rd', this.ringDim);
     this.ringMesh = new THREE.InstancedMesh(rg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: env.u,
-      vertexShader: 'attribute vec4 rc, rd; varying vec4 c, d; varying vec2 p; void main(){ c = rc; d = rd; p = position.xz * rd.xy; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
+      vertexShader: 'attribute vec4 rc, rd; varying vec4 c, d; varying vec2 p; void main(){ c = rc; d = rd; p = position.xz * rd.xy; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.); v.xyz *= rd.z == 1. ? .94 : 1.; gl_Position = projectionMatrix * v; }', // Previews are pulled toward the eye so wave crests cannot cut them.
       fragmentShader: `varying vec4 c, d; varying vec2 p; uniform float uTime; uniform sampler2D uNoise;
-        float hull(vec2 q, float w, float l){ q = abs(q); float t = clamp(q.y / l, 0., 1.), s = w * sqrt(max(0., 1. - t * t * t)); return q.y > l ? length(vec2(q.x, q.y - l)) : (q.x - s) * (.55 + .45 * (1. - t)); }
+        // Signed distance to a hull seen from above: two arcs meeting at bow and stern.
+        float hull(vec2 q, float w, float l){ q = abs(q); float k = .5 * (l * l - w * w) / w; return (q.y - l) * k > q.x * l ? length(q - vec2(0., l)) : length(q + vec2(k, 0.)) - k - w; }
         void main(){ float a; float n = texture2D(uNoise, p * .06 + uTime * .03).g;
           if (d.z > 1.5) { vec2 q = abs(p) / d.x; float s = 1. - pow(pow(q.x, .55) + pow(q.y, .55), 1.8); a = smoothstep(0., .18, s); }
-          else { float M = 3.4, e = hull(p, d.x - M, d.y - M); if (d.z > .5) a = (1. - smoothstep(.0, .32, abs(e + .3))) * .55 + step(e, -.3) * .05; else a = smoothstep(-.9, .1, e) * exp(-max(e, 0.) * (1.15 + n * .9)) * (.85 + .15 * sin(uTime * 2.4)); a *= 1. - smoothstep(M - 1., M, e); }
-          if (a < .01) discard; gl_FragColor = vec4(c.rgb * 1.9, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
+          else { float M = 3.4, w = d.x - M, l = d.y - M, e = hull(p, w, l);
+            if (d.z > .5) { float px = fwidth(e), keel = (1. - smoothstep(.06, .06 + px, abs(p.x))) * step(abs(p.y), l * .55), bow = 1. - smoothstep(.1, .1 + px, abs(abs(p.x) * .8 + p.y - l * .55)); bow *= step(abs(p.x), w * .45);
+              a = (1. - smoothstep(.09, .09 + px, abs(e))) * .75 + step(e, 0.) * (.07 + .4 * max(keel, bow)); }
+            else a = smoothstep(-.8, .1, e) * exp(-max(e, 0.) * (1.7 + n * 1.2)) * .5 * (1. - smoothstep(M * .6, M, e)); }
+          if (a < .01) discard; gl_FragColor = vec4(c.rgb * 1.25, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
     for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
     S.add(makeOcean(env, this.wake), makeLand(env, w.map), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
@@ -230,7 +234,7 @@ export class View {
       const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, h.tower, h.yard, h.market, ruined].join(), t = this.towns[i];
       if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
-      const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
+      const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
       if (!this.w.visible(1, h.x, h.z)) return;
       const hp = h.hp / h.maxHp;
       if (hp < 0.6) { const n = Math.ceil((0.65 - hp) * 6); for (let q = 0; q < n; q++) { const a = q * 2.1 + i, x = h.x + Math.sin(a) * 13 - Math.sin(h.dir) * 14, z = h.z + Math.cos(a) * 13 - Math.cos(h.dir) * 14, y = this.w.map.h(x, z) + 4; if (Math.random() < dt * 22) this.fx.flame(x + Math.random() * 2, y, z, 1.7); if (Math.random() < dt * 5) this.fx.smoke(x, y + 3, z, 1.9, 0.07, 0.6); if (q < 2) fires.push({ x, y: y + 3, z, p: 1.6 }); } }
