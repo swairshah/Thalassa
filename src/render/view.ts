@@ -57,10 +57,10 @@ export class View {
     this.chests = inst(new Kit().box(1.8, 1.1, 1.2, 0x8a5a2c, [0, 0.2, 0]).box(1.9, 0.18, 1.3, 0xffc83a, [0, 0.75, 0]).add(new THREE.SphereGeometry(0.7, 8, 5, 0, 7, 0, 1.57), 0xffc83a, [0, 0.75, 0], [0, 0, 0], [1, 0.6, 0.7]).build(), std({ vertexColors: true, roughness: 0.4, metalness: 0.4, emissive: 0x6a4200, emissiveIntensity: 0.8 }, 'chest'), 128);
     const wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, -1.7, 0.35, -0.1, 0, 0, -0.3, 0, 0, 0.5, 0, 0, -0.3, 1.7, 0.35, -0.1], 3)); wing.computeVertexNormals();
     this.gulls = inst(wing, std({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x888888 }, 'gull'), 60);
-    const rg = new THREE.RingGeometry(0.86, 1, 64).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol);
+    const rg = new THREE.RingGeometry(0.955, 1, 72).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol);
     this.ringMesh = new THREE.InstancedMesh(rg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: env.u,
       vertexShader: 'attribute vec4 rc; varying vec4 c; varying vec2 p; void main(){ c = rc; p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec4 c; varying vec2 p; uniform float uTime; void main(){ float a = 1.; if (c.a > .5) a = step(.42, fract(atan(p.x, p.y) * 1.9099 + uTime * .5)); gl_FragColor = vec4(c.rgb * 1.5, a * .85);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }), 400);
+      fragmentShader: 'varying vec4 c; varying vec2 p; uniform float uTime; void main(){ float a = 1.; if (c.a > .5) a = step(.42, fract(atan(p.x, p.y) * 1.9099 + uTime * .5)); gl_FragColor = vec4(c.rgb * 1.2, a * .7);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
     for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
     S.add(makeOcean(env, this.wake), makeLand(env, w.map), makeShroud(env), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);

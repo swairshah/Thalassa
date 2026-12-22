@@ -161,7 +161,7 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       group(w, 1, { x: -90, z: 150 }, 2.4, ['boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber']);
-      w.realms[1].gold = 99999; w.realms[1].fish = 99999;
+      w.revealed = true; w.realms[1].gold = 99999; w.realms[1].fish = 99999;
       defaults(r); mind(r, 2, 'onslaught');
     },
     objectives: () => [{ text: 'Experiment', done: false }],

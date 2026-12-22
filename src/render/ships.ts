@@ -170,7 +170,7 @@ export class ShipView {
       key: 'kraken', uniforms: { uThrash: this.thrash, uI: { value: i } }, vertexHead: 'uniform float uThrash, uI; varying float vT; varying vec3 vOn;', head: 'varying float vT; varying vec3 vOn; uniform float uThrash;',
       vertex: `float t = position.y / 26.; vT = t; vOn = normal; float a = uTime * (1. + uThrash * 2.2) + uI * 1.7;
         transformed.x += sin(a + t * 4.) * t * (3. + uThrash * 3.) + t * t * 6. * sin(uI * 2.1); transformed.z += cos(a * .8 + t * 3.4) * t * 3.2 - pow(t, 2.2) * (6. + uThrash * 9. * (.5 + .5 * sin(a * 1.3))); transformed.y -= t * t * (5. + 4. * sin(a * .7));`,
-      color: 'float su = step(.2, vOn.z) * step(.35, fract(vT * 22.)) * (1. - vT * .4); diffuseColor.rgb = mix(diffuseColor.rgb * (.55 + texture2D(uNoise, vec2(vT * 1.4, vWp.x * .02)).g), vec3(.75, .52, .45), su * .7);',
+      color: 'float su = smoothstep(.72, .86, vOn.z) * smoothstep(.25, .5, abs(fract(vT * 26.) - .5) * 1.6) * (1. - vT * .4); diffuseColor.rgb = mix(diffuseColor.rgb * (.55 + texture2D(uNoise, vec2(vT * 1.4, vWp.x * .02)).g), vec3(.75, .52, .45), su * .7);',
     });
     const g = new THREE.CylinderGeometry(0.12, 1.45, 26, 10, 34, false).translate(0, 13, 0);
     for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, skin(i)), a = (i / 9) * 6.283; m.position.set(Math.sin(a) * 8.5, -4, Math.cos(a) * 8.5); m.rotation.y = a + Math.PI; m.castShadow = true; m.frustumCulled = false; this.body.add(m); this.tentacles.push(m); }

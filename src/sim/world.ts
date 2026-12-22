@@ -33,6 +33,8 @@ export class World {
   events: SimEvent[] = [];
   brain: (() => void) | null = null;
   onTick: (() => void) | null = null;
+  /** Sandbox: the player sees the whole map. */
+  revealed = false;
   over: { won: boolean; text: string } | null = null;
   private nextId = 1;
   private windGoal = { dir: 0.7, strength: 0.6 };
@@ -131,6 +133,7 @@ export class World {
   private updateVision() {
     for (const f of [1, 2, 3, 4] as FactionId[]) {
       const r = this.realms[f];
+      if (f === 1 && this.revealed) { r.visible.fill(1); r.explored.fill(1); continue; }
       r.visible.fill(0);
       const reveal = (x: number, z: number, rad: number) => {
         const c = (x + HALF) / VCELL, d = (z + HALF) / VCELL, q = rad / VCELL;
