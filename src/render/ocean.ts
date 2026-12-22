@@ -1,0 +1,205 @@
+import * as THREE from 'three';
+import { WORLD } from '../sim/map';
+import { COMMON, FIRES, type Env } from './env';
+
+const N = 2048;
+
+/** World-space foam map. Ships stamp into it; it spreads and fades like a real wake. */
+export class Wake {
+  private a: THREE.WebGLRenderTarget; private b: THREE.WebGLRenderTarget;
+  private cam = new THREE.OrthographicCamera(-WORLD / 2, WORLD / 2, WORLD / 2, -WORLD / 2, -10, 10);
+  private fade: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private fadeScene = new THREE.Scene(); private stampScene = new THREE.Scene();
+  private stamps: THREE.InstancedMesh; private power: THREE.InstancedBufferAttribute; private n = 0; private acc = 0;
+  private m = new THREE.Matrix4(); private e = new THREE.Euler(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
+  uniform = { value: null as THREE.Texture | null };
+
+  constructor() {
+    const o = { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false } as const;
+    this.a = new THREE.WebGLRenderTarget(N, N, o); this.b = new THREE.WebGLRenderTarget(N, N, o);
+    this.fade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      depthTest: false, uniforms: { t: { value: null }, k: { value: 0.98 } },
+      vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `varying vec2 v; uniform sampler2D t; uniform float k; void main(){ vec2 o = vec2(1.15 / ${N}., 0.);
+        float c = texture2D(t, v).r, b = (texture2D(t, v + o.xy).r + texture2D(t, v - o.xy).r + texture2D(t, v + o.yx).r + texture2D(t, v - o.yx).r) * .25;
+        gl_FragColor = vec4(max(0., mix(c, b, .2) * k - .0006)); }`,
+    }));
+    this.fade.frustumCulled = false; this.fadeScene.add(this.fade);
+    const g = new THREE.PlaneGeometry(1, 1);
+    this.power = new THREE.InstancedBufferAttribute(new Float32Array(1200), 1); g.setAttribute('pw', this.power);
+    this.stamps = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthTest: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      vertexShader: 'attribute float pw; varying vec2 v; varying float p; void main(){ v = uv * 2. - 1.; p = pw; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying vec2 v; varying float p; void main(){ float d = 1. - smoothstep(.2, 1., length(v)); gl_FragColor = vec4(d * p); }',
+    }), 1200);
+    this.stamps.frustumCulled = false; this.stampScene.add(this.stamps);
+  }
+  stamp(x: number, z: number, h: number, w: number, l: number, power: number) {
+    if (this.n >= 1200) return;
+    this.e.set(0, 0, -h); this.m.compose(this.p.set(x, z, 0), this.q.setFromEuler(this.e), this.s.set(w, l, 1));
+    this.stamps.setMatrixAt(this.n, this.m); this.power.setX(this.n++, power);
+  }
+  render(r: THREE.WebGLRenderer, dt: number) {
+    this.acc += dt;
+    if (this.acc < 1 / 45) return;
+    const auto = r.autoClear; r.autoClear = false;
+    this.fade.material.uniforms.t.value = this.a.texture; this.fade.material.uniforms.k.value = Math.exp(-this.acc * 0.22); this.acc = 0;
+    r.setRenderTarget(this.b); r.render(this.fadeScene, this.cam);
+    this.stamps.count = this.n; this.stamps.instanceMatrix.needsUpdate = true; this.power.needsUpdate = true; this.n = 0;
+    r.render(this.stampScene, this.cam);
+    r.setRenderTarget(null); r.autoClear = auto;
+    [this.a, this.b] = [this.b, this.a]; this.uniform.value = this.a.texture;
+  }
+  dispose() { this.a.dispose(); this.b.dispose(); }
+}
+
+export function makeOcean(env: Env, wake: Wake) {
+  // Rings around the camera: dense near the viewer, stretching to the horizon.
+  const A = 300, R = 260, pos: number[] = [0, 0, 0], idx: number[] = [];
+  for (let r = 1; r <= R; r++) { const d = 1.6 * r + Math.pow(r / R, 5.5) * 4200; for (let a = 0; a < A; a++) pos.push(Math.sin((a / A) * 6.28318) * d, 0, Math.cos((a / A) * 6.28318) * d); }
+  for (let a = 0; a < A; a++) idx.push(0, 1 + a, 1 + ((a + 1) % A));
+  for (let r = 0; r < R - 1; r++) for (let a = 0; a < A; a++) { const p = 1 + r * A + a, q = 1 + r * A + ((a + 1) % A); idx.push(p, p + A, q, q, p + A, q + A); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+
+  const m = new THREE.ShaderMaterial({
+    lights: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...env.u, uWake: wake.uniform },
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <shadowmap_pars_vertex>
+      uniform vec4 uWaves[6]; uniform float uTime; uniform sampler2D uHeight; varying vec3 vP; varying float vH;
+      void main(){
+        vec3 objectNormal = vec3(0., 1., 0.); vec3 transformedNormal = normalMatrix * objectNormal;
+        vec4 worldPosition = modelMatrix * vec4(position, 1.);
+        float d = length(position.xz), h = 0.;
+        for (int i = 0; i < 6; i++) { vec4 w = uWaves[i]; float s = .5 + .5 * sin(dot(w.xy, worldPosition.xz) - w.z * uTime); h += w.w * (2. * s * s - .75); }
+        float g = texture2D(uHeight, (worldPosition.xz + 500.) / 1002.).r;
+        h *= mix(1., .3, smoothstep(-7., 0., g)) * (1. - smoothstep(500., 1400., d));
+        worldPosition.y += h; vP = worldPosition.xyz; vH = h;
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }`,
+    fragmentShader: /* glsl */ `
+      #include <common>
+      #include <packing>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
+      ${COMMON}
+      uniform vec4 uWaves[6]; uniform sampler2D uWake; varying vec3 vP; varying float vH;
+      void main(){
+        vec2 p = vP.xz; vec3 V = cameraPosition - vP; float dist = length(V); V /= dist;
+        vec2 slope = vec2(0.);
+        for (int i = 0; i < 6; i++) { vec4 w = uWaves[i]; float a = dot(w.xy, p) - w.z * uTime; slope += w.w * 2. * (.5 + .5 * sin(a)) * cos(a) * w.xy; }
+        float gust = texture2D(uNoise, p * .0021 - uWind * uTime * .006).r;
+        float lod = exp(-dist * .0021);
+        mat2 rot = mat2(uWind.y, uWind.x, -uWind.x, uWind.y);
+        vec2 q = p * rot;
+        vec3 r1 = texture2D(uRipple, q * .021 - vec2(0., uTime * .035)).rgb, r2 = texture2D(uRipple, q.yx * .009 + vec2(uTime * .012, -uTime * .017)).rgb, r3 = texture2D(uRipple, q * .063 - vec2(uTime * .02, uTime * .07)).rgb;
+        vec2 rip = (r1.xy - .502) * .55 + (r2.xy - .502) * .4 + (r3.xy - .502) * .32;
+        slope += rip * rot * (.24 + gust * .5) * (.35 + .65 * lod) * (.55 + uSea * .4);
+        float wk = texture2D(uWake, vec2(p.x + 500., p.y + 500.) / 1000.).r;
+        if (max(abs(p.x), abs(p.y)) > 498.) wk = 0.;
+        slope *= 1. - .5 * clamp(wk, 0., 1.);
+        vec3 N = normalize(vec3(-slope.x, 1., -slope.y));
+
+        float bed = max(abs(p.x), abs(p.y)) < 499. ? ground(p) : -20.;
+        float depth = max(0., vP.y - bed);
+        float sh = getShadowMask() * cloudShadow(p);
+        float sunUp = max(uSun.y, .12);
+        vec3 light = uSunCol * sunUp * mix(.35, 1., sh) * .3 + uAmb * .55;
+        // Light falls through the water, picks up the sand, and is absorbed on the way back.
+        float caust = pow(1. - abs(texture2D(uRipple, p * .035 + uTime * .02).b - texture2D(uRipple, p.yx * .041 - uTime * .017).b), 9.);
+        vec3 sand = mix(vec3(.62, .53, .36), vec3(.16, .2, .13), smoothstep(.5, .66, texture2D(uNoise, p * .02).g)) * (.75 + caust * .7);
+        vec3 absorb = exp(-depth * vec3(.62, .17, .13));
+        vec3 body = mix(uDeep, uShallow, exp(-depth * .16)) * .75;
+        vec3 water = (sand * absorb * .8 + body * (1. - absorb.g * .7)) * light;
+        // Sun shining through thin crests.
+        float thin = clamp(vH / (uSea * 1.4) * .6 + .3, 0., 1.) * pow(max(0., dot(V, -normalize(vec3(uSun.x, -.15, uSun.z)))), 2.);
+        water += uShallow * uSunCol * thin * .16 * sh * (.4 + r1.b);
+        water += uShallow * light * max(0., vH) * .12;
+
+        float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
+        F *= mix(.62, 1., lod);
+        vec3 R = reflect(-V, N); R.y = abs(R.y);
+        vec3 refl = skyColor(R); float cl = texture2D(uNoise, R.xz / (R.y + .35) * .16 + uTime * .0007).r; refl = mix(refl, uCloud * .75, smoothstep(.55 - uOvercast * .3, .85, cl) * .45);
+        vec3 c = mix(water, refl, F);
+        vec3 H = normalize(V + uSun); float nh = max(dot(N, H), 0.);
+        c += uSunCol * (pow(nh, 340.) * 7. + pow(nh, 60.) * .22) * sh * (.25 + F * 3.);
+
+        // Burning ships light the water around them.
+        for (int i = 0; i < ${FIRES}; i++) { vec4 f = uFires[i]; if (f.w <= 0.) continue; vec3 L = f.xyz - vP; float d2 = dot(L, L); L /= sqrt(d2);
+          float s = pow(max(dot(N, normalize(L + V)), 0.), 50.); c += vec3(1., .36, .08) * f.w * (s * 60. + .5 * max(dot(N, L), 0.)) / (d2 * .09 + 9.); }
+
+        // Foam: surf at the shore, whitecaps, wakes.
+        float n1 = texture2D(uNoise, p * .06 + uWind * uTime * .012).g, n2 = texture2D(uNoise, p * .21 - uTime * .01).b, n3 = texture2D(uNoise, p * .013).r;
+        float lace = n1 * .55 + n2 * .45;
+        float surf = sin(depth * 2.1 + uTime * 1.15 + n3 * 9.) * .5 + .5;
+        float shore = (1. - smoothstep(.1, 3.2 + n3 * 2.5, depth)) * (.35 + .65 * surf) + (1. - smoothstep(0., .8, depth)) * .8;
+        float cap = smoothstep(.95, 2.1, vH / uSea + gust * .95 + (n3 - .5) * .6) * smoothstep(.45, 1.7, uSea);
+        float foam = smoothstep(1. - clamp(shore, 0., 1.) * .75, 1.08 - clamp(shore, 0., 1.) * .5, lace + .22) * smoothstep(0.02, .3, shore);
+        foam = max(foam, smoothstep(.62, .8, lace + cap * .3) * cap * .9);
+        float w = clamp(wk, 0., 1.4);
+        foam = max(foam, smoothstep(.95 - w * .85, 1.12 - w * .55, lace + .25) * min(1., w * 1.6));
+        vec3 foamCol = (uSunCol * sunUp * mix(.3, 1., sh) * .32 + uAmb * .62) * .95;
+        c = mix(c, uShallow * light * 1.3, clamp(w, 0., 1.) * .28);
+        c = mix(c, foamCol, clamp(foam, 0., 1.) * .88);
+
+        c = shroud(c, p); c = haze(c, vP, cameraPosition);
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false; mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function makeSky(env: Env) {
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: env.u,
+    vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
+    fragmentShader: `#include <common>
+      ${COMMON} varying vec3 d;
+      void main(){ vec3 v = normalize(d); vec3 c = skyColor(v); float s = max(dot(v, uSun), 0.);
+        c += uSunCol * smoothstep(.99965, .9999, s) * 14.;
+        vec2 p = v.xz / (max(v.y, 0.) + .12) * .09 + uWind * uTime * .0009;
+        float n = texture2D(uNoise, p).r * .65 + texture2D(uNoise, p * 3.1 + .3).g * .35, l = texture2D(uNoise, p + uSun.xz * .012).r * .65 + texture2D(uNoise, p * 3.1 + .3 + uSun.xz * .03).g * .35;
+        float k = smoothstep(.56 - uOvercast * .3, .8 - uOvercast * .15, n) * smoothstep(.0, .16, v.y);
+        vec3 cc = mix(uCloudShade, uCloud, clamp(.55 + (n - l) * 5., 0., 1.)) + uSunCol * pow(s, 8.) * .16 * uGlow + uFlash;
+        c = mix(c, cc, k * .85);
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 24), m); mesh.frustumCulled = false; mesh.renderOrder = -10;
+  return mesh;
+}
+
+/** Unexplored water lies under a bank of cloud, built from stacked slices. */
+export function makeShroud(env: Env) {
+  const L = 14, g = new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2);
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { ...env.u, uLayers: { value: L } },
+    vertexShader: `varying vec3 vP; varying float vL; uniform float uLayers; void main(){ vL = float(gl_InstanceID) / (uLayers - 1.); vec4 w = modelMatrix * vec4(position, 1.); w.y = 3. + vL * 27.; vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `#include <common>
+      ${COMMON} varying vec3 vP; varying float vL;
+      float dens(vec2 p){ vec2 w = uWind * uTime * .0007; return texture2D(uNoise, p * .0034 + w).r * .62 + texture2D(uNoise, p * .013 - w * 1.7).g * .27 + texture2D(uNoise, p * .045 + w * 3.).b * .11; }
+      void main(){
+        float e = 1. - fow(vP.xz).y; if (e < .02) discard;
+        float n = dens(vP.xz), thr = mix(.74, .26, smoothstep(0., .75, e)) + vL * .36 + pow(1. - vL, 6.) * .1;
+        float a = smoothstep(thr, thr + .1, n); if (a < .01) discard;
+        float lit = clamp(.5 + (n - dens(vP.xz + uSun.xz * 9.)) * 4.5 + (vL - .45) * .75, 0., 1.);
+        vec3 c = mix(uCloudShade * .72, uCloud * .98, lit) + uFlash * .7;
+        gl_FragColor = vec4(haze(c, vP, cameraPosition), a * .62);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.InstancedMesh(g, m, L); const I = new THREE.Matrix4(); for (let i = 0; i < L; i++) mesh.setMatrixAt(i, I);
+  mesh.frustumCulled = false; mesh.renderOrder = 20;
+  return mesh;
+}

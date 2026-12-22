@@ -1,0 +1,11 @@
+import { Runtime } from './doctrine/runtime';
+import { MISSIONS, startMission } from './sim/missions';
+import { View } from './render/view';
+const q = new URLSearchParams(location.search), m = MISSIONS.find((x) => x.id === q.get('m')) ?? MISSIONS[0];
+const view = new View(document.getElementById('gl') as HTMLCanvasElement), rt = new Runtime(), w = startMission(m, rt);
+document.body.style.margin = '0'; view.canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh';
+document.getElementById('overlay')!.style.display = 'none';
+view.start(w, m.sky);
+let last = performance.now(), acc = 0;
+const f = () => { const n = performance.now(), dt = Math.min(0.1, (n - last) / 1000); last = n; acc += dt; while (acc >= 0.05) { w.step(); acc -= 0.05; } for (const e of w.events.splice(0)) view.event(e); view.frame(acc / 0.05, dt, dt); requestAnimationFrame(f); };
+f(); Object.assign(window, { view, w, rt });

@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import { fbm, Rng } from '../sim/rng';
+import { HCELL, HN, WORLD, type GameMap } from '../sim/map';
+import { VIS, type World } from '../sim/world';
+import type { Sky } from '../sim/missions';
+
+interface SkyDef {
+  sun: [elevation: number, azimuth: number]; sunCol: number; sunPow: number; zenith: number; horizon: number; ambient: number; ground: number; ambPow: number;
+  deep: number; shallow: number; haze: number; sea: number; cloud: number; cloudShade: number; glow: number; exposure: number; overcast: number;
+}
+export const SKIES: Record<Sky, SkyDef> = {
+  morning: { sun: [30, 2.2], sunCol: 0xffe2b8, sunPow: 3.6, zenith: 0x2f74b8, horizon: 0xc9dde2, ambient: 0xa9cbe8, ground: 0x6a6a58, ambPow: 1.25, deep: 0x04304a, shallow: 0x23a79c, haze: 0.00062, sea: 0.8, cloud: 0xfff4e4, cloudShade: 0x7f9ab4, glow: 1, exposure: 0.95, overcast: 0.3 },
+  noon: { sun: [55, 0.8], sunCol: 0xfff3dc, sunPow: 4, zenith: 0x1f66b4, horizon: 0xbcd9e6, ambient: 0xb4d4ee, ground: 0x77725c, ambPow: 1.3, deep: 0x03344f, shallow: 0x2cb8a8, haze: 0.0005, sea: 0.65, cloud: 0xffffff, cloudShade: 0x8aa6c0, glow: 0.7, exposure: 0.9, overcast: 0.25 },
+  dusk: { sun: [9, 2.75], sunCol: 0xff9a4a, sunPow: 4.6, zenith: 0x2a3a70, horizon: 0xe8925c, ambient: 0x8a86c0, ground: 0x5a4048, ambPow: 0.95, deep: 0x0a2140, shallow: 0x2a7c88, haze: 0.0008, sea: 0.9, cloud: 0xffb98a, cloudShade: 0x4c4a78, glow: 2.2, exposure: 1.05, overcast: 0.42 },
+  storm: { sun: [34, -2.4], sunCol: 0xc8d8dc, sunPow: 1.5, zenith: 0x26343e, horizon: 0x7d9094, ambient: 0x8ea6b0, ground: 0x3c4444, ambPow: 1.15, deep: 0x06222b, shallow: 0x2c7470, haze: 0.0013, sea: 1.75, cloud: 0x9fb0b4, cloudShade: 0x36454e, glow: 0.4, exposure: 1.1, overcast: 0.85 },
+};
+
+const WAVES = 6;
+export const FIRES = 8;
+const LEN = [118, 71, 43, 27, 17, 11];
+const AMP = [0.55, 0.42, 0.3, 0.2, 0.12, 0.07];
+
+const col = (h: number) => new THREE.Color(h);
+const tex = (data: BufferSource, n: number, f: THREE.PixelFormat, t: THREE.TextureDataType, repeat = false) => {
+  const q = new THREE.DataTexture(data as Uint8Array<ArrayBuffer>, n, n, f, t);
+  q.minFilter = repeat ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; q.magFilter = THREE.LinearFilter; q.generateMipmaps = repeat;
+  q.wrapS = q.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; q.anisotropy = repeat ? 8 : 1; q.needsUpdate = true;
+  return q;
+};
+
+let shared: { noise: THREE.DataTexture; ripple: THREE.DataTexture } | null = null;
+function textures() {
+  if (shared) return shared;
+  const n = 256, noise = new Uint8Array(n * n * 4);
+  const tiled = (x: number, y: number, s: number, f: number, o: number) => {
+    const u = x / n, v = y / n, at = (a: number, b: number) => fbm((u + a) * f + s, (v + b) * f + s, o);
+    const wu = Math.max(0, (u - 0.75) * 4), wv = Math.max(0, (v - 0.75) * 4);
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+    return mix(mix(at(0, 0), at(-1, 0), wu), mix(at(0, -1), at(-1, -1), wu), wv);
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const k = (y * n + x) * 4;
+    noise[k] = tiled(x, y, 11, 6, 6) * 255; noise[k + 1] = tiled(x, y, 71, 14, 4) * 255; noise[k + 2] = tiled(x, y, 131, 30, 3) * 255; noise[k + 3] = tiled(x, y, 191, 3, 3) * 255;
+  }
+  const m = 512, rng = new Rng(9), dx = new Float32Array(m * m), dy = new Float32Array(m * m), h = new Float32Array(m * m);
+  for (let w = 0; w < 44; w++) {
+    const k = 3 + Math.pow(rng.next(), 1.5) * 42, a = rng.range(-1.25, 1.25), kx = Math.round(Math.sin(a) * k), ky = Math.round(Math.cos(a) * k), p = rng.range(0, 6.28), amp = 1 / Math.pow(Math.hypot(kx, ky) || 1, 1.15);
+    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+      const q = ((kx * x + ky * y) / m) * 6.28318 + p, i = y * m + x, c = Math.cos(q) * amp;
+      h[i] += Math.sin(q) * amp; dx[i] += c * kx; dy[i] += c * ky;
+    }
+  }
+  const ripple = new Uint8Array(m * m * 4);
+  for (let i = 0; i < m * m; i++) { ripple[i * 4] = 128 + Math.max(-127, Math.min(127, dx[i] * 22)); ripple[i * 4 + 1] = 128 + Math.max(-127, Math.min(127, dy[i] * 22)); ripple[i * 4 + 2] = 128 + Math.max(-127, Math.min(127, h[i] * 90)); ripple[i * 4 + 3] = 255; }
+  return (shared = { noise: tex(noise, n, THREE.RGBAFormat, THREE.UnsignedByteType, true), ripple: tex(ripple, m, THREE.RGBAFormat, THREE.UnsignedByteType, true) });
+}
+
+/** Everything the shaders share: light, sea state, terrain depth, fog of war. */
+export class Env {
+  def: SkyDef;
+  u: Record<string, THREE.IUniform>;
+  waves: THREE.Vector4[] = [];
+  private fog = new Uint8Array(VIS * VIS * 4);
+  private fogF = new Float32Array(VIS * VIS * 2);
+  flash = 0;
+
+  constructor(public sky: Sky, map: GameMap, wind: number) {
+    const d = (this.def = SKIES[sky]);
+    const e = (d.sun[0] * Math.PI) / 180;
+    const sun = new THREE.Vector3(Math.cos(e) * Math.sin(d.sun[1]), Math.sin(e), Math.cos(e) * Math.cos(d.sun[1]));
+    const rng = new Rng(4);
+    for (let i = 0; i < WAVES; i++) {
+      const a = wind + rng.range(-0.75, 0.75), k = 6.28318 / LEN[i];
+      this.waves.push(new THREE.Vector4(Math.sin(a) * k, Math.cos(a) * k, Math.sqrt(9.8 * k) * 0.8, AMP[i] * d.sea));
+    }
+    const height = new Float32Array(map.height);
+    const t = textures();
+    this.u = {
+      uTime: { value: 0 }, uSun: { value: sun }, uSunCol: { value: col(d.sunCol).multiplyScalar(d.sunPow) }, uZenith: { value: col(d.zenith) }, uHorizon: { value: col(d.horizon) },
+      uAmb: { value: col(d.ambient).multiplyScalar(d.ambPow) }, uDeep: { value: col(d.deep) }, uShallow: { value: col(d.shallow) }, uCloud: { value: col(d.cloud) }, uCloudShade: { value: col(d.cloudShade) },
+      uHaze: { value: d.haze }, uGlow: { value: d.glow }, uSea: { value: d.sea }, uOvercast: { value: d.overcast }, uFlash: { value: 0 }, uWind: { value: new THREE.Vector2(Math.sin(wind), Math.cos(wind)) },
+      uWaves: { value: this.waves }, uNoise: { value: t.noise }, uRipple: { value: t.ripple },
+      uHeight: { value: tex(height, HN, THREE.RedFormat, THREE.FloatType) }, uFog: { value: tex(this.fog, VIS, THREE.RGBAFormat, THREE.UnsignedByteType) }, uFogOn: { value: 1 },
+      uFires: { value: Array.from({ length: FIRES }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    };
+  }
+
+  update(t: number, dt: number, w: World, instant = false) {
+    this.u.uTime.value = t;
+    this.flash *= Math.exp(-dt * 7);
+    this.u.uFlash.value = this.flash;
+    const r = w.realms[1], k = instant ? 1 : 1 - Math.exp(-dt * 2.2), F = this.fogF, B = this.fog;
+    for (let i = 0; i < VIS * VIS; i++) {
+      F[i * 2] += (r.visible[i] - F[i * 2]) * k; F[i * 2 + 1] += (r.explored[i] - F[i * 2 + 1]) * k * (instant ? 1 : 0.6);
+      B[i * 4] = F[i * 2] * 255; B[i * 4 + 1] = F[i * 2 + 1] * 255;
+    }
+    (this.u.uFog.value as THREE.DataTexture).needsUpdate = true;
+  }
+
+  /** Same wave field as the vertex shader, so ships ride what you see. */
+  wave(x: number, z: number) {
+    const t = this.u.uTime.value as number;
+    let h = 0;
+    for (const w of this.waves) { const s = 0.5 + 0.5 * Math.sin(w.x * x + w.y * z - w.z * t); h += w.w * (2 * s * s - 0.75); }
+    return h;
+  }
+  dispose() { this.u.uHeight.value.dispose(); this.u.uFog.value.dispose(); }
+}
+
+export const COMMON = /* glsl */ `
+uniform float uTime, uHaze, uGlow, uSea, uOvercast, uFlash, uFogOn;
+uniform vec3 uSun, uSunCol, uZenith, uHorizon, uAmb, uDeep, uShallow, uCloud, uCloudShade;
+uniform vec2 uWind;
+uniform sampler2D uNoise, uRipple, uHeight, uFog;
+uniform vec4 uFires[${FIRES}];
+float ground(vec2 p){ return texture2D(uHeight, (p + ${WORLD / 2}.) / ${HCELL.toFixed(1)} / ${HN}. + .5 / ${HN}.).r; }
+vec2 fow(vec2 p){
+  vec2 q = p + (texture2D(uNoise, p * .011).rg - .5) * 26.;
+  vec2 uv = (q + ${WORLD / 2}.) / ${WORLD}.;
+  vec2 o = vec2(1.1 / ${VIS}., 0.);
+  vec2 f = (texture2D(uFog, uv).rg * 2. + texture2D(uFog, uv + o.xy).rg + texture2D(uFog, uv - o.xy).rg + texture2D(uFog, uv + o.yx).rg + texture2D(uFog, uv - o.yx).rg) / 6.;
+  vec2 e = abs(uv - .5);
+  return mix(vec2(1.), f * (1. - smoothstep(.478, .5, max(e.x, e.y))), uFogOn);
+}
+float cloudShadow(vec2 p){ return 1. - smoothstep(.62 - uOvercast * .3, .85, texture2D(uNoise, p * .00125 + uWind * uTime * .0022).r + .12) * .5; }
+vec3 skyColor(vec3 d){
+  float h = max(d.y, 0.);
+  vec3 c = mix(uHorizon, uZenith, 1. - exp(-h * 3.4));
+  float s = max(dot(normalize(vec3(d.x, h, d.z)), uSun), 0.);
+  c += uSunCol * uGlow * (pow(s, 6.) * .05 + pow(s, 40.) * .12);
+  return c + uFlash * vec3(.5, .6, .8);
+}
+vec3 haze(vec3 c, vec3 world, vec3 eye){
+  vec3 v = world - eye; float d = length(v); v /= d;
+  float f = 1. - exp(-pow(d * uHaze, 1.35));
+  return mix(c, skyColor(normalize(vec3(v.x, .03, v.z))), clamp(f, 0., 1.));
+}
+vec3 shroud(vec3 c, vec2 p){
+  vec2 f = fow(p);
+  float g = dot(c, vec3(.3, .59, .11));
+  return mix(mix(c, vec3(g) * vec3(.86, .97, 1.1), .5) * .5, c, smoothstep(.15, .85, f.x));
+}
+`;
+
+/** Patches a built-in material with atmospheric haze, drifting cloud shadow and fog of war. */
+export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean } = {}): T {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, env.u, o.uniforms ?? {});
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime;\n${o.vertexHead ?? ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vertex ?? ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 wpq = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          wpq = instanceMatrix * wpq;
+        #endif
+        vWp = (modelMatrix * wpq).xyz;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${COMMON}\n${o.head ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
+      .replace('#include <opaque_fragment>', `
+        outgoingLight *= mix(1., cloudShadow(vWp.xz), .7);
+        ${o.shroud === false ? '' : 'outgoingLight = shroud(outgoingLight, vWp.xz);'}
+        outgoingLight = haze(outgoingLight, vWp, cameraPosition);
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => o.key ?? 'tint';
+  return m;
+}

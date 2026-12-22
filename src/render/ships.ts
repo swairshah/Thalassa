@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+import { FACTIONS } from '../sim/defs';
+import { Rng } from '../sim/rng';
+import type { FactionId, Role, Ship } from '../sim/types';
+import { tint, type Env } from './env';
+import { Kit } from './kit';
+
+type V3 = THREE.Vector3Tuple;
+interface Model { hull: THREE.BufferGeometry; metal: THREE.BufferGeometry | null; masts: { at: V3; w: number; h: number; top: number }[]; oars: { x: number; y: number; z: number; side: number; len: number }[]; crew: V3[]; arms: V3[]; beam: number }
+
+const SPEC: Record<Exclude<Role, 'monster'>, { beam: number; free: number; masts: number; oars: number; rows: number; crew: number }> = {
+  scout: { beam: 1.25, free: 1.3, masts: 1, oars: 11, rows: 1, crew: 8 },
+  boarder: { beam: 2.3, free: 2, masts: 1, oars: 13, rows: 1, crew: 30 },
+  ram: { beam: 1.75, free: 2.1, masts: 1, oars: 16, rows: 2, crew: 14 },
+  bomber: { beam: 2.9, free: 1.8, masts: 1, oars: 9, rows: 1, crew: 10 },
+  fire: { beam: 1.7, free: 1.6, masts: 1, oars: 12, rows: 1, crew: 8 },
+  trader: { beam: 2.7, free: 2.2, masts: 1, oars: 2, rows: 1, crew: 5 },
+  flagship: { beam: 3, free: 2.8, masts: 2, oars: 20, rows: 3, crew: 36 },
+};
+const C = (h: number) => new THREE.Color(h);
+const cache = new Map<string, Model>();
+
+function model(role: Exclude<Role, 'monster'>, faction: FactionId, L: number): Model {
+  const key = role + faction;
+  const hit = cache.get(key); if (hit) return hit;
+  const s = SPEC[role], f = FACTIONS[faction], k = new Kit(), m = new Kit(), rng = new Rng(L * 7 + faction), round = role === 'trader';
+  const half = (t: number) => s.beam * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, (round ? 0.1 : 0.12) + t * (round ? 0.86 : 0.86)))), round ? 0.5 : 0.62);
+  const top = (t: number) => s.free + Math.pow(Math.abs(t - 0.45) * 2, 3.2) * (t < 0.45 ? 2.1 : 1.3);
+  const keel = (t: number) => -1.5 + Math.pow(Math.abs(t - 0.5) * 2, 5) * 1.6;
+  const Z = (t: number) => (t - 0.5) * L;
+  // Lofted hull.
+  const N = 26, M = 9, wood = C(f.hull), wood2 = wood.clone().multiplyScalar(0.72), pitch = C(0x17120e), band = C(f.primary), trim = C(f.secondary);
+  for (const side of [-1, 1]) {
+    const p: number[] = [], cols: number[] = [];
+    const pt = (i: number, j: number): V3 => { const t = i / N, v = j / M; return [side * half(t) * Math.pow(v, 0.42), keel(t) + (top(t) - keel(t)) * v, Z(t)]; };
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+      const a = pt(i, j), b = pt(i + 1, j), c = pt(i, j + 1), d = pt(i + 1, j + 1);
+      for (const q of side > 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c]) p.push(...q);
+      const tone = j === M - 1 ? trim : j === M - 2 ? band : j < 3 ? pitch : (i * 7 + j * 3) % 5 < 2 ? wood2 : wood;
+      const u = 0.9 + rng.next() * 0.2;
+      for (let q = 0; q < 6; q++) cols.push(tone.r * u, tone.g * u, tone.b * u);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
+    let i = 0; const flat = cols; k.add(g, () => { const o = i++ * 3; return new THREE.Color(flat[o], flat[o + 1], flat[o + 2]); });
+    k.tube(Array.from({ length: 12 }, (_, q) => { const t = q / 11; return [side * (half(t) + 0.04), top(t), Z(t)] as V3; }), 0.11, 0x4a3422, 22);
+  }
+  // Deck.
+  const deckY = (t: number) => top(t) - 0.62;
+  for (let i = 0; i < N; i++) {
+    const a = i / N, b = (i + 1) / N, p: number[] = [], x1 = half(a) * 0.95, x2 = half(b) * 0.95;
+    p.push(-x1, deckY(a), Z(a), -x2, deckY(b), Z(b), x1, deckY(a), Z(a), x1, deckY(a), Z(a), -x2, deckY(b), Z(b), x2, deckY(b), Z(b));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
+    k.add(g, i % 2 ? 0xa9855a : 0x94724a);
+  }
+  // Stern ornament and prow.
+  const sy = top(0), sz = Z(0);
+  if (role !== 'trader') {
+    for (const e of [-0.3, 0, 0.3]) k.tube([[e, sy - 0.3, sz + 0.6], [e * 1.2, sy + 1.2, sz - 0.7], [e * 1.4, sy + 2.7, sz - 0.4], [e * 1.8, sy + 3.3 + Math.abs(e), sz + 0.9]], 0.13, e ? f.secondary : f.primary, 12);
+    k.tube([[0, top(1) - 0.7, Z(1) - 0.4], [0, top(1) + 0.9, Z(1) + 0.5], [0, top(1) + 1.9, Z(1) + 0.1]], 0.16, f.secondary, 10);
+  } else { k.tube([[0, sy - 0.4, sz + 0.5], [0, sy + 1.4, sz - 0.6], [0, sy + 2.2, sz + 0.3]], 0.2, 0x6b4a2e, 10); k.tube([[0, top(1) - 0.6, Z(1) - 0.3], [0, top(1) + 0.8, Z(1) + 0.4]], 0.2, 0x6b4a2e, 6); }
+  // Painted eyes.
+  for (const e of [-1, 1]) { const t = 0.92, x = e * (half(t) + 0.03), y = top(t) - 0.75; k.add(new THREE.SphereGeometry(0.42, 10, 6), 0xf5efe0, [x, y, Z(t)], [0, 0, 0], [0.25, 0.75, 1]); k.add(new THREE.SphereGeometry(0.2, 8, 6), 0x141414, [x + e * 0.07, y, Z(t)], [0, 0, 0], [0.3, 1, 1]); }
+  if (role === 'ram' || role === 'flagship') { m.add(new THREE.ConeGeometry(0.62, 3.4, 4).rotateX(Math.PI / 2), 0xd99a3c, [0, 0.05, L / 2 + 1], [0, 0, 0.785]); m.box(0.24, 0.9, 1.9, 0xd99a3c, [0, 0.05, L / 2 + 0.5]); m.box(1.5, 0.2, 1.7, 0xd99a3c, [0, 0.3, L / 2 + 0.3]); m.box(1.5, 0.2, 1.7, 0xd99a3c, [0, -0.2, L / 2 + 0.3]); }
+  // Stern canopy.
+  const cz = Z(0.12), cy = deckY(0.12);
+  if (role === 'flagship' || role === 'boarder' || role === 'trader') {
+    for (const x of [-1, 1]) for (const z of [-1.2, 1.2]) k.rod([x * half(0.12) * 0.7, cy, cz + z], [x * half(0.12) * 0.7, cy + 1.9, cz + z], 0.07, 0x5a4632);
+    k.add(new THREE.CylinderGeometry(half(0.12) * 0.95, half(0.12) * 0.95, 3, 10, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), f.primary, [0, cy + 1.7, cz], [0, 0, 0], [1, 0.6, 1]);
+    k.add(new THREE.CylinderGeometry(half(0.12) * 0.94, half(0.12) * 0.94, 3, 10, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).scale(-1, 1, 1), f.primary, [0, cy + 1.7, cz], [0, 0, 0], [1, 0.6, 1]);
+  }
+  for (const e of [-1, 1]) { k.rod([e * (half(0.1) + 0.1), top(0.1) + 0.7, Z(0.1)], [e * (half(0.1) + 0.7), -1.3, Z(0.1) - 1.6], 0.09, 0x5c4229); k.box(0.12, 1.6, 0.7, 0x5c4229, [e * (half(0.1) + 0.62), -0.8, Z(0.1) - 1.4], [0.3, 0, 0]); }
+  // Shields along the rail.
+  if (role === 'boarder' || role === 'flagship' || role === 'ram') {
+    const n = Math.round(L * 0.62);
+    for (let i = 0; i < n; i++) for (const e of [-1, 1]) { const t = 0.2 + (i / (n - 1)) * 0.62, x = e * (half(t) + 0.16), y = top(t) + 0.08; const face = i % 3; k.add(new THREE.CylinderGeometry(0.46, 0.46, 0.09, 12).rotateZ(Math.PI / 2), face === 0 ? f.primary : face === 1 ? 0xc99a4a : f.secondary, [x, y, Z(t)]); k.add(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 8).rotateZ(Math.PI / 2), face === 1 ? 0x2a2018 : 0xd9b25a, [x, y, Z(t)]); }
+  }
+  // Role furniture.
+  const arms: V3[] = [];
+  const engine = (t: number) => { const z = Z(t), y = deckY(t); k.box(2.2, 0.3, 3.2, 0x5b412a, [0, y + 0.4, z]); for (const e of [-1, 1]) { k.box(0.25, 1.7, 0.4, 0x6b4c30, [e * 0.85, y + 1.2, z + 0.4]); k.rod([e * 0.85, y + 0.5, z - 1.4], [e * 0.85, y + 2, z + 0.4], 0.1, 0x6b4c30); } k.box(2, 0.25, 0.3, 0x3c2c1e, [0, y + 2.1, z + 0.5]); arms.push([0, y + 0.8, z + 0.3]); };
+  if (role === 'bomber') { engine(0.7); for (let i = 0; i < 9; i++) k.add(new THREE.IcosahedronGeometry(0.34, 0), 0x8b8577, [-1.2 + (i % 3) * 0.5, deckY(0.45) + 0.3 + (i > 5 ? 0.4 : 0), Z(0.44) + ((i / 3) | 0) * 0.45]); }
+  if (role === 'flagship') { engine(0.78); engine(0.27); k.box(2.6, 2.4, 2.8, 0x7d5c3a, [0, deckY(0.62) + 1.2, Z(0.62)]); k.box(3, 0.3, 3.2, f.secondary, [0, deckY(0.62) + 2.5, Z(0.62)]); }
+  if (role === 'fire') { m.tube([[0, deckY(0.8), Z(0.72)], [0, deckY(0.8) + 1.2, Z(0.8)], [0, deckY(0.9) + 1.2, Z(0.95)], [0, top(1) + 0.6, Z(1) + 1.6]], 0.24, 0xc98a3a, 14); m.add(new THREE.SphereGeometry(0.85, 12, 9), 0xc98a3a, [0, deckY(0.6) + 0.7, Z(0.62)]); m.add(new THREE.ConeGeometry(0.55, 0.9, 10, 1, true).rotateX(-Math.PI / 2), 0xe0a548, [0, top(1) + 0.65, Z(1) + 1.8]); }
+  if (role === 'trader') for (let i = 0; i < 22; i++) { const x = rng.range(-1.6, 1.6), z = rng.range(-3.4, 3), y = deckY(0.5) + 0.45; if (Math.abs(z) < 0.7 && Math.abs(x) < 0.6) continue; rng.next() < 0.5 ? k.add(new THREE.CylinderGeometry(0.32, 0.2, 1, 7), 0xb8653c, [x, y, z]) : k.box(0.8, 0.7, 0.8, [0x9c7b50, 0x7e6a4a, 0xb8a074][i % 3], [x, y - 0.1, z], [0, rng.next(), 0]); }
+  // Masts and rigging.
+  const masts: Model['masts'] = [];
+  for (let i = 0; i < s.masts; i++) {
+    const t = s.masts === 2 ? (i ? 0.9 : 0.46) : 0.52, z = Z(t), y = deckY(t), big = i === 0, h = (big ? 0.62 : 0.34) * L * (role === 'ram' ? 0.82 : 1) + 1.5;
+    k.rod([0, y, z], [0, y + h, z + (big ? 0 : 1)], 0.2, 0x5f452c, 0.12);
+    m.add(new THREE.SphereGeometry(0.2, 8, 6), 0xe2b254, [0, y + h + 0.1, z + (big ? 0 : 1)]);
+    const w = (big ? 0.42 : 0.22) * L * (round ? 1.25 : 1);
+    masts.push({ at: [0, y + h - 0.7, z + (big ? 0.25 : 1.2)], w, h: h * 0.66, top: h });
+    if (big) { for (const e of [-1, 1]) for (const q of [-0.13, 0, 0.13]) k.rod([0, y + h - 0.4, z], [e * half(t + q) * 0.98, top(t + q), z + q * L], 0.028, 0x2e2418, 0.028, 3); k.rod([0, y + h - 0.3, z], [0, top(1) + 0.6, Z(1)], 0.03, 0x2e2418, 0.03, 3); k.rod([0, y + h - 0.3, z], [0, top(0) + 0.5, Z(0)], 0.03, 0x2e2418, 0.03, 3); }
+  }
+  const oars: Model['oars'] = [], crew: V3[] = [];
+  for (let r = 0; r < s.rows; r++) for (let i = 0; i < s.oars; i++) for (const side of [-1, 1]) { const t = 0.2 + ((i + r * 0.33) / s.oars) * 0.64; oars.push({ x: half(t), y: 0.95 + r * 0.42, z: Z(t), side, len: s.beam * 0.7 + 2.3 + r * 0.45 }); }
+  for (let i = 0; i < s.crew; i++) { const t = 0.2 + rng.next() * 0.66; crew.push([rng.range(-0.75, 0.75) * half(t), deckY(t), Z(t)]); }
+  const out: Model = { hull: k.build(), metal: role === 'ram' || role === 'flagship' || role === 'fire' || s.masts ? m.build() : null, masts, oars, crew, arms, beam: s.beam };
+  cache.set(key, out);
+  return out;
+}
+
+const sailTex = new Map<number, THREE.CanvasTexture>();
+function sailTexture(f: FactionId, round: boolean) {
+  const key = f * 2 + (round ? 1 : 0); const hit = sailTex.get(key); if (hit) return hit;
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')!;
+  const F = FACTIONS[f], hex = (n: number) => '#' + n.toString(16).padStart(6, '0'), base = f === 3 ? '#3a3a38' : f === 2 ? '#e6d5a8' : '#efe4cb';
+  g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+  g.fillStyle = hex(F.primary); g.strokeStyle = hex(F.primary);
+  if (round) { g.globalAlpha = 0.55; for (let i = 0; i < 4; i++) g.fillRect(i * 128 + 32, 0, 64, 512); g.globalAlpha = 1; }
+  else if (f === 1) {
+    g.fillRect(0, 0, 512, 46); g.fillRect(0, 440, 512, 72); g.strokeStyle = base; g.lineWidth = 9; g.beginPath();
+    for (let x = 0; x < 512; x += 64) { g.moveTo(x + 4, 494); g.lineTo(x + 4, 456); g.lineTo(x + 48, 456); g.lineTo(x + 48, 482); g.lineTo(x + 24, 482); } g.stroke();
+    g.translate(256, 240); for (let i = 0; i < 16; i++) { g.rotate(Math.PI / 8); g.beginPath(); g.moveTo(-15, -52); g.lineTo(0, i % 2 ? -118 : -158); g.lineTo(15, -52); g.fill(); } g.beginPath(); g.arc(0, 0, 44, 0, 7); g.fill();
+  } else if (f === 2) {
+    for (let i = 0; i < 4; i++) g.fillRect(i * 146, 0, 74, 512);
+    g.fillStyle = '#d9a93a'; g.translate(256, 250); g.beginPath(); g.arc(0, 0, 52, 0, 7); g.fill();
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(s * 44, -26 + i * 13); g.quadraticCurveTo(s * 130, -60 + i * 22, s * (210 - i * 22), -34 + i * 28); g.lineTo(s * 44, -12 + i * 13); g.fill(); }
+  } else if (f === 3) { g.fillStyle = '#d9a520'; g.translate(256, 240); g.beginPath(); g.arc(0, -20, 88, 0, 7); g.fill(); g.fillRect(-48, 40, 96, 60); g.fillStyle = '#26282a'; g.beginPath(); g.arc(-34, -14, 24, 0, 7); g.arc(34, -14, 24, 0, 7); g.fill(); for (let i = -1; i < 2; i++) g.fillRect(i * 26 - 4, 62, 8, 38); }
+  else { g.globalAlpha = 0.5; g.fillRect(0, 210, 512, 60); g.globalAlpha = 1; }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 0.09; g.fillStyle = '#3a2a18'; for (let i = 0; i < 8; i++) g.fillRect(0, i * 64, 512, 3); for (let i = 0; i < 260; i++) { g.beginPath(); g.arc(Math.random() * 512, Math.random() * 512, 4 + Math.random() * 30, 0, 7); g.globalAlpha = 0.022; g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; sailTex.set(key, t); return t;
+}
+const sailGeo = new THREE.PlaneGeometry(1, 1, 14, 12).translate(0, -0.5, 0);
+let armGeo: THREE.BufferGeometry | null = null;
+
+export class ShipView {
+  root = new THREE.Group();
+  body = new THREE.Group();
+  model: Model | null = null;
+  sails: THREE.Object3D[] = [];
+  arms: THREE.Object3D[] = [];
+  damage = { value: 0 }; char = { value: 0 }; fill = { value: 0.6 };
+  phase = Math.random() * 6; row = 0; sink = 0; heel = 0; recoil = 0; rise = 0; roll = Math.random() < 0.5 ? -1 : 1; smoke = 0; wakeAt = 0;
+  faction: FactionId;
+  tentacles: THREE.Mesh[] = [];
+  thrash = { value: 0 };
+
+  constructor(env: Env, public ship: Ship) {
+    this.faction = ship.faction;
+    this.root.rotation.order = 'YXZ'; this.root.add(this.body);
+    if (ship.role === 'monster') { this.kraken(env); return; }
+    const m = (this.model = model(ship.role, ship.faction, ship.cls.length));
+    const hull = new THREE.Mesh(m.hull, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide }), {
+      key: 'hull', uniforms: { uChar: this.char }, head: 'uniform float uChar;', vertexHead: 'varying vec3 vOp;', vertex: 'vOp = position;',
+      color: 'diffuseColor.rgb *= mix(vec3(1.), vec3(.1, .085, .08), smoothstep(.75 - uChar, 1.05 - uChar, texture2D(uNoise, vWp.xz * .06 + vWp.y * .05).g) * uChar);',
+    }));
+    hull.castShadow = hull.receiveShadow = true; this.body.add(hull);
+    if (m.metal) { const q = new THREE.Mesh(m.metal, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.95 }), { key: 'metal' })); q.castShadow = true; this.body.add(q); }
+    const mat = tint(env, new THREE.MeshStandardMaterial({ map: sailTexture(ship.faction, ship.role === 'trader'), side: THREE.DoubleSide, roughness: 0.95 }), {
+      key: 'sail', uniforms: { uFill: this.fill, uDamage: this.damage }, head: 'uniform float uDamage;', vertexHead: 'uniform float uFill;',
+      vertex: 'float sy = -position.y; float bx = 1. - pow(abs(position.x) * 2., 2.); transformed.z += (bx * .22 + .1) * sin(min(sy * 1.25, 1.) * 3.1416 * .86) * uFill * 5.2 + sin(uTime * 3.1 + sy * 5. + position.x * 7.) * .1 * sy; transformed.y += sy * bx * .1 * uFill;',
+      color: 'float rip = texture2D(uNoise, vMapUv * .35 + .13).g; if (rip < .2 + uDamage * .36 && uDamage > .25) discard; diffuseColor.rgb *= 1. - uDamage * .45 * smoothstep(.3, .7, texture2D(uNoise, vMapUv * .5).r);',
+    });
+    mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = mat.map; mat.emissiveIntensity = 0.13;
+    const wood = hull.material;
+    for (const q of m.masts) {
+      const g = new THREE.Group(); g.position.set(...q.at);
+      const sail = new THREE.Mesh(sailGeo, mat); sail.scale.set(q.w, q.h, 1); sail.castShadow = true;
+      const yard = new THREE.Mesh(new Kit().rod([-q.w * 0.54, 0.1, 0], [q.w * 0.54, 0.1, 0], 0.11, 0x5f452c).build(), wood); yard.castShadow = true;
+      g.add(sail, yard); this.body.add(g); this.sails.push(g);
+    }
+    armGeo ??= new Kit().rod([0, 0, 0], [0, 0.2, -3.3], 0.13, 0x7a5836).add(new THREE.SphereGeometry(0.42, 8, 5, 0, 7, 1.57, 1.57), 0x3a2a1c, [0, 0.45, -3.4]).build();
+    for (const a of m.arms) { const g = new THREE.Mesh(armGeo, wood); g.position.set(...a); g.castShadow = true; this.arms.push(g); this.body.add(g); }
+    this.root.traverse((o) => (o.frustumCulled = true));
+  }
+
+  private kraken(env: Env) {
+    const skin = (i: number) => tint(env, new THREE.MeshStandardMaterial({ color: 0x2c5a52, roughness: 0.28, metalness: 0.1 }), {
+      key: 'kraken', uniforms: { uThrash: this.thrash, uI: { value: i } }, vertexHead: 'uniform float uThrash, uI; varying float vT; varying vec3 vOn;', head: 'varying float vT; varying vec3 vOn; uniform float uThrash;',
+      vertex: `float t = position.y / 26.; vT = t; vOn = normal; float a = uTime * (1. + uThrash * 2.2) + uI * 1.7;
+        transformed.x += sin(a + t * 4.) * t * (3. + uThrash * 3.) + t * t * 6. * sin(uI * 2.1); transformed.z += cos(a * .8 + t * 3.4) * t * 3.2 - pow(t, 2.2) * (6. + uThrash * 9. * (.5 + .5 * sin(a * 1.3))); transformed.y -= t * t * (5. + 4. * sin(a * .7));`,
+      color: 'float su = step(.2, vOn.z) * step(.35, fract(vT * 22.)) * (1. - vT * .4); diffuseColor.rgb = mix(diffuseColor.rgb * (.55 + texture2D(uNoise, vec2(vT * 1.4, vWp.x * .02)).g), vec3(.75, .52, .45), su * .7);',
+    });
+    const g = new THREE.CylinderGeometry(0.12, 1.45, 26, 10, 34, false).translate(0, 13, 0);
+    for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, skin(i)), a = (i / 9) * 6.283; m.position.set(Math.sin(a) * 8.5, -4, Math.cos(a) * 8.5); m.rotation.y = a + Math.PI; m.castShadow = true; m.frustumCulled = false; this.body.add(m); this.tentacles.push(m); }
+    const head = new THREE.Mesh(new Kit().add(new THREE.SphereGeometry(5, 24, 18), 0x2c5a52, [0, 0.5, -1], [0.5, 0, 0], [1, 0.95, 1.7]).build(), tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25 }), { key: 'khead', color: 'diffuseColor.rgb *= .5 + texture2D(uNoise, vWp.xz * .05).g;' }));
+    head.castShadow = true; this.body.add(head);
+    for (const e of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 8), new THREE.MeshStandardMaterial({ color: 0x221100, emissive: 0xffb020, emissiveIntensity: 5 })); eye.position.set(e * 3.2, 2.4, 4.8); this.body.add(eye); }
+  }
+
+  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose?.(); }); }
+}
+
+const OARS = 7000, CREW = 2400;
+/** Every oar and every sailor in the battle, drawn in two calls. */
+export class Crowd {
+  oars: THREE.InstancedMesh; crew: THREE.InstancedMesh; private o = 0; private c = 0;
+  private m = new THREE.Matrix4(); private l = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private col = new THREE.Color();
+  constructor(env: Env) {
+    const oar = new Kit().rod([0, 0, 0], [1, 0, 0], 0.05, 0xc7a878, 0.05, 4).box(0.24, 0.03, 0.34, 0xe0cda4, [0.92, 0, 0]).build();
+    const man = new Kit().rod([0, 0, 0], [0, 0.85, 0], 0.22, 0xffffff, 0.17).add(new THREE.SphereGeometry(0.15, 6, 5), 0xc58f66, [0, 1, 0]).add(new THREE.SphereGeometry(0.17, 6, 4, 0, 7, 0, 1.6), 0xc9a04a, [0, 1.04, 0]).add(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 9).rotateX(1.57), 0xd8b060, [0.12, 0.62, 0.22]).rod([-0.24, 0.1, 0.1], [-0.24, 1.75, 0.16], 0.025, 0x4a3824, 0.02, 3).build();
+    const mk = (g: THREE.BufferGeometry, n: number, key: string) => { const q = new THREE.InstancedMesh(g, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { key }), n); q.frustumCulled = false; q.castShadow = true; q.receiveShadow = true; return q; };
+    this.oars = mk(oar, OARS, 'oar'); this.crew = mk(man, CREW, 'man'); this.crew.setColorAt(0, new THREE.Color(1, 1, 1));
+  }
+  begin() { this.o = this.c = 0; }
+  add(v: ShipView, t: number, foe: number) {
+    const m = v.model; if (!m) return;
+    const s = v.ship, alive = s.crew / s.maxCrew, W = v.body.matrixWorld, r = v.row;
+    const lost = Math.floor((1 - Math.min(1, s.hull / s.maxHull + 0.25)) * m.oars.length);
+    m.oars.forEach((o, i) => {
+      if (this.o >= OARS || (i * 7) % m.oars.length < lost) return;
+      const ph = v.phase + o.z * 0.05, sweep = Math.cos(ph) * 0.5 * r, dip = -0.36 + (Math.sin(ph) * 0.24 - 0.06) * r + (1 - r) * 0.2;
+      this.e.set(0, o.side > 0 ? sweep : Math.PI - sweep, dip, 'YZX'); if (o.side < 0) this.e.set(0, Math.PI - sweep, dip, 'YZX');
+      this.l.compose(this.p.set(o.x * o.side * 0.92, o.y, o.z), this.q.setFromEuler(this.e), this.s.set(o.len, 1, 1));
+      this.oars.setMatrixAt(this.o++, this.m.multiplyMatrices(W, this.l));
+    });
+    const n = Math.ceil(m.crew.length * alive), f = s.faction;
+    for (let i = 0; i < n && this.c < CREW; i++) {
+      const c = m.crew[i], rush = foe ? 0.75 : 0, hop = foe ? Math.abs(Math.sin(t * 7 + i * 2.3)) * 0.45 : 0;
+      this.e.set(0, foe ? foe * 1.57 : i * 2.4 + Math.sin(t * 0.3 + i) * 0.7, 0);
+      this.l.compose(this.p.set(c[0] * (1 - rush) + foe * rush * m.beam * (0.4 + (i % 4) * 0.22), c[1] + hop, c[2] * (foe ? 0.75 : 1)), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
+      this.crew.setMatrixAt(this.c, this.m.multiplyMatrices(W, this.l));
+      this.crew.setColorAt(this.c++, this.col.setHex(i % 3 ? FACTIONS[f].primary : FACTIONS[f].secondary));
+    }
+  }
+  end() { this.oars.count = this.o; this.crew.count = this.c; this.oars.instanceMatrix.needsUpdate = this.crew.instanceMatrix.needsUpdate = true; if (this.crew.instanceColor) this.crew.instanceColor.needsUpdate = true; }
+}
