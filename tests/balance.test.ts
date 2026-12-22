@@ -9,8 +9,8 @@ const PLANS: Record<string, [string, string[]?][]> = {
 };
 test('balance', () => {
   const rows: string[] = [];
-  for (const m of MISSIONS.slice(0, 3)) for (const [n, plan] of Object.entries(PLANS)) {
-    let win = 0, lost = 0, t = 0, left = 0, foe = 0; const N = 6;
+  for (const m of MISSIONS.slice(0, 3).filter((q) => !process.env.ONLY || q.id === process.env.ONLY)) for (const [n, plan] of Object.entries(PLANS)) {
+    let win = 0, lost = 0, t = 0, left = 0, foe = 0; const N = Number(process.env.GAMES ?? 6);
     for (let s = 1; s <= N; s++) {
       const r = new Runtime(), w = startMission(m, r, s * 101);
       if (m.id !== 'strait' && n !== 'nothing') r.assign('quartermaster');

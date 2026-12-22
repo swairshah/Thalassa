@@ -104,7 +104,7 @@ export const MISSIONS: Mission[] = [
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
       w.realms[1].gold = 900; w.realms[1].fish = 320; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
+      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 40 }); mind(r, 3, 'raiders'); r.assign('kraken-mind', { faction: 4 });
     },
     objectives: (w) => [
       { text: 'Capture Halikarnassos', done: w.harbours[1].faction === 1 },
