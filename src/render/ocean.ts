@@ -125,10 +125,12 @@ export function makeOcean(env: Env, wake: Wake) {
         float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
         F *= mix(.62, 1., lod);
         vec3 R = reflect(-V, N); R.y = abs(R.y);
-        vec3 refl = skyColor(R); float cl = texture2D(uNoise, R.xz / (R.y + .35) * .16 + uTime * .0007).r; refl = mix(refl, uCloud * .75, smoothstep(.55 - uOvercast * .3, .85, cl) * .45);
+        vec3 refl = skyColor(R); refl = min(refl, vec3(1.15)); float cl = texture2D(uNoise, R.xz / (R.y + .35) * .16 + uTime * .0007).r; refl = mix(refl, uCloud * .75, smoothstep(.55 - uOvercast * .3, .85, cl) * .45);
         vec3 c = mix(water, refl, F);
         vec3 H = normalize(V + uSun); float nh = max(dot(N, H), 0.);
-        c += uSunCol * (pow(nh, 340.) * 7. + pow(nh, 60.) * .22) * sh * (.25 + F * 3.);
+        float high = smoothstep(.2, .5, uSun.y);
+        vec3 glint = uSunCol * (pow(nh, 340.) * mix(7., 1.6, high) + pow(nh, 60.) * mix(.22, .012, high)) * sh * (.25 + F * 3.);
+        c += glint / (1. + dot(glint, vec3(.33)) * mix(.1, 1.3, high));
 
         // Burning ships light the water around them.
         for (int i = 0; i < ${FIRES}; i++) { vec4 f = uFires[i]; if (f.w <= 0.) continue; vec3 L = f.xyz - vP; float d2 = dot(L, L); L /= sqrt(d2);
