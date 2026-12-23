@@ -15,6 +15,8 @@ import { Kit } from './kit';
 import { makeHarbour, makeLand } from './land';
 import { makeOcean, makeShroud, makeSky, Wake } from './ocean';
 import { Crowd, ShipView } from './ships';
+import { slipway } from '../sim/berths';
+import { Shoals, Work } from './work';
 
 /** A mark on the water. `hull` hugs a ship's waterline, `ghost` previews one, `star` marks a place. */
 export interface Mark { k: 'hull' | 'ghost' | 'star'; x: number; z: number; h: number; w: number; l: number; color: string; a?: number; /** Hull condition, 0 to 1. */ v?: number }
@@ -28,6 +30,7 @@ export class View {
   at = { x: 0, z: 0, d: 170, yaw: 0 }; goal = { x: 0, z: 0, d: 170, yaw: 0 };
   tiltBias = 0; shake = 0; rings: Mark[] = []; t = 0; fps = 60; follow: number | null = null;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private shroud!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
+  private work!: Work; private fish!: Shoals; private launches = new Map<number, { x: number; z: number; t: number }>();
   private isle!: THREE.Object3D; private shape = 0;
   private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute; private ringDim!: THREE.InstancedBufferAttribute;
   private chests!: THREE.InstancedMesh; private lumps!: THREE.InstancedMesh; private gulls!: THREE.InstancedMesh; private rain: THREE.LineSegments | null = null; private lights: THREE.PointLight[] = []; private nextBolt = 4; private sky!: THREE.HemisphereLight; private dome!: THREE.Object3D; private sheen: THREE.WebGLRenderTarget | null = null; private taken = 0;
@@ -59,7 +62,7 @@ export class View {
     this.dome = dome; this.reflect();
     const sun = (this.sun = new THREE.DirectionalLight(d.sunCol, d.sunPow)); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35; S.add(sun, sun.target);
     this.sky = new THREE.HemisphereLight(d.ambient, d.ground, d.ambPow * 0.75); S.add(this.sky);
-    this.wake = new Wake(); this.fx = new Particles(env); this.crowd = new Crowd(env);
+    this.wake = new Wake(); this.fx = new Particles(env); this.crowd = new Crowd(env); this.work = new Work(env, S, this.crowd); this.fish = new Shoals(env); S.add(this.fish.mesh); this.launches.clear();
     const std = (o: THREE.MeshStandardMaterialParameters, key: string) => tint(env, new THREE.MeshStandardMaterial(o), { key });
     this.debris = new Debris(std({ color: 0x6b4c30, roughness: 0.9 }, 'debris'));
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.count = 0; q.frustumCulled = false; q.castShadow = true; S.add(q); return q; };
@@ -151,6 +154,7 @@ export class View {
       if (e.what === 'wrath') { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283 * 3, r = 5 + (i / n) * 38; fx.splash(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0.9 + R() * 0.7); this.wake.stamp(e.x + Math.sin(q) * r, e.z + Math.cos(q) * r, 0, 15, 15, 1); } this.env.flash = 0.7; near(e.x, e.z, 1.6); }
       else for (const s of this.w.fleet(e.faction)) { if (e.what === 'mending' && Math.hypot(s.x - e.x, s.z - e.z) > 55) continue; for (let i = 0; i < 18; i++) { const q = R() * 6.3; fx.add(s.x + Math.sin(q) * s.cls.length * 0.4, 1, s.z + Math.cos(q) * s.cls.length * 0.4, { vy: 3 + R() * 6, life: 1.2 + R(), s0: 0.9, s1: 0.2, r: own[0], g: own[1], b: own[2], add: 1, kind: 2 }); } }
     }
+    if (e.k === 'built') { const s = this.w.get(e.ship), h = this.w.harbours[e.harbour]; if (s) { const p = slipway(h, s.role, s.cls.length); if (Math.hypot(p.x - s.x, p.z - s.z) < 40) this.launches.set(s.id, { x: p.x - s.x, z: p.z - s.z, t: 0 }); if (see(s.x, s.z)) fx.splash(s.x, s.z, 1.2); } }
     if (e.k === 'treasure' && e.faction === 1) for (let i = 0; i < 26; i++) fx.add(e.x, 1, e.z, { vx: (R() - 0.5) * 7, vy: 5 + R() * 7, vz: (R() - 0.5) * 7, life: 1 + R(), s0: 0.5, s1: 0.2, r: 7, g: 4.6, b: 1, add: 1, kind: 2, grav: 9 });
   }
 
@@ -190,13 +194,17 @@ export class View {
   onThunder: (() => void) | null = null;
 
   private stepShips(a: number, dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
-    const { w, env, fx, at } = this, R = Math.random; let rope = 0; this.crowd.begin();
+    const { w, env, fx, at } = this, R = Math.random; let rope = 0; this.crowd.begin(); this.work.begin();
+    const tie = (A: THREE.Vector3, B: THREE.Vector3) => { if (rope >= 256) return; const M = A.clone().add(B).multiplyScalar(0.5); this.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), B.clone().sub(A).normalize()); this.ropes.setMatrixAt(rope++, this.m.compose(M, this.q, this.s.set(1, 1, A.distanceTo(B)))); this.s.set(1, 1, 1); };
+    for (const h of w.harbours) this.work.build(w, h, this.t, (cx, cy, cz) => fx.add(cx, cy, cz, { vx: (R() - 0.5) * 3, vy: 1 + R() * 2, vz: (R() - 0.5) * 3, life: 0.6, s0: 0.25, s1: 0.1, r: 0.8, g: 0.6, b: 0.35, a: 0.9, grav: 9 }));
     const seen = new Set<number>(), taken = new Map(w.ships.filter((s) => s.alive && s.grapple).map((s) => [s.grapple, s]));
     for (const s of w.ships) {
       let v = this.ships.get(s.id); seen.add(s.id);
       if (v && v.faction !== s.faction) { const o = v; v.dispose(); v = undefined; const n = new ShipView(env, s); n.phase = o.phase; this.ships.set(s.id, n); this.scene.add(n.root); v = n; }
       if (!v) { v = new ShipView(env, s); this.ships.set(s.id, v); this.scene.add(v.root); }
-      const x = lerp(s.px, s.x, a), z = lerp(s.pz, s.z, a), h = s.ph + wrap(s.h - s.ph) * a, L = s.cls.length, sx = Math.sin(h), sz = Math.cos(h);
+      // A new ship runs down the slip and into the water.
+      let ox = 0, oz = 0; const go = this.launches.get(s.id); if (go) { go.t += dt / 2.6; const u = 1 - Math.min(1, go.t) ** 2; ox = go.x * u; oz = go.z * u; if (go.t >= 1) { this.launches.delete(s.id); fx.splash(s.x, s.z, 1.1); } }
+      const x = lerp(s.px, s.x, a) + ox, z = lerp(s.pz, s.z, a) + oz, h = s.ph + wrap(s.h - s.ph) * a, L = s.cls.length, sx = Math.sin(h), sz = Math.cos(h);
       const shown = s.role === 'monster' ? w.visible(1, s.x, s.z) : w.sees(1, s); v.root.visible = shown;
       if (!shown) continue;
       const hy = env.wave(x, z), bow = env.wave(x + sx * L * 0.35, z + sz * L * 0.35), st = env.wave(x - sx * L * 0.35, z - sz * L * 0.35), pt = env.wave(x + sz * 2.5, z - sx * 2.5), sb = env.wave(x - sz * 2.5, z + sx * 2.5);
@@ -233,6 +241,7 @@ export class View {
         this.s.set(1, 1, 1);
       }
       if (v.sink < 7 && at.d < 420) this.crowd.add(v, this.t, side);
+      if (s.alive && s.docked && s.berth && at.d < 420) this.work.moor(w, s, y, this.t, at.d < 260, tie);
       // Fire and smoke.
       const local = (u: number, up2: number, c = 0) => v!.body.localToWorld(this.p.set(c, up2, (u - 0.5) * L));
       if (s.burning > 0 && v.sink < 5) {
@@ -242,7 +251,7 @@ export class View {
       } else if (hp < 0.5 && s.alive && R() < dt * (0.55 - hp) * 9) { const q = local(0.3 + R() * 0.4, 3); fx.smoke(q.x, q.y, q.z, 0.8, 0.16, 0.4); }
     }
     for (const [id, v] of this.ships) if (!seen.has(id)) { v.dispose(); this.ships.delete(id); }
-    this.ropes.count = rope; this.ropes.instanceMatrix.needsUpdate = true; this.crowd.end();
+    this.ropes.count = rope; this.ropes.instanceMatrix.needsUpdate = true; this.crowd.end(); this.work.end();
   }
 
   private stepProjectiles(a: number, dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
@@ -281,8 +290,8 @@ export class View {
     this.chests.count = n; this.chests.instanceMatrix.needsUpdate = true; n = 0;
     const spots = [...w.shoals.filter((s) => s.kind === 'fish').map((s) => ({ x: s.x, z: s.z, k: 7 })), ...w.harbours.map((h) => ({ x: h.dock.x, z: h.dock.z, k: 3 }))];
     for (const s of spots) { if (!w.visible(1, s.x, s.z)) continue; for (let i = 0; i < s.k && n < 60; i++) { const a = t * (0.32 + (i % 3) * 0.06) + i * 2.2, r = 9 + ((i * 5) % 14), y = 12 + (i % 4) * 4 + Math.sin(t * 0.7 + i) * 2, flap = Math.sin(t * 7 + i * 2) > -0.2 ? 1 + Math.sin(t * 11 + i) * 1.6 : 0.4; this.gulls.setMatrixAt(n++, this.m.compose(this.p.set(s.x + Math.sin(a) * r, y, s.z + Math.cos(a) * r), this.q.setFromAxisAngle(this.up, a + Math.PI / 2), this.s.set(1, flap, 1))); } }
+    this.fish.update(w, t, (x, z) => env.wave(x, z), (x, z) => { this.fx.splash(x, z, 0.14); this.wake.stamp(x, z, 0, 2.6, 2.6, 0.45); });
     this.lumps.count = 0; for (const s of w.shoals) if (s.kind === 'amber' && w.known(1, s)) for (let i = 0; i < 26; i++) { const q = i * 2.4, r = 1 + Math.sqrt(i) * 1.7; if (i > 25 * (s.fish / 500) + 2) break; const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r; this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, Math.max(env.wave(x, z), w.map.h(x, z)) + 0.2, z), this.q.setFromEuler(new THREE.Euler(i, i * 2 + t * 0.15, Math.sin(t + i) * 0.3)), this.s.setScalar(0.75 + (i % 4) * 0.28))); } this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
-    for (const s of w.shoals) if (s.kind === 'fish' && w.visible(1, s.x, s.z) && Math.random() < 0.1 * Math.min(1, s.fish / 200)) { const a = Math.random() * 6.3, r = Math.random() * 15; this.fx.splash(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0.12); this.wake.stamp(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0, 3, 3, 0.5); }
     this.s.set(1, 1, 1); this.gulls.count = n; this.gulls.instanceMatrix.needsUpdate = true;
   }
   private stepRings() {

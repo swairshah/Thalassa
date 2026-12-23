@@ -132,6 +132,8 @@ export class ShipView {
   sails: THREE.Object3D[] = [];
   arms: THREE.Object3D[] = [];
   damage = { value: 0 }; char = { value: 0 }; fill = { value: 0.6 };
+  /** Hull below this height is finished. Ships at sea are finished all the way up. */
+  built = { value: 99 };
   phase = Math.random() * 6; row = 0; sink = 0; heel = 0; recoil = 0; rise = 0; roll = Math.random() < 0.5 ? -1 : 1; smoke = 0; wakeAt = 0;
   faction: FactionId;
   tentacles: THREE.Mesh[] = [];
@@ -143,9 +145,9 @@ export class ShipView {
     if (ship.role === 'monster') { this.kraken(env); return; }
     const m = (this.model = model(ship.role, ship.faction, ship.cls.length));
     const hull = new THREE.Mesh(m.hull, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide }), {
-      key: 'hull', uniforms: { uChar: this.char }, head: 'uniform float uChar; varying vec3 vOp;', vertexHead: 'varying vec3 vOp;', vertex: 'vOp = position;',
+      key: 'hull', uniforms: { uChar: this.char, uBuilt: this.built }, head: 'uniform float uChar, uBuilt; varying vec3 vOp;', vertexHead: 'varying vec3 vOp;', vertex: 'vOp = position;',
       bump: 'texture2D(uNoise, vec2(vOp.z * .05, vOp.y * .8 + vOp.x * .5)).b * .12 - smoothstep(.42, .5, abs(fract(vOp.y * 2.6) - .5)) * .05',
-      color: 'diffuseColor.rgb *= .62 + texture2D(uNoise, vec2(vOp.z * .045, vOp.y * .7 + vOp.x * .45)).b * .8; diffuseColor.rgb *= mix(vec3(1.), vec3(.1, .085, .08), smoothstep(.75 - uChar, 1.05 - uChar, texture2D(uNoise, vWp.xz * .06 + vWp.y * .05).g) * uChar);',
+      color: 'if (vOp.y + floor(vOp.z * .5) * .13 > uBuilt + 1.5 * step(9., uBuilt)) discard; diffuseColor.rgb *= .62 + texture2D(uNoise, vec2(vOp.z * .045, vOp.y * .7 + vOp.x * .45)).b * .8; diffuseColor.rgb *= mix(vec3(1.), vec3(.1, .085, .08), smoothstep(.75 - uChar, 1.05 - uChar, texture2D(uNoise, vWp.xz * .06 + vWp.y * .05).g) * uChar);',
     }));
     hull.castShadow = hull.receiveShadow = true; this.body.add(hull);
     if (m.metal) { const q = new THREE.Mesh(m.metal, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.95 }), { key: 'metal' })); q.castShadow = true; this.body.add(q); }
@@ -216,5 +218,7 @@ export class Crowd {
       this.crew.setColorAt(this.c++, this.col.setHex(i % 3 ? FACTIONS[f].primary : FACTIONS[f].secondary));
     }
   }
+  /** One person on their own feet, away from any deck. */
+  man(x: number, y: number, z: number, h: number, colour: number) { if (this.c >= CREW) return; this.e.set(0, h, 0); this.crew.setMatrixAt(this.c, this.l.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(1.25, 1.25, 1.25))); this.crew.setColorAt(this.c++, this.col.setHex(colour)); this.s.set(1, 1, 1); }
   end() { this.oars.count = this.o; this.crew.count = this.c; this.oars.instanceMatrix.needsUpdate = this.crew.instanceMatrix.needsUpdate = true; if (this.crew.instanceColor) this.crew.instanceColor.needsUpdate = true; }
 }
