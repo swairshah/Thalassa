@@ -70,6 +70,10 @@ export type Order =
   | { k: 'patrol'; ax: number; az: number; bx: number; bz: number; leg: number }
   | { k: 'fish'; shoal: number }
   | { k: 'settle'; x: number; z: number }
+  /** Sail around an area until all of it has been seen since the order was given. `tx, tz` is where the ship is heading now. */
+  | { k: 'scout'; area: Vec[]; since: number; tx?: number; tz?: number; until?: number }
+  /** Carry goods back and forth between home and another harbour. */
+  | { k: 'trade'; harbour: number }
   | { k: 'hold' };
 
 export interface Ship {
@@ -199,6 +203,7 @@ export type SimEvent =
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
   | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }
+  | { k: 'scouted'; ship: number; faction: FactionId }
   | { k: 'treasure'; x: number; z: number; gold: number; faction: FactionId }
   | { k: 'delivered'; ship: number; amount: number; what: Good; faction: FactionId; x: number; z: number }
   | { k: 'hit'; ship: number; by: number }

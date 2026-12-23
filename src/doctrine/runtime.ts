@@ -244,8 +244,19 @@ export class Runtime {
       case 'fish': {
         // Gather until full, unload at the nearest dock, go back.
         const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed) return done();
-        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= w.hold(s) - 0.5), home = w.port(s.faction, s);
+        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= w.hold(s) - 0.5 || !!s.mem.landed), home = w.port(s.faction, s);
         return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
+      }
+      case 'scout': {
+        // Boats and scouts turn back from warships rather than sail into them.
+        const threat = civil(s.role) || s.role === 'scout' ? foe(60) : undefined; if (threat?.cls.weapons.length) return helm({ k: 'flee', x: threat.x, z: threat.z });
+        if (o.tx === undefined || w.visible(s.faction, o.tx, o.tz!) || w.time > (o.until ?? 0)) { const p = w.unseen(s.faction, s, o); if (!p) { w.emit({ k: 'scouted', ship: s.id, faction: s.faction }); s.post = { x: s.x, z: s.z }; return done(); } o.tx = p.x; o.tz = p.z; o.until = w.time + 45; }
+        return helm({ k: 'move', x: o.tx, z: o.tz!, arrive: 8 });
+      }
+      case 'trade': {
+        const to = w.harbours[o.harbour], home = w.port(s.faction, s); if (!home || w.hostile(s.faction, to.faction)) return done();
+        const here = s.berth?.stage === 2 ? s.berth.b.harbour : dist(s, to) < dist(s, home) ? to.id : home.id;
+        return helm({ k: 'dock', harbour: !s.cargo ? here : s.cargo.kind !== 'gold' || s.tradeFrom === to.id ? home.id : to.id });
       }
       case 'settle': { const no = w.canSettle(s.faction, s, o); if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); } const c = coast(w.map, w.harbours, o); if ('no' in c) return done(); const beach = w.map.nearestOpen(c); if (dist(s, beach) < 9) { w.settle(s.faction, s, o); return; } return helm({ k: 'move', ...beach, arrive: 5 }); }
       case 'hold': s.post = { x: s.x, z: s.z }; return helm({ k: 'hold' });

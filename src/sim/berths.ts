@@ -21,7 +21,7 @@ export function solidsOf(h: Harbour): Solid[] {
   out.push({ ...box(0, mid, px * 2, len - 3), soft: true });
   if (h.big) out.push(box(quayWidth(h) / 2 + 1.5, 7, 7, 14));
   for (const q of h.plots) {
-    if (q.what === 'yard') out.push({ x: q.x, z: q.z, r: q.r, w: 10, l: 13 });
+    if (q.what === 'yard') out.push({ ...at(q, q.r, 0, 3), r: q.r, w: 10, l: 19 });
     if (q.what === 'moorage') out.push({ x: q.x, z: q.z, r: q.r, w: 7.5, l: 12 }, { ...at(q, q.r, 0, mid), r: q.r, w: PIER.w, l: len });
   }
   return out;
@@ -37,6 +37,13 @@ export function berthsOf(m: GameMap, h: Harbour): Berth[] {
   head(h, h.dir, px, 1); head(h, h.dir, -px, -1);
   for (const q of h.plots) { key = h.id * 1000 + 100 + (q.id % 800); if (q.what !== 'moorage' || h.works?.plot === q) continue; key = q.id * 1000000; lane(q, q.r, LANE); lane(q, q.r, -LANE); head(q, q.r, 0, 1); }
   return out;
+}
+
+/** Where the next ship takes shape: on the slip in front of the Shipyard, or for boats, on the beach beside the quay. `out` is where it floats free. */
+export function slipway(h: Harbour, role: Role, length: number): { x: number; z: number; r: number; out: Vec } {
+  const y = role === 'boat' ? undefined : h.plots.find((q) => q.what === 'yard' && h.works?.plot !== q);
+  if (y) return { ...at(y, y.r, 0, 3 + length / 2), r: y.r, out: at(y, y.r, 0, 17 + length / 2) };
+  const x = -quayWidth(h) / 2 - 5; return { ...at(h, h.dir, x, 2 + length * 0.3), r: h.dir, out: at(h, h.dir, x, 18 + length / 2) };
 }
 
 export const fits = (b: Berth, role: Role) => !b.small || role === 'boat';
