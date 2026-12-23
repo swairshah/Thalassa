@@ -28,6 +28,7 @@ export function guide(w: World): Step | null {
   if (r.gold > 600 && r.craft.armour + r.craft.ram + r.craft.speed < 2) return { title: 'strengthen your fleet', how: 'Choose armour, speed or rams at the Smithy. Every ship gets it at once.', tab: 'smithy' };
   const free = w.harbours.filter((h) => h.faction === 0), taken = w.harbours.filter((h) => h.faction === 1).length;
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Drag a box around your warships, then click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
+  const rock = w.harbours[1]; if (war >= 10 && rock?.faction === 3 && rock.name === 'Gull Rock') return { title: 'silence Gull Rock', how: 'The raids come from here and will not stop until you take it. Bring a catapult for the walls and marines to land.', at: rock, select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   if (!has('smithy')) return raise('smithy', 'build a Smithy', 'It sells armour, speed and stronger rams for every ship.');
   if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Choose armour, speed or rams at the Smithy.', tab: 'smithy' };
   if (!has('war')) return raise('war', 'build a Temple of War', 'Its powers turn battles: a great wave, a healing tide, a war cry and a fair wind.');

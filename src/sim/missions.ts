@@ -2,7 +2,7 @@ import { civil } from './defs';
 import type { Runtime } from '../doctrine/runtime';
 import type { MapDef } from './map';
 import { World } from './world';
-import { dist, type FactionId, type Order, type Role, type Vec } from './types';
+import { clamp, dist, type FactionId, type Order, type Role, type Vec } from './types';
 
 export type Sky = 'morning' | 'noon' | 'dusk' | 'storm';
 export interface Objective { text: string; done: boolean; progress?: string }
@@ -22,7 +22,7 @@ export interface Mission {
 const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.role));
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
-const since = new WeakMap<World, { bare: number; relief: number; raid: number; next: number }>();
+const since = new WeakMap<World, { bare: number; relief: number; raid: number; next: number; band: number[] }>();
 
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
   const ships = roles.map((r) => w.spawn(r, f, at, face));
@@ -115,15 +115,17 @@ export const MISSIONS: Mission[] = [
       defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
-      const s = since.get(w) ?? { bare: w.time, relief: 0, raid: 0, next: 0 }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
-      const h = w.harbours.find((q) => q.faction === 1 && q.hq);
+      const s = since.get(w) ?? { bare: w.time, relief: 0, raid: 0, next: 0, band: [] }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
+      const h = w.harbours.find((q) => q.faction === 1 && q.hq), mine = warships(w, 1).length;
       // Lone pirates come for your boats once you can answer them, each a little bolder than the last.
-      const RAIDS: [Role[], number, number][] = [[['scout'], 0.6, 0.7], [['scout', 'boarder'], 0.55, 0.4], [['ram', 'scout'], 0.7, 0.7]], raid = RAIDS[s.raid], fishers = w.fleet(1).filter((q) => civil(q.role));
-      if (h && raid && !s.next && (warships(w, 1).length > s.raid || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid ? 95 : 25);
+      // After that raids keep pace with your fleet until Gull Rock is taken, one band at a time.
+      const later = (): [Role[], number, number] | null => w.harbours[1].faction !== 3 || mine < 4 || s.band.some((id) => w.get(id)?.alive && w.get(id)!.faction === 3) ? null : [(['ram', 'boarder', 'scout', 'ram', 'boarder'] as Role[]).slice(0, clamp(Math.round(mine / 3), 2, 5)), 0.8, 0.7];
+      const RAIDS: [Role[], number, number][] = [[['scout'], 0.6, 0.7], [['scout', 'boarder'], 0.55, 0.4], [['ram', 'scout'], 0.7, 0.7]], raid: (typeof RAIDS)[number] | null = RAIDS[s.raid] ?? later(), fishers = w.fleet(1).filter((q) => civil(q.role));
+      if (h && raid && !s.next && (mine > s.raid || s.raid >= RAIDS.length || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid ? 95 : 25);
       if (h && raid && s.next && w.time > s.next && fishers.length) {
-        s.raid++; s.next = 0; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
-        for (const q of group(w, 3, at, a + Math.PI, raid[0])) { q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
-        w.emit({ k: 'alarm', text: raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', x: at.x, z: at.z });
+        s.raid++; s.next = 0; s.band = []; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
+        for (const q of group(w, 3, at, a + Math.PI, raid[0])) { s.band.push(q.id); q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
+        w.emit({ k: 'alarm', text: s.raid > RAIDS.length ? 'Raiders from Gull Rock are coming' : raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', x: at.x, z: at.z });
       }
       if (s.relief < 2 && w.time > 540 && h && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
         s.relief++; const d = h.dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);

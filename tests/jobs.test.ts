@@ -31,3 +31,11 @@ describe('jobs given by hand', () => {
     const b = w.chart(1)!; expect(w.known(1, w.shoals.find((q) => q.x === b.x && q.z === b.z)!)).toBe(true); expect(me.gold).toBe(1000 - 90 - 60 - 80);
   });
 });
+
+test('raids keep pace with the fleet and stop once Gull Rock falls', () => {
+  const r = new Runtime(), w = startMission(MISSIONS.find((q) => q.id === 'cyclades')!, r, 5), h = found(w), raids = () => w.ships.filter((s) => s.faction === 3).length;
+  const alarms: string[] = [], run = (t: number) => { for (let i = 0; i < t * 20; i++) { w.step(); for (const e of w.events.splice(0)) if (e.k === 'alarm') alarms.push(e.text); } };
+  for (let i = 0; i < 9; i++) { const q = w.spawn(i % 3 ? 'ram' : 'boarder', 1, w.map.nearestOpen({ x: h.dock.x + i * 14 - 50, z: h.dock.z + 30 }), 0); q.maxHull *= 4; q.hull = q.maxHull; }
+  run(760); expect(raids()).toBeGreaterThan(0); expect(alarms.filter((t) => /Gull Rock/.test(t)).length).toBeGreaterThan(0);
+  w.harbours[1].faction = 1; run(100); const n = alarms.length; run(200); expect(alarms.length).toBe(n);
+});

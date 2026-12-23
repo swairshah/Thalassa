@@ -23,5 +23,5 @@ test('balance', () => {
     }
     rows.push(`${m.id.padEnd(9)} ${n.padEnd(13)} won ${win} lost ${lost} open ${N - win - lost}  ${t | 0}s  left ${left.toFixed(1)} vs ${foe.toFixed(1)}`);
   }
-  console.log(rows.join('\n'));
+  process.stdout.write(rows.join('\n') + '\n');
 }, 600000);
