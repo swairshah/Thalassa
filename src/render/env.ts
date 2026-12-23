@@ -10,7 +10,7 @@ interface SkyDef {
 }
 export const SKIES: Record<Sky, SkyDef> = {
   morning: { sun: [30, 2.2], sunCol: 0xffe2b8, sunPow: 3.6, zenith: 0x2f74b8, horizon: 0xc9dde2, ambient: 0xa9cbe8, ground: 0x6a6a58, ambPow: 1.25, deep: 0x04304a, shallow: 0x23a79c, haze: 0.00062, sea: 0.8, cloud: 0xfff4e4, cloudShade: 0x7f9ab4, glow: 1, exposure: 0.95, overcast: 0.3, fire: 0.22 },
-  noon: { sun: [55, 0.8], sunCol: 0xfff3dc, sunPow: 4, zenith: 0x1f66b4, horizon: 0xbcd9e6, ambient: 0xb4d4ee, ground: 0x77725c, ambPow: 1.3, deep: 0x03344f, shallow: 0x2cb8a8, haze: 0.0005, sea: 0.65, cloud: 0xffffff, cloudShade: 0x8aa6c0, glow: 0.7, exposure: 0.9, overcast: 0.25, fire: 0.14 },
+  noon: { sun: [55, 0.8], sunCol: 0xfff3dc, sunPow: 4, zenith: 0x1f66b4, horizon: 0xbcd9e6, ambient: 0xb4d4ee, ground: 0x77725c, ambPow: 1.2, deep: 0x03344f, shallow: 0x2cb8a8, haze: 0.0005, sea: 0.65, cloud: 0xffffff, cloudShade: 0x8aa6c0, glow: 0.7, exposure: 0.7, overcast: 0.25, fire: 0.14 },
   dusk: { sun: [9, 2.75], sunCol: 0xff9a4a, sunPow: 4.6, zenith: 0x2a3a70, horizon: 0xe8925c, ambient: 0x8a86c0, ground: 0x5a4048, ambPow: 1.7, deep: 0x0c2a50, shallow: 0x2a7c88, haze: 0.0008, sea: 0.9, cloud: 0xffb98a, cloudShade: 0x4c4a78, glow: 2.2, exposure: 1.15, overcast: 0.34, fire: 1 },
   storm: { sun: [34, -2.4], sunCol: 0xc8d8dc, sunPow: 1.5, zenith: 0x26343e, horizon: 0x7d9094, ambient: 0x8ea6b0, ground: 0x3c4444, ambPow: 1.15, deep: 0x06222b, shallow: 0x2c7470, haze: 0.0013, sea: 1.75, cloud: 0x9fb0b4, cloudShade: 0x36454e, glow: 0.4, exposure: 1.1, overcast: 0.85, fire: 0.75 },
 };
@@ -127,7 +127,7 @@ export class Env {
     this.u.uFlash.value = this.flash;
     const r = w.realms[1], k = instant ? 1 : 1 - Math.exp(-dt * 2.2), F = this.fogF, B = this.fog;
     for (let i = 0; i < VIS * VIS; i++) {
-      F[i * 2] += (r.visible[i] - F[i * 2]) * k; F[i * 2 + 1] += (r.explored[i] - F[i * 2 + 1]) * k * (instant ? 1 : 0.6);
+      F[i * 2] += (r.visible[i] - F[i * 2]) * k; F[i * 2 + 1] += (w.clearAt(i) - F[i * 2 + 1]) * k * (instant ? 1 : 0.6);
       B[i * 4] = F[i * 2] * 255; B[i * 4 + 1] = F[i * 2 + 1] * 255;
     }
     (this.u.uFog.value as THREE.DataTexture).needsUpdate = true;
@@ -140,6 +140,8 @@ export class Env {
     for (const w of this.waves) { const s = 0.5 + 0.5 * Math.sin(w.x * x + w.y * z - w.z * t); h += w.w * (2 * s * s - 0.75); }
     return h;
   }
+  /** Takes up a change in the land. */
+  relief(map: GameMap) { const t = this.u.uHeight.value as THREE.DataTexture; (t.image.data as unknown as Float32Array).set(map.height); t.needsUpdate = true; }
   dispose() { this.u.uHeight.value.dispose(); this.u.uFog.value.dispose(); }
 }
 
@@ -168,13 +170,13 @@ vec3 skyColor(vec3 d){
 }
 vec3 haze(vec3 c, vec3 world, vec3 eye){
   vec3 v = world - eye; float d = length(v); v /= d;
-  float f = 1. - exp(-pow(d * uHaze, 1.35));
+  float f = 1. - exp(-pow(max(0., d - eye.y) * uHaze * 90. / (90. + max(0., eye.y - 60.)), 1.35));
   return mix(c, skyColor(normalize(vec3(v.x, .03, v.z))), clamp(f, 0., 1.));
 }
 vec3 shroud(vec3 c, vec2 p){
   vec2 f = fow(p);
   float g = dot(c, vec3(.3, .59, .11));
-  return mix(mix(c, vec3(g) * vec3(.86, .97, 1.1), .5) * .5, c, smoothstep(.15, .85, f.x));
+  return mix(mix(c, vec3(g) * vec3(.9, .98, 1.06), .22) * .84, c, smoothstep(.15, .85, f.x));
 }
 `;
 

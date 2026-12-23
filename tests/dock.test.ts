@@ -1,0 +1,29 @@
+import { expect, test } from 'vitest';
+import { Runtime } from '../src/doctrine/runtime';
+import { MISSIONS, startMission } from '../src/sim/missions';
+import { found } from './settle';
+import type { World } from '../src/sim/world';
+
+const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); found(w); w.step(); return w; };
+const touching = (w: World) => w.ships.filter((s) => s.alive && s.role !== 'monster' && [0.42, 0, -0.42].some((u) => { const o = w.map.inside(s.x + Math.sin(s.h) * s.cls.length * u, s.z + Math.cos(s.h) * s.cls.length * u, 0); return o && Math.hypot(o.x, o.z) > 0.3; }));
+
+test('no hull ever enters a pier or quay', () => {
+  const w = start(), h = w.harbours.at(-1)!; w.realms[1].gold = 5000; w.realms[1].amber = 900; const bad: string[] = [];
+  for (let i = 0; i < 6; i++) w.spawn(i % 2 ? 'ram' : 'boarder', 1, { x: h.dock.x + i * 9, z: h.dock.z + 60 });
+  for (let i = 0; i < 20 * 240; i++) { if (i % 900 === 0) for (const s of w.fleet(1)) if (s.role === 'ram' || s.role === 'boarder') { s.hull *= 0.5; s.orders = [{ k: 'repair', harbour: h.id }, { k: 'move', x: h.dock.x + 40, z: h.dock.z + 20 }]; } w.step(); for (const s of touching(w)) bad.push(`${(w.time | 0)}s ${s.role} b${s.berth?.stage} ${s.helm?.v.k}`); }
+  console.log(bad.length, [...new Set(bad)].slice(0, 12).join('\n')); expect(bad.length).toBe(0);
+});
+test('a ship ties up beside a pier, mends, and leaves again', () => {
+  const w = start(), h = w.harbours.at(-1)!, s = w.spawn('ram', 1, { x: h.dock.x + 60, z: h.dock.z + 40 }); s.hull = 60; s.orders = [{ k: 'repair', harbour: h.id }];
+  let tied = 0; for (let i = 0; i < 20 * 120 && s.orders.length; i++) { w.step(); if (s.berth?.stage === 2 && !tied) tied = w.time; }
+  expect(tied).toBeGreaterThan(0); expect(tied).toBeLessThan(45); expect(s.hull).toBeGreaterThan(s.maxHull * 0.99); expect(s.speed).toBe(0);
+  s.orders = [{ k: 'move', x: h.dock.x + 50, z: h.dock.z + 50 }]; for (let i = 0; i < 20 * 40; i++) w.step(); expect(Math.hypot(s.x - h.dock.x - 50, s.z - h.dock.z - 50)).toBeLessThan(20);
+});
+test('ships never overlap once they have settled', () => {
+  const w = start(), h = w.harbours.at(-1)!, a = Array.from({ length: 8 }, (_, i) => w.spawn('ram', 1, { x: h.dock.x + 40 + i * 3, z: h.dock.z + 40 })); for (let i = 0; i < 20 * 20; i++) w.step();
+  for (const p of a) for (const q of a) if (p !== q) expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThan(5);
+});
+test('boarding follows the odds shown', () => {
+  let hits = 0, sum = 0; for (let n = 0; n < 40; n++) { const w = start(); w.brain = null; const at = w.map.randomWater(w.rng, { x: 0, z: 200 }, 80); w.rng.next(); for (let i = 0; i < n; i++) w.rng.next(); const a = w.spawn('boarder', 1, at), b = w.spawn('boarder', 2, { x: at.x + 7, z: at.z }); a.crew = 60; b.crew = 54; sum += w.boardOdds(a, b); a.helm = { v: { k: 'board', target: b.id }, by: 't' }; b.reload = b.reload.map(() => 999); a.reload = a.reload.map(() => 999); for (let i = 0; i < 20 * 60 && b.faction === 2 && a.faction === 1 && a.alive; i++) w.step(); if (b.faction === 1) hits++; }
+  console.log('odds', sum / 40, 'won', hits / 40); expect(Math.abs(hits / 40 - sum / 40)).toBeLessThan(0.25);
+});

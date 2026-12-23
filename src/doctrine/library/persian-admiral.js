@@ -6,6 +6,7 @@ export default {
   params: {
     mass: { label: 'Attack strength', value: 16, min: 4, max: 60, step: 2 },
     traders: { label: 'Traders', value: 3, min: 0, max: 8, step: 1 },
+    peace: { label: 'Build no warships before', value: 0, min: 0, max: 900, step: 30 },
     pace: { label: 'Seconds between warships', value: 0, min: 0, max: 120, step: 5 },
   },
 
@@ -23,7 +24,7 @@ export default {
     if (world.time > 500) for (const what of ['ram', 'armour']) if (realm.gold > 700 && realm.craft(what)) return;
     const plan = home.has('sea') ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : home.has('workshop') ? ['ram', 'bomber', 'boarder'] : ['ram', 'boarder', 'ram', 'scout'];
     mem.i ??= 0;
-    if (world.time < (mem.nextHull ?? 0)) return;
+    if (world.time < Math.max(params.peace, mem.nextHull ?? 0)) return;
     if (world.time > 700 && !have('flagship') && realm.gold > 1000 && realm.build('flagship')) return;
     if (realm.build(plan[mem.i % plan.length])) { mem.i++; mem.nextHull = world.time + params.pace; }
   },

@@ -1,3 +1,4 @@
+import { pierX, quayWidth } from '../sim/berths';
 import { civic, PLOT, scaffold } from './civic';
 import { ROOM, SHORE } from '../sim/plots';
 import * as THREE from 'three';
@@ -142,13 +143,13 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
     for (let i = 0; i < 3; i++) if (rng.next() < 0.6) k.add(new THREE.LatheGeometry([[0, 0], [0.13, 0], [0.3, 0.45], [0.27, 0.7], [0.12, 0.85], [0.16, 0.98]].map(([a, b]) => new THREE.Vector2(a, b)), 8), 0xb8663e, L(-w * 0.4 + i * 0.6, 0.05, d * 0.5 + 0.55));
   };
 
-  const qw = h.hq ? 42 : 28;
+  const qw = quayWidth(h), px = pierX(h);
   as(3).box(qw, 4.4, 9, STONE, [0, -0.1, 0]); k.box(qw + 0.7, 0.42, 9.5, 0xd6caae, [0, 2.1, 0]); for (let i = 0; i < qw / 4 - 1; i++) k.rod([-qw / 2 + 3 + i * 4, 2.2, 4.1], [-qw / 2 + 3 + i * 4, 3, 4.1], 0.22, DARK, 0.27, 8);
   as(4); const pier = (x: number, len: number) => { for (let i = 0; i < len; i += 3.4) for (const e of [-1.7, 1.7]) k.rod([x + e, -5, 5 + i], [x + e, 2.5, 5 + i], 0.2, 0x5a4632, 0.17, 7); for (let i = 0; i < len / 0.62; i++) k.box(4, 0.14, 0.54, i % 3 ? 0x8d6f4c : 0x7a5f40, [x + ((i * 7) % 3) * 0.05, 1.8, 4.8 + i * 0.62]); for (const e of [-1.5, 1.5]) k.box(0.2, 0.26, len, 0x5f4930, [x + e, 1.62, 4.6 + len / 2]); };
-  pier(-qw * 0.3, 19); pier(qw * 0.3, 19);
+  pier(-px, 19.5); pier(px, 19.5);
   // Skiffs moored at the piers.
   const skiff = (x: number, z: number, r: number, col: number) => { const n = 9, W = (t: number) => 0.72 * Math.pow(Math.sin(Math.PI * (0.1 + t * 0.85)), 0.6); for (const e of [-1, 1]) { const p: number[] = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, za = (a - 0.5) * 4.6, zb = (b - 0.5) * 4.6, ya = 0.65 + (a - 0.5) ** 2 * 1.4, yb = 0.65 + (b - 0.5) ** 2 * 1.4; for (const q of e > 0 ? [[W(a) * 0.4, -0.3, za], [W(a), ya, za], [W(b) * 0.4, -0.3, zb], [W(b) * 0.4, -0.3, zb], [W(a), ya, za], [W(b), yb, zb]] : [[W(a) * 0.4, -0.3, za], [W(b) * 0.4, -0.3, zb], [W(a), ya, za], [W(b) * 0.4, -0.3, zb], [W(b), yb, zb], [W(a), ya, za]]) p.push(q[0] * e, q[1], q[2]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); as(4).add(g, col, [x, 0.35, z], [0, r, 0]); } k.box(1, 0.08, 4, 0x6b4e33, [x, 0.42, z], [0, r, 0]); for (const q of [-0.9, 0.7]) k.box(1.3, 0.08, 0.35, 0x9c7a52, [x + Math.sin(r) * q, 0.9, z + Math.cos(r) * q], [0, r, 0]); };
-  for (const e of [-1, 1]) for (let i = 0; i < 3; i++) if (rng.next() < 0.8) skiff(e * qw * 0.3 + (i % 2 ? 3.1 : -3.1), 9 + i * 5, rng.range(-0.15, 0.15), rng.pick([0x3a6f8c, 0x8c4a34, 0xb89a68, 0x4c6b52]));
+  if (h.big) for (let i = 0; i < 2; i++) skiff(px + 3.2, 15 + i * 5, rng.range(-0.15, 0.15), rng.pick([0x3a6f8c, 0x8c4a34, 0xb89a68, 0x4c6b52]));
   // Cargo on the quay.
   for (let i = 0; i < (h.hq ? 22 : 13); i++) { const x = rng.range(-qw / 2 + 2, qw / 2 - 2), z = rng.range(-3.4, 2.6); if (rng.next() < 0.45) as(4).box(0.95, 0.85, 0.95, [0x9a7a50, 0x86683f, 0xa88a5c][i % 3], [x, 2.75, z], [0, rng.next() * 3, 0]); else { k.surface = 0; for (let q = 0; q < 3; q++) k.add(new THREE.LatheGeometry([[0, 0], [0.12, 0], [0.31, 0.5], [0.28, 0.78], [0.12, 0.95], [0.17, 1.1]].map(([a, b]) => new THREE.Vector2(a, b)), 8), [0xb8663e, 0xa8583a, 0xc98a5c][q], [x + q * 0.55, 2.3, z + (q % 2) * 0.45]); } }
   // Every building stands on the plot the player chose for it.
@@ -156,6 +157,7 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   for (const l of lots) {
     const [w, d] = PLOT[l.what] ?? [8, 8]; if (!SHORE.has(l.what)) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
     if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary);
+    if (l.what === 'moorage' && !l.busy) { const L = frame(l.x, 0, l.z, l.r), rot: P3 = [0, l.r, 0]; as(4); for (let i = 0; i < 19; i += 3.4) for (const e of [-1.7, 1.7]) k.rod(L(e, -5, 5 + i), L(e, 2.5, 5 + i), 0.2, 0x5a4632, 0.17, 7); for (let i = 0; i < 31; i++) k.box(4, 0.14, 0.54, i % 3 ? 0x8d6f4c : 0x7a5f40, L(0, 1.8, 4.8 + i * 0.62), rot); for (const e of [-1.5, 1.5]) k.box(0.2, 0.26, 19.5, 0x5f4930, L(e, 1.62, 14.3), rot); }
   }
 
   // Streets run in arcs behind the quay, with houses facing the water.
@@ -181,7 +183,7 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   }
   const g = new THREE.Group(); g.position.set(h.x, 0, h.z); g.rotation.y = h.dir;
   // Lighthouse at the end of the mole.
-  if (h.hq) { const x = qw / 2 + 1.5, z = 9.5, b = -1; as(3).box(7, 5, 14, DARK, [x, b, 7]).box(5.4, 9, 5.4, 0xd9ceb4, [x, b + 6, z]).box(6, 0.5, 6, 0xeadfc6, [x, b + 10.7, z]).add(new THREE.CylinderGeometry(1.75, 2.2, 6.4, 8).toNonIndexed(), 0xe0d5bb, [x, b + 14, z]).box(4.2, 0.4, 4.2, 0xeadfc6, [x, b + 17.4, z]); for (let i = 0; i < 6; i++) k.rod([x + Math.sin(i * 1.047) * 1.45, b + 17.5, z + Math.cos(i * 1.047) * 1.45], [x + Math.sin(i * 1.047) * 1.45, b + 19.8, z + Math.cos(i * 1.047) * 1.45], 0.17, 0xeadfc6); k.surface = 2; k.add(new THREE.ConeGeometry(2.4, 1.5, 12), 0xb85c3e, [x, b + 20.6, z]); g.userData.beacon = new THREE.Vector3(h.x + x * c + z * s, b + 18.6, h.z - x * s + z * c); }
+  if (h.big) { const x = qw / 2 + 1.5, z = 9.5, b = -1; as(3).box(7, 5, 14, DARK, [x, b, 7]).box(5.4, 9, 5.4, 0xd9ceb4, [x, b + 6, z]).box(6, 0.5, 6, 0xeadfc6, [x, b + 10.7, z]).add(new THREE.CylinderGeometry(1.75, 2.2, 6.4, 8).toNonIndexed(), 0xe0d5bb, [x, b + 14, z]).box(4.2, 0.4, 4.2, 0xeadfc6, [x, b + 17.4, z]); for (let i = 0; i < 6; i++) k.rod([x + Math.sin(i * 1.047) * 1.45, b + 17.5, z + Math.cos(i * 1.047) * 1.45], [x + Math.sin(i * 1.047) * 1.45, b + 19.8, z + Math.cos(i * 1.047) * 1.45], 0.17, 0xeadfc6); k.surface = 2; k.add(new THREE.ConeGeometry(2.4, 1.5, 12), 0xb85c3e, [x, b + 20.6, z]); g.userData.beacon = new THREE.Vector3(h.x + x * c + z * s, b + 18.6, h.z - x * s + z * c); }
 
   const mesh = new THREE.Mesh(k.build(), tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), { ...TOWN, glow: 'uNight * vec3(2.6, 1.25, .38) * (1. - smoothstep(.0, .012, distance(vColor.rgb, vec3(.0123, .0086, .0060)))) * step(.35, fract(sin(dot(floor(vWp.xz * .7), vec2(12.9, 78.2))) * 43758.))' })); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
   // Soft contact shade where walls meet the ground.

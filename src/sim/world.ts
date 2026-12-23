@@ -1,3 +1,4 @@
+import { berthsOf, fits, solidsOf, type Berth } from './berths';
 import { coast, pickSpot, repeats, survey, SHORE } from './plots';
 import { CRAFT_AT, GEAR, SETTLE, BUILDABLE, BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
 import { GameMap, HALF, type MapDef } from './map';
@@ -11,7 +12,8 @@ import {
 export const DT = 0.05;
 export const VIS = 100;
 const VCELL = 10;
-export const DOCK_RANGE = 34;
+/** How near the roads a ship must be to land marines. */
+export const DOCK_RANGE = 24;
 export const TOWER_DOWN = 0.15;
 export const hold = (r: Role) => (r === 'boat' ? 24 : 60);
 const SHOAL = { fish: 600, amber: 500 };
@@ -78,7 +80,7 @@ export class World {
       reload: [...cls.weapons.map((w) => this.rng.range(0, w.reload)), 3], ammo: 'stone', grapple: 0, boardingTarget: 0, boardProgress: 0, ramCooldown: 0,
       orders: [], helm: null, guns: null, sprint: null, ammoClaim: null, speedCap: Infinity,
       path: [], pathGoal: null, pathAt: -99, stuck: 0, alive: true, sinkAt: 0, lastHitAt: -99, lastHitBy: 0, kills: 0,
-      cargo: null, tradeFrom: -1, post: { x: q.x, z: q.z }, say: null, mem: {}, docked: false, gear: null, refit: null,
+      cargo: null, tradeFrom: -1, post: { x: q.x, z: q.z }, say: null, mem: {}, docked: false, gear: null, refit: null, berth: null, luck: 1,
     };
     this.ships.push(s); this.byId.set(s.id, s);
     return s;
@@ -94,7 +96,45 @@ export class World {
   }
   private plot(what: Building, p: Omit<Plot, 'id' | 'what'>): Plot { return { id: this.nextId++, what, ...p, ...(SHORE.has(what) ? { dock: this.map.nearestOpen({ x: p.x + Math.sin(p.r) * 13, z: p.z + Math.cos(p.r) * 13 }) } : {}) }; }
   /** The closest place in a harbour to tie up: the main quay, or any moorage. */
-  quay(h: Harbour, p: Vec): Vec { let b = h.dock, d = dist(b, p); for (const q of h.plots) if (q.what === 'moorage' && q.dock && q !== h.works?.plot && dist(q.dock, p) < d) { d = dist(q.dock, p); b = q.dock; } return b; }
+  quay(h: Harbour, p: Vec): Vec { let b = h.dock, d = dist(b, p); for (const q of this.berths(h)) if (dist(q.from, p) < d) { d = dist(q.from, p); b = q.from; } return b; }
+  private slips = new Map<number, Berth[]>();
+  private wharves = '';
+  berths(h: Harbour) { let b = this.slips.get(h.id); if (!b) this.slips.set(h.id, b = berthsOf(this.map, h)); return b; }
+  /** Keeps routes and berths in step with what stands in the water. */
+  private wharf() {
+    const key = this.harbours.map((h) => h.plots.filter((q) => SHORE.has(q.what)).map((q) => q.id + (h.works?.plot === q ? '-' : '')).join()).join('|'); if (key === this.wharves) return;
+    this.wharves = key; this.map.setSolids(this.harbours.flatMap(solidsOf)); this.slips.clear(); for (const h of this.harbours) h.dock = this.map.nearestOpen(h.dock);
+    for (const s of this.ships) { s.pathAt = -99; if (s.berth && s.berth.stage === 0) s.berth = null; }
+  }
+  /** Finds a free berth. When all are taken, a ship with no reason to stay casts off. */
+  private claim(s: Ship, h: Harbour) {
+    const all = this.berths(h).filter((b) => fits(b, s.role)), held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
+    const free = all.filter((b) => !held.has(b.key)).sort((a, b) => Number(b.small) - Number(a.small) || dist(a.from, s) - dist(b.from, s))[0];
+    if (free) { s.berth = { b: free, stage: 0, t: 0 }; return; }
+    for (const b of all) { const q = held.get(b.key)!; if (q.berth!.stage === 2 && q.helm?.v.k !== 'dock' && !q.refit) { q.berth!.stage = 3; q.post = this.anchor(h, q.id); return; } }
+  }
+  /** Where marines go over the side, just off the pier heads. */
+  landing(h: Harbour, i: number): Vec { const u = ((i % 5) - 2) * 9, v = 31; return this.map.nearestOpen({ x: h.x + Math.cos(h.dir) * u + Math.sin(h.dir) * v, z: h.z - Math.sin(h.dir) * u + Math.cos(h.dir) * v }); }
+  /** A place to lie at anchor off the harbour. */
+  private anchor(h: Harbour, i: number): Vec { const a = h.dir + ((i % 7) - 3) * 0.32, r = 20 + (i % 3) * 14; return this.map.nearestOpen({ x: h.dock.x + Math.sin(a) * r, z: h.dock.z + Math.cos(a) * r }); }
+  /** Moves a ship that is sliding into a berth, tied to it or backing out. True while the pier has hold of it. */
+  private tie(s: Ship): boolean {
+    const q = s.berth!, b = q.b, dx = Math.sin(b.r), dz = Math.cos(b.r), helm = s.helm?.v, h = this.harbours[b.harbour], stay = helm?.k === 'dock' ? helm.harbour === b.harbour : !helm || helm.k === 'hold';
+    if (q.stage === 0) { if (helm?.k !== 'dock' || !stay || this.hostile(s.faction, h.faction)) s.berth = null; return false; }
+    if (q.stage < 3 && (!stay || this.hostile(s.faction, h.faction))) q.stage = 3;
+    const left = (b.x - s.x) * dx + (b.z - s.z) * dz, off = (b.x - s.x) * dz - (b.z - s.z) * dx, reach = dist(b, b.from), slide = clamp(off, -2.4 * DT, 2.4 * DT);
+    s.sprinting = false; s.stamina = Math.min(1, s.stamina + DT * 0.05);
+    if (q.stage === 3) {
+      if (b.small) { s.berth = null; return false; }
+      s.speed += clamp(-5 - s.speed, -5 * DT, 5 * DT); s.throttle = 0.4; s.x += dx * s.speed * DT; s.z += dz * s.speed * DT; if (left > reach - 2) { s.berth = null; s.pathAt = -99; } return true;
+    }
+    if (q.stage === 1) {
+      const v = clamp(left * 0.55, 0.7, 6); s.speed += clamp(v - s.speed, -6 * DT, 3 * DT); s.h = wrap(s.h + clamp(wrap(b.r - s.h), -0.8 * DT, 0.8 * DT)); s.throttle = left > 5 ? 0.3 : 0;
+      s.x += dx * s.speed * DT + dz * slide; s.z += dz * s.speed * DT - dx * slide; if (left < 0.3) { q.stage = 2; q.t = this.time; this.emit({ k: 'moored', ship: s.id, harbour: b.harbour, faction: s.faction, x: s.x, z: s.z }); } return true;
+    }
+    s.x += (b.x - s.x) * 0.1; s.z += (b.z - s.z) * 0.1; s.h = wrap(s.h + wrap(b.r - s.h) * 0.1); s.speed = 0; s.throttle = 0;
+    return true;
+  }
   /** The friendly harbour with the closest quay. */
   port(f: FactionId, p: Vec) { let b: Harbour | undefined, d = Infinity; for (const h of this.harbours) if (h.faction === f) { const q = dist(this.quay(h, p), p); if (q < d) { d = q; b = h; } } return b; }
   /** How much a ship carries. A Dock gives merchants bigger holds. */
@@ -124,13 +164,16 @@ export class World {
     if (!this.realms[f].explored[this.cell(p)]) return 'Not explored yet';
     const c = coast(this.map, this.harbours, p); if ('no' in c) return c.no;
     if (this.shoals.some((b) => b.kind === 'amber' && dist(b, c) < 38)) return 'Too close to the amber';
-    return this.map.joined(s, c.dock) ? this.afford(f, SETTLE.cost) : 'No way there by sea';
+    return this.map.joined(s, c.dock) ? this.afford(f, this.settleCost(f)) : 'No way there by sea';
   }
+  /** Your first settlement is free: the settlers brought what they need. */
+  settleCost(f: FactionId): Price { return this.harbours.some((h) => h.faction === f) ? SETTLE.cost : { gold: 0, amber: 0 }; }
   /** Founds a settlement. The ship is broken up for its timber. */
   settle(f: FactionId, s: Ship, p: Vec) {
-    if (this.canSettle(f, s, p)) return false; const c = coast(this.map, this.harbours, p); if ('no' in c) return false; this.pay(f, SETTLE.cost);
+    if (this.canSettle(f, s, p)) return false; const c = coast(this.map, this.harbours, p); if ('no' in c) return false; const first = !this.harbours.some((h) => h.faction === f); this.pay(f, this.settleCost(f));
     const zero = Object.fromEntries(Object.keys(BUILDINGS).map((b) => [b, 0])) as Record<Building, number>, used = this.harbours.map((h) => h.name), id = this.harbours.length;
-    this.harbours.push({ ...zero, id, name: SETTLE.names.find((n) => !used.includes(n)) ?? `Colony ${id}`, faction: f, hq: false, x: c.x, z: c.z, dir: c.r, dock: c.dock, maxHp: 250, hp: 250, maxGarrison: 20, garrison: 10, works: null, plots: [], reload: 0, lastHitAt: -99, queue: [], rally: null });
+    this.harbours.push({ ...zero, id, big: false, name: SETTLE.names.find((n) => !used.includes(n)) ?? `Colony ${id}`, faction: f, hq: first, x: c.x, z: c.z, dir: c.r, dock: c.dock, maxHp: first ? 500 : 250, hp: first ? 500 : 250, maxGarrison: first ? 40 : 20, garrison: first ? 25 : 10, works: null, plots: [], reload: 0, lastHitAt: -99, queue: [], rally: null });
+    this.map.settle(c.x, c.z, c.r); this.wharf();
     s.alive = false; this.ships = this.ships.filter((q) => q !== s); this.byId.delete(s.id); this.emit({ k: 'founded', harbour: id, faction: f, x: c.x, z: c.z });
     return true;
   }
@@ -236,6 +279,10 @@ export class World {
     return this.visible(f, s.x, s.z);
   }
 
+  /** When you last had eyes on each part of the map. */
+  seen = new Float32Array(VIS * VIS).fill(-1e9);
+  /** How clear of cloud a place is. It stays clear for minutes after you leave, then closes over slowly. */
+  clearAt(i: number) { return this.revealed ? 1 : clamp(1 - (this.time - this.seen[i] - 360) / 120, 0, 1); }
   private updateVision() {
     for (const f of [1, 2, 3, 4] as FactionId[]) {
       const r = this.realms[f];
@@ -246,7 +293,7 @@ export class World {
         const c = (x + HALF) / VCELL, d = (z + HALF) / VCELL, q = rad / VCELL;
         for (let j = Math.max(0, Math.floor(d - q)); j <= Math.min(VIS - 1, d + q); j++)
           for (let i = Math.max(0, Math.floor(c - q)); i <= Math.min(VIS - 1, c + q); i++)
-            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; }
+            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
       };
       for (const s of this.ships) if (s.alive && s.faction === f) reveal(s.x, s.z, s.cls.vision * (sage ? 1.25 : 1));
       for (const h of this.harbours) if (h.faction === f) reveal(h.x, h.z, 125);
@@ -260,6 +307,7 @@ export class World {
     if (this.tick % 600 === 0) this.windGoal = { dir: this.wind.dir + this.rng.range(-1, 1), strength: this.rng.range(0.2, 1) };
     this.wind.dir += wrap(this.windGoal.dir - this.wind.dir) * 0.002;
     this.wind.strength += (this.windGoal.strength - this.wind.strength) * 0.002;
+    if (this.tick % 10 === 1) this.wharf();
     if (this.tick % 5 === 1) { this.updateVision(); this.brain?.(); }
     for (const s of this.ships) { s.px = s.x; s.pz = s.z; s.ph = s.h; }
     for (const s of this.ships) if (s.alive) this.stepShip(s);
@@ -285,6 +333,7 @@ export class World {
   private stepShip(s: Ship) {
     const c = s.cls;
     const helm = s.helm?.v ?? HOLD;
+    if (s.berth && !s.grapple && this.tie(s)) { this.after(s); return; }
     let want = s.h, thr = 0, avoid = 1, ignore = 0;
     const go = (p: Vec, arrive = 5) => {
       const n = this.nav(s, p);
@@ -355,12 +404,19 @@ export class World {
         go(p, 3); thr = 1;
         break;
       }
-      case 'dock': go(this.quay(this.harbours[helm.harbour], s), 15); break;
+      case 'dock': {
+        const h = this.harbours[helm.harbour]; if (this.hostile(s.faction, h.faction)) break;
+        if (!s.berth && (this.tick + s.id) % 10 === 0 && dist(s, h.dock) < 170) this.claim(s, h);
+        const q = s.berth; if (!q) { go(dist(s, h.dock) < 170 ? this.anchor(h, s.id) : h.dock, 8); break; }
+        const p = q.b.from; if (dist(s, p) > (q.t ? 9 : 4)) { q.t = 0; go(p, 3); thr = Math.min(thr, dist(s, p) < 30 ? 0.5 : 1); }
+        else { q.t = 1; want = q.b.r; thr = 0.03; if (Math.abs(wrap(want - s.h)) < 0.4 && !this.ships.some((o) => o.alive && o.berth?.b.key === q.b.key && o !== s)) { q.stage = 1; s.path = []; } }
+        break;
+      }
       case 'assault': {
         const h = this.harbours[helm.harbour];
         const w = this.arms(s)[0];
         const stand = h.hp > h.maxHp * TOWER_DOWN && h.faction !== 0 && w && c.role !== 'boarder' ? w.range * 0.75 : 14;
-        if (dist(s, h) > stand || stand === 14) go(h.dock, 14); else { want = angTo(s, h) + 1.2; thr = 0.05; }
+        if (dist(s, h) > stand || stand === 14) go(this.landing(h, s.id), 5); else { want = angTo(s, h) + 1.2; thr = 0.05; }
         break;
       }
       case 'steer': want = helm.heading; thr = helm.throttle; break;
@@ -391,7 +447,7 @@ export class World {
         if (d < R && d > 0.01) { const w = (1 - d / R) ** 1.3 * 2.4; ax += (dx / d) * w; az += (dz / d) * w; }
       }
       const look = 11, fx = s.x + Math.sin(s.h) * look, fz = s.z + Math.cos(s.h) * look;
-      if (this.map.isBlocked(fx, fz) && helm.k !== 'steer') {
+      if (this.map.isBlocked(fx, fz) && helm.k !== 'steer' && !(s.berth && dist(s, s.berth.b.from) < 30)) {
         const L = this.map.isBlocked(s.x + Math.sin(s.h + 0.8) * look, s.z + Math.cos(s.h + 0.8) * look);
         const a = s.h + (L ? -1.5 : 1.5); ax += Math.sin(a) * 0.8; az += Math.cos(a) * 0.8;
       }
@@ -430,6 +486,11 @@ export class World {
       if (s.stuck > 1.5) { s.pathAt = -99; s.stuck = 0; }
     }
 
+    // Bow and stern both keep clear of stonework.
+    for (const u of [0.42, 0, -0.42]) { const o = this.map.inside(s.x + Math.sin(s.h) * c.length * u, s.z + Math.cos(s.h) * c.length * u, 2.6); if (o) { const d = Math.hypot(o.x, o.z), k = Math.min(d, 24 * DT) / d; s.x += o.x * k; s.z += o.z * k; s.speed *= 0.96; } }
+    this.after(s);
+  }
+  private after(s: Ship) {
     if (s.ramCooldown > 0) s.ramCooldown -= DT;
     if (s.burning > 0) {
       s.burning -= DT;
@@ -446,9 +507,16 @@ export class World {
     return this.map.isBlocked(p.x, p.z) ? t : p;
   }
 
+  /** How hard each hand fights: training, experience, a sound ship underfoot and any war cry. */
+  valour(s: Ship) { return s.cls.boarding * (1 + 0.1 * Math.min(5, s.kills)) * (0.7 + 0.3 * (s.hull / s.maxHull)) * (this.realms[s.faction].until.fury > this.time ? 1.4 : 1); }
+  /** The chance of taking a ship by boarding it now. */
+  boardOdds(s: Ship, t: Ship) { if (t.role === 'monster') return 0; const need = (this.valour(t) * 1.15 * t.crew ** 2) / Math.max(0.01, this.valour(s) * s.crew ** 2); return clamp((1.45 - need) / 0.9, 0.02, 0.98); }
+  /** Share of the target's full hull that a ram at full sprint would take, from where the ship lies now. */
+  ramPower(s: Ship, t: Ship) { const flank = Math.abs(Math.sin(wrap(t.h - angTo(s, t)))); return Math.min(1, (s.cls.speed * 1.45 * s.cls.ram * (0.55 + 0.75 * flank) * 5 * (1 + this.realms[s.faction].craft.ram * 0.22)) / t.maxHull); }
+
   isGrappled(s: Ship) { return this.ships.some((o) => o.alive && o.grapple === s.id); }
   private grab(s: Ship, t: Ship) {
-    s.grapple = t.id;
+    s.grapple = t.id; s.luck = this.rng.range(0.55, 1.45);
     this.emit({ k: 'grapple', x: (s.x + t.x) / 2, z: (s.z + t.z) / 2, ship: s.id, target: t.id });
   }
   private release(s: Ship) { s.grapple = 0; s.boardProgress = 0; }
@@ -460,9 +528,7 @@ export class World {
     if (!this.map.isBlocked(gx, gz)) { s.x = lerp(s.x, gx, 0.06); s.z = lerp(s.z, gz, 0.06); }
     const par = Math.abs(wrap(t.h - s.h)) > Math.PI / 2 ? t.h + Math.PI : t.h;
     s.h = wrap(s.h + wrap(par - s.h) * 0.06);
-    const k = 0.03 * DT;
-    const cry = (q: Ship) => (this.realms[q.faction].until.fury > this.time ? 1.4 : 1);
-    const a = cry(s) * s.crew * s.cls.boarding * k * this.rng.range(0.5, 1.5), d = cry(t) * t.crew * t.cls.boarding * 1.15 * k * this.rng.range(0.5, 1.5);
+    const k = 0.03 * DT, a = this.valour(s) * s.luck * s.crew * k * this.rng.range(0.5, 1.5), d = this.valour(t) * 1.15 * t.crew * k * this.rng.range(0.5, 1.5);
     t.crew -= a; s.crew -= d;
     t.lastHitAt = s.lastHitAt = this.time; t.lastHitBy = s.id;
     s.boardProgress = clamp(1 - t.crew / t.maxCrew, 0, 1);
@@ -614,7 +680,7 @@ export class World {
       if (this.hostile(a.faction, b.faction)) { this.tryRam(a, b); this.tryRam(b, a); }
       const m = Math.hypot(ox, oz) || 1, push = -best * 0.35;
       const ma = a.maxHull / (a.maxHull + b.maxHull);
-      const shove = (s: Ship, x: number, z: number) => { if (!this.map.isBlocked(s.x + x, s.z + z)) { s.x += x; s.z += z; } };
+      const shove = (s: Ship, x: number, z: number) => { if (!(s.berth && s.berth.stage) && !this.map.isBlocked(s.x + x, s.z + z)) { s.x += x; s.z += z; } };
       shove(a, (-ox / m) * push * (1 - ma) * 2, (-oz / m) * push * (1 - ma) * 2);
       shove(b, (ox / m) * push * ma * 2, (oz / m) * push * ma * 2);
       a.speed *= 0.985; b.speed *= 0.985;
@@ -637,30 +703,18 @@ export class World {
   }
 
   private moor(s: Ship) {
-    s.docked = false;
-    for (const h of this.harbours) {
-      const d = dist(s, h.faction === s.faction ? this.quay(h, s) : h.dock);
-      if (d > DOCK_RANGE) continue;
+    const q = s.berth; s.docked = !!q && q.stage === 2;
+    if (s.docked) {
+      const h = this.harbours[q!.b.harbour], calm = this.time - s.lastHitAt > 4 ? 1 : 0.3;
       if (h.faction === s.faction && !this.hostileNear(h)) {
-        s.docked = s.speed < 6;
-        const calm = this.time - s.lastHitAt > 4 ? 1 : 0.3;
-        if (s.docked) {
-          s.hull = Math.min(s.maxHull, s.hull + (5 + s.maxHull * 0.018) * DT * calm * this.slip(s, h));
-          s.crew = Math.min(s.maxCrew, s.crew + 1.8 * DT * calm);
-          s.burning = Math.max(0, s.burning - 3 * DT);
-          if (s.refit && (s.refit.t -= DT) <= 0) { s.gear = s.refit.gear; s.refit = null; this.emit({ k: 'fitted', ship: s.id, what: s.gear, faction: s.faction, x: s.x, z: s.z }); }
-        }
+        s.hull = Math.min(s.maxHull, s.hull + (7 + s.maxHull * 0.026) * (1 + h.yard * 0.2) * DT * calm);
+        s.crew = Math.min(s.maxCrew, s.crew + 2.4 * DT * calm);
+        s.burning = Math.max(0, s.burning - 3 * DT);
+        if (s.refit && (s.refit.t -= DT) <= 0) { s.gear = s.refit.gear; s.refit = null; this.emit({ k: 'fitted', ship: s.id, what: s.gear, faction: s.faction, x: s.x, z: s.z }); }
       }
-      if (s.helm?.v.k === 'assault' && s.helm.v.harbour === h.id && h.faction !== s.faction) {
-        if (h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h);
-      }
-      if (civil(s.role) && s.speed < 6 && !this.hostile(s.faction, h.faction)) this.unload(s, h);
+      if (civil(s.role) && this.time - q!.t > 2) this.unload(s, h);
     }
-  }
-  /** A dock mends a few ships at full speed. More than that and they share the shipwrights. */
-  private slip(s: Ship, h: Harbour) {
-    let n = 0; for (const q of this.ships) if (q.alive && q.docked && q.faction === s.faction && q.hull < q.maxHull && dist(q, this.quay(h, q)) <= DOCK_RANGE) n++;
-    return Math.min(1, (1 + h.yard + h.moorage * 2) / Math.max(1, n));
+    if (s.helm?.v.k === 'assault') { const h = this.harbours[s.helm.v.harbour]; if (h.faction !== s.faction && dist(s, this.landing(h, 2)) <= DOCK_RANGE && h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h); }
   }
   private hostileNear(h: Harbour) { return this.time - h.lastHitAt < 3; }
 
@@ -702,7 +756,8 @@ export class World {
     const q = h.queue[0];
     if (q && (q.t -= DT * (h.yard > 1 ? 1.3 : 1)) <= 0) {
       h.queue.shift();
-      const s = this.spawn(q.cls, h.faction, { x: h.dock.x + this.rng.range(-6, 6), z: h.dock.z + this.rng.range(-6, 6) }, h.dir);
+      const used = new Set(this.ships.filter((x) => x.alive && x.berth).map((x) => x.berth!.b.key)), slip = this.berths(h).find((b) => !used.has(b.key) && b.small === (q.cls === 'boat'));
+      const s = this.spawn(q.cls, h.faction, slip ?? { x: h.dock.x + this.rng.range(-6, 6), z: h.dock.z + this.rng.range(-6, 6) }, slip?.r ?? h.dir); if (slip) s.berth = { b: slip, stage: 2, t: this.time };
       r.built++;
       const out = h.rally ?? this.map.nearestOpen({ x: h.dock.x + Math.sin(h.dir) * 26 + this.rng.range(-22, 22), z: h.dock.z + Math.cos(h.dir) * 26 + this.rng.range(-22, 22) });
       s.post = { ...out };

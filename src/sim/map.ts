@@ -1,12 +1,15 @@
 import { fbm, noise, Rng } from './rng';
+import type { Solid } from './berths';
 import { clamp, smooth, type FactionId, type Harbour, type Vec } from './types';
 
 export const WORLD = 1000;
 export const HALF = WORLD / 2;
 export const HN = 501;
 export const HCELL = WORLD / (HN - 1);
-export const NAV = 200;
+export const NAV = 400;
 export const NCELL = WORLD / NAV;
+/** Where ships wait off a harbour, measured from the quay. */
+export const ROADS = 44;
 
 export interface IslandDef { x: number; z: number; r: number; sx?: number; rot?: number; peak?: number; dry?: number }
 export interface HarbourDef { island: number; angle: number; faction: FactionId; name: string; hq?: boolean; hall?: number; tower?: number; yard?: number; market?: number; garrison?: number; moorage?: number; workshop?: number; smithy?: number; sea?: number; war?: number; school?: number }
@@ -15,6 +18,8 @@ export interface MapDef { seed: number; islands: IslandDef[]; harbours: HarbourD
 export class GameMap {
   height = new Float32Array(HN * HN);
   blocked = new Uint8Array(NAV * NAV);
+  solids: Solid[] = [];
+  private land = new Uint8Array(NAV * NAV);
   cost = new Float32Array(NAV * NAV);
   harbours: Harbour[] = [];
   private g = new Float32Array(NAV * NAV);
@@ -29,7 +34,6 @@ export class GameMap {
     this.buildNav();
     def.harbours.forEach((h, i) => this.placeHarbour(h, i));
     this.buildNav();
-    for (const h of this.harbours) h.dock = this.nearestOpen(h.dock);
   }
 
   private raw(x: number, z: number) {
@@ -59,13 +63,11 @@ export class GameMap {
     return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + HN] * (1 - u) + H[k + HN + 1] * u) * v;
   }
 
-  private placeHarbour(d: HarbourDef, id: number) {
-    const isl = this.def.islands[d.island];
-    const sx = Math.sin(d.angle), sz = Math.cos(d.angle);
-    let t = 0;
-    while (t < 400 && !(this.h(isl.x + sx * t, isl.z + sz * t) < 0.4 && this.h(isl.x + sx * (t + 8), isl.z + sz * (t + 8)) < 0)) t += 1;
-    const x = isl.x + sx * (t - 4), z = isl.z + sz * (t - 4);
-    const R = d.hq ? 46 : 34;
+  /** Counts changes to the shape of the land. */
+  version = 0;
+  /** Levels the ground for a harbour and deepens the water in front of it. */
+  level(x: number, z: number, dir: number, R: number) {
+    const sx = Math.sin(dir), sz = Math.cos(dir); this.version++;
     for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
       const px = i * HCELL - HALF, pz = j * HCELL - HALF;
       const cx = x - sx * R * 0.55, cz = z - sz * R * 0.55;
@@ -79,15 +81,24 @@ export class GameMap {
         this.height[k] += (level - this.height[k]) * w;
       } else {
         const side = Math.abs((px - x) * sz - (pz - z) * sx);
-        if (side < 26 && ahead > 3 && this.height[k] > -6) this.height[k] = Math.min(this.height[k], -Math.min(6, ahead * 0.6));
+        if (side < 30 && ahead > 3 && ahead < 60 && this.height[k] > -6) this.height[k] = Math.min(this.height[k], -Math.min(6, ahead * 0.6));
       }
     }
-    let q = 12;
-    while (q < 90 && this.isBlocked(x + sx * q, z + sz * q)) q += 2;
+  }
+  /** Prepares a stretch of coast for a new settlement. */
+  settle(x: number, z: number, dir: number) { this.level(x, z, dir, 34); this.buildNav(); this.setSolids(this.solids); }
+
+  private placeHarbour(d: HarbourDef, id: number) {
+    const isl = this.def.islands[d.island];
+    const sx = Math.sin(d.angle), sz = Math.cos(d.angle);
+    let t = 0;
+    while (t < 400 && !(this.h(isl.x + sx * t, isl.z + sz * t) < 0.4 && this.h(isl.x + sx * (t + 8), isl.z + sz * (t + 8)) < 0)) t += 1;
+    const x = isl.x + sx * (t - 4), z = isl.z + sz * (t - 4);
+    this.level(x, z, d.angle, d.hq ? 46 : 34);
     const tower = d.tower ?? (d.hq ? 2 : 1);
     this.harbours.push({
-      id, name: d.name, faction: d.faction, hq: !!d.hq, x, z, dir: d.angle,
-      dock: { x: x + sx * (q + 6), z: z + sz * (q + 6) },
+      id, name: d.name, faction: d.faction, hq: !!d.hq, big: !!d.hq, x, z, dir: d.angle,
+      dock: { x: x + sx * ROADS, z: z + sz * ROADS },
       maxHp: 250 + tower * 200 + (d.hq ? 250 : 0), hp: 250 + tower * 200 + (d.hq ? 250 : 0),
       maxGarrison: d.garrison ?? (d.hq ? 70 : 30), garrison: d.garrison ?? (d.hq ? 70 : 30),
       tower, yard: d.yard ?? 0, market: d.market ?? 0, moorage: d.moorage ?? 0, workshop: d.workshop ?? 0, smithy: d.smithy ?? 0, sea: d.sea ?? 0, war: d.war ?? 0, school: d.school ?? 0, works: null, plots: [], hall: d.hall ?? 0,
@@ -103,10 +114,28 @@ export class GameMap {
       near = Math.max(near, this.h(x, z));
       let wide = near;
       for (let a = 0; a < 8; a++) wide = Math.max(wide, this.h(x + Math.sin(a * 0.785) * 12, z + Math.cos(a * 0.785) * 12));
-      const edge = i < 3 || j < 3 || i >= NAV - 3 || j >= NAV - 3;
-      this.blocked[j * NAV + i] = near > -1 || edge ? 1 : 0;
+      const edge = i < 6 || j < 6 || i >= NAV - 6 || j >= NAV - 6;
+      this.land[j * NAV + i] = this.blocked[j * NAV + i] = near > -1 || edge ? 1 : 0;
       this.cost[j * NAV + i] = wide > -1 ? 2.2 : 1;
     }
+  }
+
+  /** Puts piers and moorages in the water, so routes go around them. */
+  setSolids(list: Solid[]) {
+    this.solids = list; this.blocked.set(this.land); this.seas = null;
+    for (const s of list) {
+      const R = Math.hypot(s.w, s.l) / 2 + 5, c = Math.cos(s.r), n = Math.sin(s.r);
+      for (let z = s.z - R; z <= s.z + R; z += NCELL) for (let x = s.x - R; x <= s.x + R; x += NCELL) { const k = this.cell(x, z), q = this.center(k), dx = q.x - s.x, dz = q.z - s.z; if (Math.abs(dx * c - dz * n) < s.w / 2 + 2.6 && Math.abs(dx * n + dz * c) < s.l / 2 + 2.6) this.blocked[k] = 1; }
+    }
+  }
+  /** How far a point is inside something solid, and the shortest way out. */
+  inside(x: number, z: number, room: number): Vec | null {
+    for (const s of this.solids) {
+      const dx = x - s.x, dz = z - s.z; if (Math.abs(dx) + Math.abs(dz) > 60) continue;
+      const c = Math.cos(s.r), n = Math.sin(s.r), u = dx * c - dz * n, v = dx * n + dz * c, pu = s.w / 2 + room - Math.abs(u), pv = s.l / 2 + room - Math.abs(v); if (pu <= 0 || pv <= 0) continue;
+      const a = pu < pv ? Math.sign(u || 1) * pu : 0, b = pu < pv ? 0 : Math.sign(v || 1) * pv; return { x: a * c + b * n, z: -a * n + b * c };
+    }
+    return null;
   }
 
   cell(x: number, z: number) {
@@ -137,7 +166,7 @@ export class GameMap {
   }
 
   clear(a: Vec, b: Vec) {
-    const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 2.5);
+    const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 1.25);
     for (let i = 1; i <= n; i++) if (this.isBlocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
     return true;
   }
@@ -187,7 +216,7 @@ export class GameMap {
     const out: Vec[] = [];
     let cur: Vec = a, i = 0;
     while (i < cells.length) {
-      let k = Math.min(cells.length - 1, i + 40);
+      let k = Math.min(cells.length - 1, i + 80);
       while (k > i && !this.clear(cur, cells[k])) k--;
       out.push(cells[k]); cur = cells[k]; i = k + 1;
     }

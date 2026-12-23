@@ -50,6 +50,8 @@ const waves: Role[][] = [
   ['fire', 'fire', 'fire', 'bomber', 'bomber', 'boarder', 'boarder', 'ram'],
   ['flagship', 'ram', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'boarder', 'bomber', 'bomber', 'fire', 'fire'],
 ];
+/** Where your settlers arrive. */
+const SHORE: Vec = { x: -140, z: 345 };
 const GATES: Vec[] = [{ x: -430, z: -300 }, { x: 430, z: -330 }, { x: 0, z: -450 }];
 const WAVE_GAP = 75;
 
@@ -82,7 +84,7 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'cyclades', title: 'War for the Cyclades', kicker: 'Full campaign map', sky: 'morning',
-    brief: 'Build a fleet, take the free cities, and carry the war to Halikarnassos. Raiders haunt the west. Fishermen refuse to cross the middle water, and will not say why.',
+    brief: 'Start with one shipload of settlers and an empty coast. Raise a town, build a fleet, and in time carry the war to Halikarnassos.',
     map: {
       seed: 5,
       islands: [
@@ -93,7 +95,7 @@ export const MISSIONS: Mission[] = [
         { x: 20, z: 70, r: 20, peak: 18 }, { x: 430, z: 30, r: 40, peak: 20 }, { x: -440, z: 40, r: 42, peak: 18 },
       ],
       harbours: [
-        { island: 0, angle: 1.2, faction: 1, name: 'Naxos', hq: true }, { island: 1, angle: -1.7, faction: 2, name: 'Halikarnassos', hq: true, tower: 3 },
+        { island: 1, angle: -1.7, faction: 2, name: 'Halikarnassos', hq: true, tower: 3 },
         { island: 2, angle: 1.3, faction: 3, name: 'Gull Rock', tower: 1, yard: 1 }, { island: 3, angle: -0.2, faction: 0, name: 'Ios' },
         { island: 4, angle: -2.2, faction: 0, name: 'Astypalaia' }, { island: 5, angle: 0.3, faction: 0, name: 'Tenos' },
         { island: 6, angle: -1.2, faction: 0, name: 'Seriphos' }, { island: 7, angle: 1.5, faction: 0, name: 'Amorgos' },
@@ -103,31 +105,48 @@ export const MISSIONS: Mission[] = [
       chests: [{ x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
     },
     setup(w, r) {
-      const home = w.harbours[0].dock;
-      group(w, 1, { x: home.x + 55, z: home.z - 10 }, 1.2, ['boat', 'boat', 'boat', 'trader', 'trader', 'scout']);
-      const en = w.harbours[1].dock;
+      const crew = group(w, 1, SHORE, 0.6, ['trader', 'boat', 'boat']); crew[0].name = 'Settlers'; for (const q of crew) q.orders = [{ k: 'hold' }];
+      const en = w.harbours[0].dock;
       group(w, 2, { x: en.x - 50, z: en.z + 20 }, -1.7, ['boat', 'boat', 'trader', 'scout']);
-      const ra = w.harbours[2].dock;
+      const ra = w.harbours[1].dock;
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
-      w.realms[1].gold = 420; w.realms[1].fish = 120; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62 }); mind(r, 3, 'raiders', { rest: 270 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 300 } });
+      w.realms[1].gold = 520; w.realms[1].fish = 140; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
+      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 480 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
-      const s = since.get(w) ?? { bare: w.time, relief: 0 }; since.set(w, s); if (warships(w, 2).length) s.bare = w.time;
-      if (s.relief < 2 && w.time > 240 && w.harbours[0].faction === 1 && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
-        s.relief++; const d = w.harbours[0].dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
-        w.emit({ k: 'message', text: 'The League has sent a relief squadron to Naxos', tone: 'good' });
+      const s = since.get(w) ?? { bare: w.time, relief: 0 }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
+      const h = w.harbours.find((q) => q.faction === 1 && q.hq);
+      if (s.relief < 2 && w.time > 540 && h && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
+        s.relief++; const d = h.dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
+        w.emit({ k: 'message', text: `The League has sent a relief squadron to ${h.name}`, tone: 'good' });
       }
     },
     objectives: (w) => [
-      { text: 'Capture Halikarnassos', done: w.harbours[1].faction === 1 },
+      { text: 'Found a settlement', done: w.harbours.some((h) => h.faction === 1) },
+      { text: 'Capture Halikarnassos', done: w.harbours[0].faction === 1 },
       { text: 'Hold four harbours', done: w.harbours.filter((h) => h.faction === 1).length >= 4, progress: `${w.harbours.filter((h) => h.faction === 1).length}/4` },
-      { text: 'Silence the raiders at Gull Rock', done: w.harbours[2].faction !== 3 },
+      { text: 'Silence the raiders at Gull Rock', done: w.harbours[1].faction !== 3 },
     ],
-    outcome: (w) => w.harbours[1].faction === 1 ? { won: true, text: 'Halikarnassos has fallen. The islands are free, and they owe you a statue.' }
+    outcome: (w) => w.harbours[0].faction === 1 ? { won: true, text: 'Halikarnassos has fallen. The islands are free, and they owe you a statue.' }
       : w.time - (since.get(w)?.bare ?? w.time) > 45 && w.harbours.filter((h) => h.faction === 1).length >= 4 && warships(w, 1).length >= 8 ? { won: true, text: 'Persia has no fleet left to fight with. Halikarnassos opens its gates.' }
-      : !w.harbours.some((h) => h.faction === 1) ? { won: false, text: 'Naxos burns. The League has no harbour left to sail from.' } : null,
+      : !w.harbours.some((h) => h.faction === 1) && !w.fleet(1).some((q) => civil(q.role)) ? { won: false, text: 'Your last harbour burns, and there is nobody left to found another.' } : null,
+  },
+  {
+    id: 'lessons', title: 'First Voyage', kicker: 'Learn to play', sky: 'morning',
+    brief: 'Just you, an empty coast and one pirate fortress. Learn to settle, gather, build, ram and board, one step at a time.',
+    map: {
+      seed: 11,
+      islands: [{ x: -210, z: 130, r: 120, sx: 1.4, rot: 0.3, peak: 44 }, { x: 230, z: -150, r: 95, sx: 1.2, rot: 0.6, peak: 36 }, { x: 60, z: 210, r: 34, peak: 16 }],
+      harbours: [{ island: 1, angle: -2.1, faction: 3, name: 'Black Rock', tower: 1, garrison: 16 }],
+      shoals: [{ x: -40, z: 60 }], amber: [{ x: -60, z: 175 }],
+    },
+    setup(w, r) {
+      const [settlers, boat] = group(w, 1, { x: -45, z: 118 }, -1.2, ['trader', 'boat']); settlers.name = 'Settlers'; settlers.orders = [{ k: 'hold' }]; boat.orders = [{ k: 'hold' }];
+      w.realms[1].gold = 900; w.realms[1].amber = 30; w.realms[1].fish = 300; r.assign('standard-orders', { system: true });
+    },
+    objectives: (w) => [{ text: 'Take the fortress at Black Rock', done: w.harbours[0].faction === 1 }],
+    outcome: (w) => w.harbours[0].faction === 1 ? { won: true, text: 'Black Rock is yours. You can settle, gather, build, ram and board. The Cyclades are waiting.' } : null,
   },
   {
     id: 'salamis', title: 'Hold Salamis', kicker: 'Eight waves', sky: 'storm',

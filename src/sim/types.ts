@@ -1,3 +1,4 @@
+import type { Berth } from './berths';
 export interface Vec { x: number; z: number }
 export type FactionId = 0 | 1 | 2 | 3 | 4;
 export type Role = 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
@@ -112,6 +113,10 @@ export interface Ship {
   say: { text: string; until: number } | null;
   mem: Record<string, unknown>;
   docked: boolean;
+  /** Where the ship is tying up: 0 on the way, 1 sliding in, 2 tied, 3 backing out. */
+  berth: { b: Berth; stage: 0 | 1 | 2 | 3; t: number } | null;
+  /** Fortune in the boarding under way. */
+  luck: number;
   gear: Gear | null;
   /** Gear bought and waiting for the ship to reach a quay. */
   refit: { gear: Gear; t: number } | null;
@@ -125,6 +130,8 @@ export interface Harbour extends Record<Building, number> {
   name: string;
   faction: FactionId;
   hq: boolean;
+  /** Built on a wide levelled shore, with the long quay. */
+  big: boolean;
   x: number; z: number;
   dock: Vec;
   dir: number;
@@ -185,6 +192,7 @@ export type SimEvent =
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
+  | { k: 'moored'; ship: number; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
   | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }

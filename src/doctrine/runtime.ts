@@ -247,7 +247,7 @@ export class Runtime {
         const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= w.hold(s) - 0.5), home = w.port(s.faction, s);
         return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
       }
-      case 'settle': { const no = w.canSettle(s.faction, s, o); if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); } const c = coast(w.map, w.harbours, o); if ('no' in c) return done(); if (dist(s, c.dock) < 14) { w.settle(s.faction, s, o); return; } return helm({ k: 'move', ...c.dock, arrive: 8 }); }
+      case 'settle': { const no = w.canSettle(s.faction, s, o); if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); } const c = coast(w.map, w.harbours, o); if ('no' in c) return done(); const beach = w.map.nearestOpen(c); if (dist(s, beach) < 9) { w.settle(s.faction, s, o); return; } return helm({ k: 'move', ...beach, arrive: 5 }); }
       case 'hold': s.post = { x: s.x, z: s.z }; return helm({ k: 'hold' });
     }
   }

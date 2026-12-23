@@ -28,6 +28,7 @@ export class View {
   at = { x: 0, z: 0, d: 170, yaw: 0 }; goal = { x: 0, z: 0, d: 170, yaw: 0 };
   tiltBias = 0; shake = 0; rings: Mark[] = []; t = 0; fps = 60; follow: number | null = null;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private shroud!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
+  private isle!: THREE.Object3D; private shape = 0;
   private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute; private ringDim!: THREE.InstancedBufferAttribute;
   private chests!: THREE.InstancedMesh; private lumps!: THREE.InstancedMesh; private gulls!: THREE.InstancedMesh; private rain: THREE.LineSegments | null = null; private lights: THREE.PointLight[] = []; private nextBolt = 4; private sky!: THREE.HemisphereLight; private dome!: THREE.Object3D; private sheen: THREE.WebGLRenderTarget | null = null; private taken = 0;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private up = new THREE.Vector3(0, 1, 0);
@@ -52,7 +53,7 @@ export class View {
   start(w: World, sky: Sky) {
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { if (!(o.material as THREE.Material).userData.keep) (o.material as THREE.Material).dispose(); } });
     this.scene.clear(); this.ships.clear(); this.towns = []; this.lights = []; this.wake?.dispose(); this.env?.dispose(); this.follow = null; this.rain = null;
-    this.w = w; const env = (this.env = new Env(sky, w.map, w.wind.dir)), d = env.def, S = this.scene;
+    this.shape = w.map.version; this.w = w; const env = (this.env = new Env(sky, w.map, w.wind.dir)), d = env.def, S = this.scene;
     this.r.toneMappingExposure = d.exposure;
     const dome = makeSky(env); S.add(dome);
     this.dome = dome; this.reflect();
@@ -87,7 +88,7 @@ export class View {
           if (a < .01) discard; gl_FragColor = vec4(col, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
     for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
-    S.add(makeOcean(env, this.wake), makeLand(env, w.map), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
+    S.add(makeOcean(env, this.wake), (this.isle = makeLand(env, w.map)), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
     if (sky === 'storm') {
       const n = 5000, p = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = Math.random(), z = Math.random() * 2 - 1; p.set([x, y, z, x, y, z], i * 6); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('e', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => i % 2), 1));
@@ -261,6 +262,7 @@ export class View {
   }
 
   private stepTowns(dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
+    if (this.shape !== this.w.map.version) { this.shape = this.w.map.version; this.env.relief(this.w.map); this.scene.remove(this.isle); this.isle.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); this.scene.add((this.isle = makeLand(this.env, this.w.map))); }
     while (this.towns.length < this.w.harbours.length) this.towns.push({ key: '', g: new THREE.Group() });
     this.w.harbours.forEach((h, i) => {
       const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, h.plots.map((q) => q.id).join('.'), ruined].join(), t = this.towns[i];

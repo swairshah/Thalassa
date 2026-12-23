@@ -2,9 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { Runtime } from '../src/doctrine/runtime';
 import { MISSIONS, startMission } from '../src/sim/missions';
 import { BUILDINGS } from '../src/sim/defs';
+import { found } from './settle';
 import { guide } from '../src/ui/guide';
 
-const game = () => { const r = new Runtime(), w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, r, 7); return { r, w, me: w.realms[1], home: w.harbours[0] }; };
+const game = () => { const r = new Runtime(), w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, r, 7); found(w); return { r, w, me: w.realms[1], home: w.harbours.at(-1)! }; };
 const run = (w: ReturnType<typeof game>['w'], s: number) => { for (let i = 0; i < s * 20; i++) w.step(); };
 
 describe('economy', () => {
@@ -46,9 +47,9 @@ describe('economy', () => {
 });
 
 describe('towns, weapons and colonies', () => {
-  const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); w.realms[1].gold = 5000; w.realms[1].amber = 900; w.realms[1].explored.fill(1); return w; };
-  test('needs a town before a temple', () => { const w = start(), h = w.harbours[0]; h.workshop = 1; expect(w.canRaise(1, h, 'sea')).toMatch(/town/); expect(w.upgrade(1, h, 'hall')).toBe(true); h.works!.t = 0.01; w.step(); expect(h.hall).toBe(1); expect(w.canRaise(1, h, 'sea')).toBeNull(); });
-  test('rejects bad ground and keeps the money', () => { const w = start(), h = w.harbours[0], g = w.realms[1].gold; expect(w.upgrade(1, h, 'market', { x: 0, z: 0 })).toBe(false); expect(w.realms[1].gold).toBe(g); });
-  test('fits a catapult at the quay', () => { const w = start(), h = w.harbours[0]; h.workshop = 1; const s = w.spawn('ram', 1, h.dock); expect(w.fit(1, s, 'catapult')).toBe(true); for (let i = 0; i < 600 && !s.gear; i++) w.step(); expect(s.gear).toBe('catapult'); expect(w.arms(s).length).toBe(2); });
+  const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); found(w); w.realms[1].gold = 5000; w.realms[1].amber = 900; w.realms[1].explored.fill(1); return w; };
+  test('needs a town before a temple', () => { const w = start(), h = w.harbours.at(-1)!; h.workshop = 1; expect(w.canRaise(1, h, 'sea')).toMatch(/town/); expect(w.upgrade(1, h, 'hall')).toBe(true); h.works!.t = 0.01; w.step(); expect(h.hall).toBe(1); expect(w.canRaise(1, h, 'sea')).toBeNull(); });
+  test('rejects bad ground and keeps the money', () => { const w = start(), h = w.harbours.at(-1)!, g = w.realms[1].gold; expect(w.upgrade(1, h, 'market', { x: 0, z: 0 })).toBe(false); expect(w.realms[1].gold).toBe(g); });
+  test('fits a catapult at the quay', () => { const w = start(), h = w.harbours.at(-1)!; h.workshop = 1; const s = w.spawn('ram', 1, h.dock); expect(w.fit(1, s, 'catapult')).toBe(true); for (let i = 0; i < 600 && !s.gear; i++) w.step(); expect(s.gear).toBe('catapult'); expect(w.arms(s).length).toBe(2); });
   test('a boat founds a settlement', () => { const w = start(), n = w.harbours.length, b = w.fleet(1).find((s) => s.role === 'boat')!; let p = null; for (let x = -450; x < 450 && !p; x += 8) for (let z = -450; z < 450 && !p; z += 8) if (!w.canSettle(1, b, { x, z }) && Math.hypot(x - b.x, z - b.z) < 330) p = { x, z }; expect(p).not.toBeNull(); b.orders = [{ k: 'settle', ...p! }]; for (let i = 0; i < 4000 && w.harbours.length === n; i++) w.step(); expect(w.harbours.length).toBe(n + 1); expect(w.canRaise(1, w.harbours[n], 'market')).toBeNull(); expect(w.upgrade(1, w.harbours[n], 'market')).toBe(true); });
 });
