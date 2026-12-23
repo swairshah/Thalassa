@@ -30,6 +30,7 @@ export class View {
   at = { x: 0, z: 0, d: 170, yaw: 0 }; goal = { x: 0, z: 0, d: 170, yaw: 0 };
   tiltBias = 0; shake = 0; rings: Mark[] = []; t = 0; fps = 60; follow: number | null = null;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private grade!: ShaderPass; private shroud!: ShaderPass; private sun!: THREE.DirectionalLight; private wake!: Wake; private crowd!: Crowd; private debris!: Debris;
+  low = false; private scale = 0.75; private since = 0;
   private work!: Work; private fish!: Shoals; private launches = new Map<number, { x: number; z: number; t: number }>();
   private isle!: THREE.Object3D; private shape = 0;
   private towns: { key: string; g: THREE.Group }[] = []; private stones!: THREE.InstancedMesh; private shafts!: THREE.InstancedMesh; private ropes!: THREE.InstancedMesh; private ringMesh!: THREE.InstancedMesh; private ringCol!: THREE.InstancedBufferAttribute; private ringDim!: THREE.InstancedBufferAttribute;
@@ -42,13 +43,22 @@ export class View {
     addEventListener('resize', () => this.resize());
   }
   resize() {
-    const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, 2);
+    const w = innerWidth, h = innerHeight, pr = this.low ? this.scale : Math.min(devicePixelRatio, 2);
     this.r.setPixelRatio(pr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
-    this.composer?.setPixelRatio(pr); this.composer?.setSize(w, h);
+    if (!this.low) { this.composer?.setPixelRatio(pr); this.composer?.setSize(w, h); }
+  }
+
+  /** Low detail draws straight to the screen at reduced size, with no shadows, bloom or ray-marched cloud. */
+  setLow(low: boolean) { if (low === this.low) return; this.low = low; if (this.w) this.start(this.w, this.env.sky); }
+  /** In low detail, trades sharpness for a steady picture. */
+  private pace(real: number) {
+    if (!this.low || (this.since += real) < 1.5) return; this.since = 0; const to = clamp(this.scale * (this.fps < 26 ? 0.86 : this.fps > 48 ? 1.08 : 1), 0.4, 1);
+    if (Math.abs(to - this.scale) > 0.01) { this.scale = to; this.resize(); }
   }
 
   /** The sky as the materials reflect it. Taken again as the hours pass. */
   private reflect() {
+    if (this.low) { this.scene.environment = null; return; }
     const S = this.scene, pm = new THREE.PMREMGenerator(this.r), only = new THREE.Scene(), old = this.sheen; only.add(this.dome);
     this.sheen = pm.fromScene(only, 0.02, 1, 300); S.environment = this.sheen.texture; S.environmentIntensity = 0.55; S.add(this.dome); pm.dispose(); old?.dispose(); this.taken = this.env.hour;
   }
@@ -56,13 +66,13 @@ export class View {
   start(w: World, sky: Sky) {
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { if (!(o.material as THREE.Material).userData.keep) (o.material as THREE.Material).dispose(); } });
     this.scene.clear(); this.ships.clear(); this.towns = []; this.lights = []; this.wake?.dispose(); this.env?.dispose(); this.follow = null; this.rain = null;
-    this.shape = w.map.version; this.w = w; const env = (this.env = new Env(sky, w.map, w.wind.dir)), d = env.def, S = this.scene;
+    this.shape = w.map.version; this.w = w; const env = (this.env = new Env(sky, w.map, w.wind.dir, this.low)), d = env.def, S = this.scene;
     this.r.toneMappingExposure = d.exposure;
     const dome = makeSky(env); S.add(dome);
     this.dome = dome; this.reflect();
-    const sun = (this.sun = new THREE.DirectionalLight(d.sunCol, d.sunPow)); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35; S.add(sun, sun.target);
+    const sun = (this.sun = new THREE.DirectionalLight(d.sunCol, d.sunPow)); sun.castShadow = !this.low; this.r.shadowMap.enabled = !this.low; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35; S.add(sun, sun.target);
     this.sky = new THREE.HemisphereLight(d.ambient, d.ground, d.ambPow * 0.75); S.add(this.sky);
-    this.wake = new Wake(); this.fx = new Particles(env); this.crowd = new Crowd(env); this.work = new Work(env, S, this.crowd); this.fish = new Shoals(env); S.add(this.fish.mesh); this.launches.clear();
+    this.wake = new Wake(this.low ? 512 : 2048); this.fx = new Particles(env); this.crowd = new Crowd(env); this.work = new Work(env, S, this.crowd); this.fish = new Shoals(env); S.add(this.fish.mesh); this.launches.clear();
     const std = (o: THREE.MeshStandardMaterialParameters, key: string) => tint(env, new THREE.MeshStandardMaterial(o), { key });
     this.debris = new Debris(std({ color: 0x6b4c30, roughness: 0.9 }, 'debris'));
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.count = 0; q.frustumCulled = false; q.castShadow = true; S.add(q); return q; };
@@ -90,7 +100,7 @@ export class View {
               a = .7 * (1. - smoothstep(.12, .12 + px * 1.5, k)); col = mix(vec3(.006, .003, .008), col, ink); a = max(a, ink); } }
           if (a < .01) discard; gl_FragColor = vec4(col, a * c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }), 400);
     this.ringMesh.frustumCulled = false; this.ringMesh.renderOrder = 5; this.ringMesh.count = 0;
-    for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
+    for (let i = 0; i < (this.low ? 0 : 5); i++) { const l = new THREE.PointLight(0xff7a2a, 0, 70, 1.6); this.lights.push(l); S.add(l); }
     S.add(makeOcean(env, this.wake), (this.isle = makeLand(env, w.map)), this.fx.mesh, this.crowd.oars, this.crowd.crew, this.debris.mesh, this.ringMesh);
     if (sky === 'storm') {
       const n = 5000, p = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = Math.random(), z = Math.random() * 2 - 1; p.set([x, y, z, x, y, z], i * 6); }
@@ -101,6 +111,7 @@ export class View {
     for (const _ of w.harbours) this.towns.push({ key: '', g: new THREE.Group() });
     env.update(0, 0, w, true);
 
+    this.composer?.dispose(); if (this.low) return this.resize();
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) });
     this.composer = new EffectComposer(this.r, rt); this.composer.addPass(new RenderPass(S, this.cam)); this.shroud = makeShroud(env, this.cam); const draw = this.shroud.render.bind(this.shroud); this.shroud.render = (r, w2, rb, ...q) => { this.shroud.uniforms.tDepth.value = rb.depthTexture; this.shroud.uniforms.uFrame.value = (this.shroud.uniforms.uFrame.value + 1) % 64; draw(r, w2, rb, ...q); }; this.composer.addPass(this.shroud);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.3, 0.5, 1.2); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -178,16 +189,17 @@ export class View {
     if (Math.abs(o.right - span) > span * 0.06) { o.left = o.bottom = -span; o.right = o.top = span; o.near = 1; o.far = 1400; o.updateProjectionMatrix(); }
     const fxx = Math.round((at.x - Math.sin(at.yaw) * span * 0.25) / snap / 8) * snap * 8, fz = Math.round((at.z - Math.cos(at.yaw) * span * 0.25) / snap / 8) * snap * 8;
     this.sun.target.position.set(fxx, 0, fz); this.sun.position.copy(this.sun.target.position).addScaledVector(env.u.uSun.value, 600);
-    this.sun.intensity = env.def.sunPow + env.flash * 5; this.sun.color.setHex(env.def.sunCol); this.sky.color.setHex(env.def.ambient); this.sky.groundColor.setHex(env.def.ground); this.sky.intensity = env.def.ambPow * 0.75; this.r.toneMappingExposure = env.def.exposure;
+    this.sun.intensity = env.def.sunPow + env.flash * 5; this.sun.color.setHex(env.def.sunCol); this.sky.color.setHex(env.def.ambient); this.sky.groundColor.setHex(env.def.ground); this.sky.intensity = env.def.ambPow * (this.low ? 1.25 : 0.75); this.r.toneMappingExposure = env.def.exposure;
     if (Math.abs(env.hour - this.taken) > 0.7) this.reflect();
 
     const fires: { x: number; y: number; z: number; p: number }[] = [];
     this.stepShips(a, dt, fires); this.stepProjectiles(a, dt, fires); this.stepTowns(dt, fires); this.stepProps(); this.stepRings();
     fires.sort((p, q) => q.p / (60 + Math.hypot(q.x - at.x, q.z - at.z)) - p.p / (60 + Math.hypot(p.x - at.x, p.z - at.z)));
-    const F = env.u.uFires.value as THREE.Vector4[], day = env.def.fire; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * day * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < 5) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 130; } }
+    const F = env.u.uFires.value as THREE.Vector4[], day = env.def.fire; for (let i = 0; i < FIRES; i++) { const f = fires[i], fl = f ? f.p * day * (0.8 + 0.2 * Math.sin(this.t * 17 + i * 3)) : 0; F[i].set(f?.x ?? 0, f?.y ?? 0, f?.z ?? 0, fl); if (i < this.lights.length) { this.lights[i].position.set(f?.x ?? 0, (f?.y ?? 0) + 2, f?.z ?? 0); this.lights[i].intensity = fl * 130; } }
     const ws = 1.5 + w.wind.strength * 5; fx.update(dt, Math.sin(w.wind.dir) * ws, Math.cos(w.wind.dir) * ws);
     this.debris.update(dt, (x, z) => env.wave(x, z), (x, z) => { if (Math.random() < 0.3) fx.splash(x, z, 0.15); });
     this.wake.render(this.r, dt);
+    this.pace(real); if (this.low) { this.r.setRenderTarget(null); this.r.render(this.scene, cam); return; }
     this.grade.uniforms.t.value = (performance.now() * 0.001) % 10;
     this.composer.render();
   }
@@ -240,7 +252,7 @@ export class View {
         const q = this.ships.get(foe.id); if (q && s.grapple) for (let i = -2; i <= 2 && rope < 256; i++) { const A = v.body.localToWorld(new THREE.Vector3(side * 1.5, 2.4, i * L * 0.13)), B = q.root.position.clone().add(new THREE.Vector3(sx * i * 2.3, 2.6, sz * i * 2.3)), M = A.clone().add(B).multiplyScalar(0.5); this.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), B.clone().sub(A).normalize()); this.ropes.setMatrixAt(rope++, this.m.compose(M, this.q, this.s.set(1, 1, A.distanceTo(B)))); }
         this.s.set(1, 1, 1);
       }
-      if (v.sink < 7 && at.d < 420) this.crowd.add(v, this.t, side);
+      if (v.sink < 7 && at.d < (this.low ? 210 : 420)) this.crowd.add(v, this.t, side);
       if (s.alive && s.docked && s.berth && at.d < 420) this.work.moor(w, s, y, this.t, at.d < 260, tie);
       // Fire and smoke.
       const local = (u: number, up2: number, c = 0) => v!.body.localToWorld(this.p.set(c, up2, (u - 0.5) * L));

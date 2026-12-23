@@ -65,3 +65,7 @@ body.editing :is(#side, #rail, #sheet) { display: none; }
 .deal { display: flex; width: 100%; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 10px; font-size: 16px; color: var(--red); background: color-mix(in srgb, var(--stone-lit) 45%, transparent); box-shadow: inset 0 0 0 1px var(--recess); } .deal:hover { box-shadow: inset 0 0 0 2px var(--red); } .deal.no { color: var(--soft); } .deal .cost { color: var(--ink); } .deal.hint { background: var(--red); color: #fff3e2; text-shadow: none; } .deal.hint .cost, .deal.hint .red { color: #fff3e2; }
 .next { display: block; width: 100%; margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--recess); font-size: 16px; line-height: 20px; white-space: normal; } .next small { display: block; font-size: 14px; color: var(--red); } .next:hover { color: var(--red); }
 #ctx p.kind { margin: -8px 0 6px; font-size: 15px; }
+
+.gfx { display: flex; gap: 6px; align-items: center; margin: 16px 0; justify-content: inherit; } .gfx button { padding: 4px 10px; } .gfx button.on { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+#menu .gfx { justify-content: center; }
+body.low .cell > svg, body.low .kinds svg, body.low #ctx .face { filter: none; }

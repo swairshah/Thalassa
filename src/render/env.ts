@@ -95,7 +95,7 @@ export class Env {
   flash = 0;
   hour = 12; night = 0;
 
-  constructor(public sky: Sky, map: GameMap, wind: number) {
+  constructor(public sky: Sky, map: GameMap, wind: number, /** Plain shading for machines without a graphics card. */ public low = false) {
     const d = (this.def = skyAt(sky, (this.hour = hourAt(sky, 0)))); this.night = nightAt(this.hour);
     const e = (d.sun[0] * Math.PI) / 180;
     const sun = new THREE.Vector3(Math.cos(e) * Math.sin(d.sun[1]), Math.sin(e), Math.cos(e) * Math.cos(d.sun[1]));
@@ -180,8 +180,24 @@ vec3 shroud(vec3 c, vec2 p){
 }
 `;
 
+/** The same helpers for low detail: fewer lookups, no cloud shadows, and flat cloud instead of the ray-marched bank. */
+export const LEAN = COMMON.slice(0, COMMON.indexOf('vec2 fow(')) + /* glsl */ `
+float cloudShadow(vec2 p){ return 1.; }
+vec3 skyColor(vec3 d){ return mix(uHorizon, uZenith, clamp(d.y * 2.2, 0., 1.)) + uFlash * vec3(.5, .6, .8); }
+vec3 haze(vec3 c, vec3 world, vec3 eye){ float d = length(world - eye), f = clamp((d - eye.y) * uHaze * 90. / (90. + max(0., eye.y - 60.)), 0., 1.); return mix(c, uHorizon, f * f * .8); }
+vec3 shroud(vec3 c, vec2 p){
+  vec2 n = texture2D(uNoise, p * .0055 + uWind * uTime * .0006).rg, uv = (p + (n - .5) * 26. + ${WORLD / 2}.) / ${WORLD}., e = abs(uv - .5), f = mix(vec2(1.), texture2D(uFog, uv).rg * (1. - smoothstep(.478, .5, max(e.x, e.y))), uFogOn);
+  c = mix(c * .8, c, smoothstep(.15, .85, f.x));
+  return mix(mix(uCloudShade, uCloud, clamp(n.r * 1.5 - .2, 0., 1.)) * .85, c, smoothstep(.12, .7, f.y));
+}
+`;
+const PLAIN = ['color', 'map', 'emissive', 'emissiveMap', 'emissiveIntensity', 'vertexColors', 'side', 'flatShading', 'transparent', 'depthWrite'] as const;
+const plain = (m: THREE.MeshStandardMaterial) => { const q = new THREE.MeshLambertMaterial(); for (const k of PLAIN) (q as unknown as Record<string, unknown>)[k] = m[k]; m.dispose(); return q; };
+
 /** Patches a built-in material with atmospheric haze, drifting cloud shadow and fog of war. */
 export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: string; vertexHead?: string; color?: string; head?: string; uniforms?: Record<string, THREE.IUniform>; key?: string; shroud?: boolean; bump?: string; glow?: string } = {}): T {
+  if (env.low && m instanceof THREE.MeshStandardMaterial) m = plain(m) as unknown as T;
+  const common = env.low ? LEAN : COMMON, bump = env.low ? undefined : o.bump;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env.u, o.uniforms ?? {});
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime;\n${o.vertexHead ?? ''}`)
@@ -192,10 +208,10 @@ export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: str
           wpq = instanceMatrix * wpq;
         #endif
         vWp = (modelMatrix * wpq).xyz;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${COMMON}\n${o.head ?? ''}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${common}\n${o.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        ${o.bump ? `{ float bh = ${o.bump}; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+        ${bump ? `{ float bh = ${bump}; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(bh) * r1 + dFdy(bh) * r2)); }` : ''}`)
       .replace('#include <opaque_fragment>', `
         outgoingLight *= mix(1., cloudShadow(vWp.xz), .7);
@@ -204,6 +220,6 @@ export function tint<T extends THREE.Material>(env: Env, m: T, o: { vertex?: str
         outgoingLight = haze(outgoingLight, vWp, cameraPosition);
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => o.key ?? 'tint';
+  m.customProgramCacheKey = () => (env.low ? 'low-' : '') + (o.key ?? 'tint');
   return m;
 }

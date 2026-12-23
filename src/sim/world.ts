@@ -762,7 +762,7 @@ export class World {
       // The hold empties a basket at a time.
       const n = Math.min(s.cargo.amount, UNLOAD * DT); s.cargo.amount -= n; r[good] += n; s.mem.landed = Number(s.mem.landed ?? 0) + n;
       if (s.cargo.amount > 1) return;
-      r[good] += s.cargo.amount; this.emit({ k: 'delivered', ship: s.id, amount: Math.round(Number(s.mem.landed) + s.cargo.amount), what: good, faction: s.faction, x: s.x, z: s.z }); s.cargo = null; delete s.mem.landed;
+      const landed = Number(s.mem.landed), total = Math.round(landed + s.cargo.amount); r[good] += total - landed; this.emit({ k: 'delivered', ship: s.id, amount: total, what: good, faction: s.faction, x: s.x, z: s.z }); s.cargo = null; delete s.mem.landed;
     }
     if (s.role === 'boat') return;
     if (s.helm?.v.k !== 'dock') return;

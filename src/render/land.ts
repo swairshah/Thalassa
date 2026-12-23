@@ -4,7 +4,7 @@ import { ROOM, SHORE } from '../sim/plots';
 import * as THREE from 'three';
 import { fbm, Rng } from '../sim/rng';
 import { FACTIONS } from '../sim/defs';
-import { HALF, HCELL, HN, type GameMap } from '../sim/map';
+import { HALF, HCELL, HN, WORLD, type GameMap } from '../sim/map';
 import type { Harbour } from '../sim/types';
 import { tint, type Env } from './env';
 import { Kit } from './kit';
@@ -20,10 +20,12 @@ export function makeLand(env: Env, map: GameMap) {
     }
     return id[k];
   };
-  for (let j = 0; j < HN - 1; j++) for (let i = 0; i < HN - 1; i++) {
-    if (Math.max(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)) < -2.5) continue;
-    const a = v(i, j), b = v(i + 1, j), c = v(i, j + 1), d = v(i + 1, j + 1);
-    if (Math.abs(at(i, j) - at(i + 1, j + 1)) < Math.abs(at(i + 1, j) - at(i, j + 1))) idx.push(a, c, d, a, d, b); else idx.push(a, c, b, b, c, d);
+  // Low detail halves the grid and cuts it into tiles, so land off screen costs nothing.
+  const S = env.low ? 2 : 1, tiles: number[][] = Array.from({ length: TILES * TILES }, () => []);
+  for (let j = 0; j < HN - 1; j += S) for (let i = 0; i < HN - 1; i += S) {
+    if (Math.max(at(i, j), at(i + S, j), at(i, j + S), at(i + S, j + S)) < -2.5) continue;
+    const a = v(i, j), b = v(i + S, j), c = v(i, j + S), d = v(i + S, j + S), t = env.low ? tiles[tile(i * HCELL - HALF, j * HCELL - HALF)] : idx;
+    if (Math.abs(at(i, j) - at(i + S, j + S)) < Math.abs(at(i + S, j) - at(i, j + S))) t.push(a, c, d, a, d, b); else t.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
   const m = tint(env, new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
@@ -44,15 +46,18 @@ export function makeLand(env: Env, map: GameMap) {
       diffuseColor.rgb = c * (.72 + n3 * .55);
     }`,
   });
-  const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true;
-
-  const out = new THREE.Group(); out.add(mesh, ...plants(env, map));
+  const out = new THREE.Group();
+  if (env.low) for (const t of tiles) { if (!t.length) continue; const on = new Map<number, number>(), P: number[] = [], M: number[] = [], I = t.map((k) => { let n = on.get(k); if (n === undefined) { on.set(k, (n = on.size)); for (let e = 0; e < 3; e++) { P.push(pos[k * 3 + e]); M.push(nor[k * 3 + e]); } } return n; }), q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(M, 3)); q.setIndex(I); out.add(new THREE.Mesh(q, m)); }
+  else { const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); }
+  out.add(...plants(env, map));
   return out;
 }
 
+const TILES = 8, tile = (x: number, z: number) => Math.min(TILES - 1, Math.floor(((z + HALF) / WORLD) * TILES)) * TILES + Math.min(TILES - 1, Math.floor(((x + HALF) / WORLD) * TILES));
+
 function plants(env: Env, map: GameMap) {
   const rng = new Rng(77), kinds: THREE.Matrix4[][] = [[], [], [], []], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < 60000; i++) {
+  for (let i = 0; i < (env.low ? 26000 : 60000); i++) {
     const x = rng.range(-HALF, HALF), z = rng.range(-HALF, HALF), y = map.h(x, z), roll = rng.next();
     if (y < 2.4) { if (y > -1.2 && y < 1.4 && roll < 0.35) { const s = rng.range(0.5, 2.4); kinds[3].push(m.compose(new THREE.Vector3(x, y - s * 0.3, z), q.setFromEuler(new THREE.Euler(roll * 9, roll * 40, 0)), new THREE.Vector3(s, s * 0.8, s)).clone()); } continue; }
     if (map.harbours.some((h) => Math.hypot(h.x - x, h.z - z) < (h.hq ? 50 : 36))) continue;
@@ -63,18 +68,22 @@ function plants(env: Env, map: GameMap) {
     kinds[kind].push(m.compose(new THREE.Vector3(x, y - 0.15, z), q.setFromAxisAngle(up, roll * 60), new THREE.Vector3(s, s * rng.range(0.85, 1.2), s)).clone());
   }
   const blob = (r: number, d = 1) => { const g = new THREE.IcosahedronGeometry(r, d), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.82 + fbm(p.getX(i) * 2.1 + 5, p.getY(i) * 2.1 + p.getZ(i) * 1.7, 2) * 0.4; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals(); return g; };
-  const clump = (k: Kit, n: number, R: number, y: number, a: number, b: number, sq: number) => { for (let i = 0; i < n; i++) { const q = i * 2.4, r = i ? R * 0.62 : 0; k.add(blob(R * (i ? 0.62 : 0.85), 2), i % 2 ? a : b, [Math.sin(q) * r, y + (i ? Math.cos(i * 1.7) * R * 0.3 : R * 0.25), Math.cos(q) * r], [i, q, 0], [1, sq, 1]); } return k; };
+  const clump = (k: Kit, n: number, R: number, y: number, a: number, b: number, sq: number) => { for (let i = 0; i < n; i++) { const q = i * 2.4, r = i ? R * 0.62 : 0; k.add(blob(R * (i ? 0.62 : 0.85), env.low ? 0 : 2), i % 2 ? a : b, [Math.sin(q) * r, y + (i ? Math.cos(i * 1.7) * R * 0.3 : R * 0.25), Math.cos(q) * r], [i, q, 0], [1, sq, 1]); } return k; };
   const geos = [
     new Kit().rod([0, 0, 0], [0, 1, 0], 0.12, 0x4a3826).add(new THREE.LatheGeometry([[0, 0.5], [0.42, 0.9], [0.56, 1.7], [0.44, 3], [0.2, 4.2], [0, 4.9]].map(([a, b]) => new THREE.Vector2(a, b)), 9), 0x2c4524).build(),
     clump(new Kit().rod([0, 0, 0], [0.12, 1.4, 0.05], 0.18, 0x5b4a38, 0.1).rod([0.05, 0.7, 0], [-0.5, 1.6, 0.2], 0.1, 0x5b4a38, 0.06), 7, 1.05, 1.9, 0x64753f, 0x7b8a55, 0.72).build(),
     clump(new Kit(), 3, 0.6, 0.25, 0x4f5f30, 0x5f6e3c, 0.75).build(),
     new Kit().add(blob(0.9), 0xa39a88).build(),
   ];
-  return geos.map((g, i) => {
-    const mesh = new THREE.InstancedMesh(g, tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: i === 3 }), { key: 'plant' + i, bump: i < 3 ? 'texture2D(uNoise, vWp.xz * .33 + vWp.y * .21).b * .4' : 'texture2D(uNoise, vWp.xz * .12 + vWp.y * .1).b * .3', color: i < 3 ? 'diffuseColor.rgb *= .45 + texture2D(uNoise, vWp.xz * .29 + vWp.y * .23).b * 1.15;' : 'diffuseColor.rgb *= .6 + texture2D(uNoise, vWp.xz * .1 + vWp.y * .1).g * .8;', vertex: i < 2 ? 'transformed.x += sin(uTime * 1.6 + instanceMatrix[3].x * .3 + instanceMatrix[3].z * .2) * .035 * position.y;' : '' }), kinds[i].length);
-    kinds[i].forEach((k, n) => { mesh.setMatrixAt(n, k); if (i < 3) mesh.setColorAt(n, new THREE.Color().setHSL(0.2, 0, 0.75 + ((n * 37) % 50) / 100)); });
-    mesh.castShadow = i !== 2; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  return geos.flatMap((g, i) => {
+    const mat = tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: i === 3 }), { key: 'plant' + i, bump: i < 3 ? 'texture2D(uNoise, vWp.xz * .33 + vWp.y * .21).b * .4' : 'texture2D(uNoise, vWp.xz * .12 + vWp.y * .1).b * .3', color: i < 3 ? 'diffuseColor.rgb *= .45 + texture2D(uNoise, vWp.xz * .29 + vWp.y * .23).b * 1.15;' : 'diffuseColor.rgb *= .6 + texture2D(uNoise, vWp.xz * .1 + vWp.y * .1).g * .8;', vertex: i < 2 ? 'transformed.x += sin(uTime * 1.6 + instanceMatrix[3].x * .3 + instanceMatrix[3].z * .2) * .035 * position.y;' : '' });
+    const lots: THREE.Matrix4[][] = env.low ? Array.from({ length: TILES * TILES }, () => []) : [kinds[i]]; if (env.low) for (const k of kinds[i]) lots[tile(k.elements[12], k.elements[14])].push(k);
+    return lots.filter((l) => l.length).map((lot) => {
+    const mesh = new THREE.InstancedMesh(g, mat, lot.length);
+    lot.forEach((k, n) => { mesh.setMatrixAt(n, k); if (i < 3) mesh.setColorAt(n, new THREE.Color().setHSL(0.2, 0, 0.75 + ((n * 37) % 50) / 100)); });
+    mesh.castShadow = i !== 2; mesh.receiveShadow = true; mesh.frustumCulled = env.low; if (env.low) mesh.computeBoundingSphere();
     return mesh;
+    });
   });
 }
 

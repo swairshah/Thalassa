@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, Menu, shell } = require('electron');
 const path = require('node:path');
 
 app.commandLine.appendSwitch('force_high_performance_gpu');
+// Lets machines without a graphics card draw the game in software.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 function open() {
   const win = new BrowserWindow({

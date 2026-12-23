@@ -1,0 +1,33 @@
+import { describe, expect, test } from 'vitest';
+import { Runtime } from '../src/doctrine/runtime';
+import { MISSIONS, startMission } from '../src/sim/missions';
+import { World } from '../src/sim/world';
+import { found } from './settle';
+
+const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); found(w); return { w, me: w.realms[1], home: w.harbours.at(-1)! }; };
+const box = (x: number, z: number, r: number) => [{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }];
+
+describe('jobs given by hand', () => {
+  test('a scout sees the whole box, then says so', () => {
+    const { w, home } = start(), s = w.spawn('scout', 1, home.dock); let area = null;
+    for (let a = 0; a < 12 && !area; a++) { const q = box(home.dock.x + Math.cos(a / 2) * 160, home.dock.z + Math.sin(a / 2) * 160, 40); if (w.unseen(1, s, { area: q, since: w.time })) area = q; }
+    expect(area).not.toBeNull(); const since = w.time; s.orders = [{ k: 'scout', area: area!, since }];
+    let done = false; for (let i = 0; i < 180 * 20 && !done; i++) { w.step(); done = w.events.splice(0).some((e) => e.k === 'scouted' && e.ship === s.id); }
+    expect(done).toBe(true); expect(s.orders.length).toBe(0); expect(w.unseen(1, s, { area: area!, since })).toBeNull();
+  });
+  test('a hold empties bit by bit and nothing is lost', () => {
+    const { w, me, home } = start(), s = w.fleet(1).find((q) => q.role === 'boat')!; for (const q of w.fleet(1)) if (q !== s) q.alive = false;
+    s.x = home.dock.x; s.z = home.dock.z; s.cargo = { kind: 'amber', amount: 24 }; s.orders = []; const before = me.amber, seen = new Set<number>();
+    let done = false; for (let i = 0; i < 60 * 20 && !done; i++) { w.step(); if (s.cargo) seen.add(Math.round(s.cargo.amount)); done = w.events.splice(0).some((e) => e.k === 'delivered' && e.ship === s.id); }
+    expect(done).toBe(true); expect(seen.size).toBeGreaterThan(10); expect(me.amber - before).toBeCloseTo(24, 5); expect(s.cargo).toBeNull();
+  });
+  test('a merchant trades with the harbour it is sent to', () => {
+    const { w, me, home } = start(); w.realms[1].explored.fill(1); const s = w.spawn('trader', 1, home.dock), to = w.harbours.filter((h) => h.faction === 0).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0];
+    s.orders = [{ k: 'trade', harbour: to.id }]; const before = me.earned; for (let i = 0; i < 400 * 20 && s.alive && me.earned === before; i++) w.step(); expect(me.earned).toBeGreaterThan(before); expect(s.orders[0]?.k).toBe('trade');
+  });
+  test('market, fortress and school sell what they say', () => {
+    const { w, me, home } = start(); me.gold = 1000; expect(w.buyFood(1)).toBe(false); expect(w.canHire(1, home)).toBeTruthy(); expect(w.canChart(1)).toMatch(/School/);
+    home.market = home.tower = home.school = 1; const fish = me.fish, men = home.garrison; expect(w.buyFood(1)).toBe(true); expect(me.fish).toBe(fish + World.FOOD.fish); expect(w.hire(1, home)).toBe(true); expect(home.garrison).toBeGreaterThan(men);
+    const b = w.chart(1)!; expect(w.known(1, w.shoals.find((q) => q.x === b.x && q.z === b.z)!)).toBe(true); expect(me.gold).toBe(1000 - 90 - 60 - 80);
+  });
+});

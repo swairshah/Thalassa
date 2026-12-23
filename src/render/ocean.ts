@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { WORLD } from '../sim/map';
-import { COMMON, FIRES, type Env } from './env';
+import { COMMON, FIRES, LEAN, type Env } from './env';
 
-const N = 2048;
 
 /** World-space foam map. Ships stamp into it; it spreads and fades like a real wake. */
 export class Wake {
@@ -15,7 +14,7 @@ export class Wake {
   private m = new THREE.Matrix4(); private e = new THREE.Euler(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
   uniform = { value: null as THREE.Texture | null };
 
-  constructor() {
+  constructor(N = 2048) {
     const o = { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false } as const;
     this.a = new THREE.WebGLRenderTarget(N, N, o); this.b = new THREE.WebGLRenderTarget(N, N, o);
     this.fade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -56,14 +55,34 @@ export class Wake {
 
 export function makeOcean(env: Env, wake: Wake) {
   // Rings around the camera: dense near the viewer, stretching to the horizon.
-  const A = 300, R = 260, pos: number[] = [0, 0, 0], idx: number[] = [];
-  for (let r = 1; r <= R; r++) { const d = 1.6 * r + Math.pow(r / R, 5.5) * 4200; for (let a = 0; a < A; a++) pos.push(Math.sin((a / A) * 6.28318) * d, 0, Math.cos((a / A) * 6.28318) * d); }
+  const A = env.low ? 90 : 300, R = env.low ? 70 : 260, pos: number[] = [0, 0, 0], idx: number[] = [];
+  for (let r = 1; r <= R; r++) { const d = (416 / R) * r + Math.pow(r / R, 5.5) * 4200; for (let a = 0; a < A; a++) pos.push(Math.sin((a / A) * 6.28318) * d, 0, Math.cos((a / A) * 6.28318) * d); }
   for (let a = 0; a < A; a++) idx.push(0, 1 + a, 1 + ((a + 1) % A));
   for (let r = 0; r < R - 1; r++) for (let a = 0; a < A; a++) { const p = 1 + r * A + a, q = 1 + r * A + ((a + 1) % A); idx.push(p, p + A, q, q, p + A, q + A); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
 
-  const m = new THREE.ShaderMaterial({
+  const m = env.low ? new THREE.ShaderMaterial({
+    uniforms: { ...env.u, uWake: wake.uniform },
+    vertexShader: /* glsl */ `
+      uniform vec4 uWaves[6]; uniform float uTime; uniform sampler2D uHeight; varying vec3 vP; varying float vH;
+      void main(){ vec4 q = modelMatrix * vec4(position, 1.); float h = 0.; for (int i = 0; i < 6; i++) { vec4 w = uWaves[i]; float s = .5 + .5 * sin(dot(w.xy, q.xz) - w.z * uTime); h += w.w * (2. * s * s - .75); }
+        h *= 1. - smoothstep(500., 1400., length(position.xz)); q.y += h * mix(1., .3, smoothstep(-7., 0., texture2D(uHeight, (q.xz + 500.) / 1002.).r)); vP = q.xyz; vH = h; gl_Position = projectionMatrix * viewMatrix * q; }`,
+    fragmentShader: /* glsl */ `
+      ${LEAN}
+      uniform sampler2D uWake; varying vec3 vP; varying float vH;
+      void main(){ vec2 p = vP.xz; vec3 V = normalize(cameraPosition - vP); bool sea = max(abs(p.x), abs(p.y)) > 498.; float depth = sea ? 20. : max(0., vP.y - ground(p)), wk = sea ? 0. : clamp(texture2D(uWake, p / 1000. + .5).r, 0., 1.4);
+        vec3 r = texture2D(uRipple, p * .024 - uWind * uTime * .03).rgb; float lace = texture2D(uNoise, p * .07 + uWind * uTime * .012).g; vec3 N = normalize(vec3((r.x - .5) * .5, 1., (r.y - .5) * .5));
+        vec3 light = uSunCol * max(uSun.y, .12) * .3 + uAmb * .55, c = mix(mix(uDeep, uShallow, exp(-depth * .16)), vec3(.62, .53, .36), exp(-depth * .7) * .6) * light * .8;
+        c += uShallow * light * (max(0., vH) * .14 + (r.b - .5) * .16);
+        float F = pow(1. - max(dot(N, V), 0.), 4.); c = mix(c, min(mix(uHorizon, uZenith, .45), vec3(1.)), .03 + F * .7); c += uSunCol * pow(max(dot(N, normalize(V + uSun)), 0.), 90.) * .12;
+        float foam = smoothstep(.45, .7, lace + (1. - smoothstep(0., 3.2, depth)) * (.42 + .14 * sin(depth * 2.1 + uTime * 1.15)) - .12) * step(depth, 4.); foam = max(foam, smoothstep(.95 - wk * .85, 1.12 - wk * .55, lace + .25) * min(1., wk * 1.6));
+        c = mix(c, uShallow * light * 1.3, min(wk, 1.) * .28); c = mix(c, light * .95, clamp(foam, 0., 1.) * .8);
+        gl_FragColor = vec4(haze(shroud(c, p), vP, cameraPosition), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }) : new THREE.ShaderMaterial({
     lights: true,
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...env.u, uWake: wake.uniform },
     vertexShader: /* glsl */ `
