@@ -17,6 +17,9 @@
   },
   "build": {
     "appId": "com.swairshah.thalassa",
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
     "mac": {
       "category": "public.app-category.strategy-games",
       "target": [
