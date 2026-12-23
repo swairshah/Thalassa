@@ -122,7 +122,9 @@ export class World {
   canSettle(f: FactionId, s: Ship, p: Vec): string | null {
     if (s.faction !== f || !civil(s.role)) return 'Send a boat or a merchant ship';
     if (!this.realms[f].explored[this.cell(p)]) return 'Not explored yet';
-    const c = coast(this.map, this.harbours, p); return 'no' in c ? c.no : this.afford(f, SETTLE.cost);
+    const c = coast(this.map, this.harbours, p); if ('no' in c) return c.no;
+    if (this.shoals.some((b) => b.kind === 'amber' && dist(b, c) < 38)) return 'Too close to the amber';
+    return this.map.joined(s, c.dock) ? this.afford(f, SETTLE.cost) : 'No way there by sea';
   }
   /** Founds a settlement. The ship is broken up for its timber. */
   settle(f: FactionId, s: Ship, p: Vec) {

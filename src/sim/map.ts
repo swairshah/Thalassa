@@ -115,6 +115,15 @@ export class GameMap {
   isBlocked(x: number, z: number) { return this.blocked[this.cell(x, z)] === 1; }
   center(c: number): Vec { return { x: ((c % NAV) + 0.5) * NCELL - HALF, z: (((c / NAV) | 0) + 0.5) * NCELL - HALF }; }
 
+  private seas: Int32Array | null = null;
+  /** Whether a ship can sail between two places. */
+  joined(a: Vec, b: Vec) {
+    if (!this.seas) {
+      const L = this.seas = new Int32Array(NAV * NAV); let n = 0;
+      for (let i = 0; i < L.length; i++) if (!L[i] && !this.blocked[i]) { const q = [i]; L[i] = ++n; while (q.length) { const c = q.pop()!, x = c % NAV; for (const k of [x > 0 ? c - 1 : -1, x < NAV - 1 ? c + 1 : -1, c - NAV, c + NAV]) if (k >= 0 && k < L.length && !L[k] && !this.blocked[k]) { L[k] = n; q.push(k); } } }
+    }
+    const A = this.nearestOpen(a), B = this.nearestOpen(b); return this.seas[this.cell(A.x, A.z)] === this.seas[this.cell(B.x, B.z)];
+  }
   nearestOpen(p: Vec): Vec {
     if (!this.isBlocked(p.x, p.z)) return { x: p.x, z: p.z };
     for (let r = NCELL; r < 260; r += NCELL) {
