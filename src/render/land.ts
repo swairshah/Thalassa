@@ -159,7 +159,7 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   }
 
   // Streets run in arcs behind the quay, with houses facing the water.
-  const want = (h.hq ? 40 : 17) + h.market * 8; let n = 0;
+  const want = (h.hq ? 20 : 11) + h.hall * 18 + h.market * 6; let n = 0;
   for (let ring = 0; ring < 8 && n < want; ring++) { const R = 13.5 + ring * 7.6, step = 6.7 / R; for (let a = -1.42 + (ring % 2) * step * 0.5; a < 1.42 && n < want; a += step) {
     const A = a + rng.range(-0.05, 0.05) * (8 / R), rr = R + rng.range(-0.7, 0.7), x = Math.sin(A) * rr * 1.12, z = 1 - Math.cos(A) * rr, y = gy(x, z);
     if (y < 1.7 || y > 26 || Math.abs(gy(x + 2, z) - gy(x - 2, z)) > 3 || Math.abs(gy(x, z + 2) - gy(x, z - 2)) > 3.2 || lots.some((l) => Math.hypot(x - l.x, z - l.z) < ROOM[l.what] + 3.4) || (z > -9 && Math.abs(x) < qw / 2 + 5) || (h.yard && x > qw / 2 && x < qw / 2 + 4 + h.yard * 13.2 && z > -16) || rng.next() < 0.1) continue;

@@ -19,6 +19,7 @@ export function survey(m: GameMap, all: Harbour[], h: Harbour, what: Building, p
   const R = ROOM[what], here = m.h(p.x, p.z), ring = Array.from({ length: 8 }, (_, i) => m.h(p.x + Math.sin(i * 0.785) * R, p.z + Math.cos(i * 0.785) * R)), hi = Math.max(here, ...ring), lo = Math.min(here, ...ring);
   if (dist(p, middle(h)) > 42 && !h.plots.some((q) => dist(p, q) < REACH + ROOM[q.what] * 0.5)) return { no: 'Too far from the town' };
   if (all.some((o) => o.plots.some((q) => dist(p, q) < (R + ROOM[q.what]) * 0.92))) return { no: 'Too close to another building' };
+  if (h.hq && dist(p, { x: h.x + Math.cos(h.dir) * 22.5 + Math.sin(h.dir) * 7, z: h.z - Math.sin(h.dir) * 22.5 + Math.cos(h.dir) * 7 }) < R + 6) return { no: 'The lighthouse is in the way' };
   if (SHORE.has(what)) {
     if (lo > -0.8 || hi < 0.8 || here > 2.6 || here < -3.5) return { no: 'Needs the water’s edge' };
     if (hi > 9) return { no: 'Too steep' };
@@ -32,6 +33,8 @@ export function survey(m: GameMap, all: Harbour[], h: Harbour, what: Building, p
 /** A sensible spot for those who do not choose one: the nearest to the middle of town that fits. */
 export function pickSpot(m: GameMap, all: Harbour[], h: Harbour, what: Building): Omit<Plot, 'id' | 'what'> | null {
   const c = SHORE.has(what) ? { x: h.x, z: h.z } : middle(h);
+  // Fortresses guard the ends of the quay before anywhere else.
+  if (what === 'tower') for (const [side, back] of [[-1, 6], [1, 9], [-1, 20], [1, 22]]) { const u = side * (h.hq ? 28 : 21), p = { x: h.x + Math.cos(h.dir) * u - Math.sin(h.dir) * back, z: h.z - Math.sin(h.dir) * u - Math.cos(h.dir) * back }, s = survey(m, all, h, what, p); if ('r' in s) return { ...p, r: s.r }; }
   for (let R = SHORE.has(what) ? 18 : 0; R < 130; R += 3) {
     const n = Math.max(1, Math.round((R * 6.28) / 5));
     for (let i = 0; i < n; i++) { const a = h.dir + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (6.283 / n), p = { x: c.x + Math.sin(a) * R, z: c.z + Math.cos(a) * R }, s = survey(m, all, h, what, p); if ('r' in s) return { ...p, r: s.r }; }
