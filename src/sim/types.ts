@@ -115,6 +115,8 @@ export interface Ship {
   docked: boolean;
   /** Where the ship is tying up: 0 on the way, 1 sliding in, 2 tied, 3 backing out. */
   berth: { b: Berth; stage: 0 | 1 | 2 | 3; t: number } | null;
+  /** Where the ship last made headway. If it stops getting anywhere, it squeezes past others until `free`. */
+  way: { x: number; z: number; t: number; free: number };
   /** Fortune in the boarding under way. */
   luck: number;
   gear: Gear | null;
@@ -192,6 +194,7 @@ export type SimEvent =
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
+  | { k: 'alarm'; x: number; z: number }
   | { k: 'moored'; ship: number; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }

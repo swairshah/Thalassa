@@ -16,7 +16,7 @@ export const SKIES: Record<Sky, SkyDef> = {
 };
 
 const at = (base: Sky, o: Partial<SkyDef>): SkyDef => ({ ...SKIES[base], ...o });
-const NIGHT = at('dusk', { sun: [42, 1.9], sunCol: 0xa9c0ff, sunPow: 1.5, zenith: 0x070d24, horizon: 0x22335a, ambient: 0x6c86c4, ground: 0x23253c, ambPow: 1.25, deep: 0x03102a, shallow: 0x135468, haze: 0.0007, sea: 0.7, cloud: 0x66749c, cloudShade: 0x1b2342, glow: 0.7, exposure: 1.25, overcast: 0.25, fire: 1 });
+const NIGHT = at('dusk', { sun: [42, 1.9], sunCol: 0xa9c0ff, sunPow: 2.3, zenith: 0x070d24, horizon: 0x22335a, ambient: 0x7c96d4, ground: 0x2b2e48, ambPow: 1.9, deep: 0x06183a, shallow: 0x135468, haze: 0.0007, sea: 0.7, cloud: 0x66749c, cloudShade: 0x1b2342, glow: 0.7, exposure: 1.25, overcast: 0.25, fire: 1 });
 /** The day, hour by hour. The sun fades out before the moon takes its place, so shadows never swing. */
 const DAY: [number, SkyDef][] = [
   [4.4, { ...NIGHT, sun: [48, 0.9], sunPow: 0 }], [4.5, at('dusk', { sun: [3, -0.3], sunPow: 0, zenith: 0x1c2c5c, horizon: 0x7a6d86 })], [6, at('dusk', { sun: [9, 0], sunCol: 0xffb27a, zenith: 0x35589a, horizon: 0xf0b48e, deep: 0x08304e, fire: 0.7 })],
@@ -24,7 +24,7 @@ const DAY: [number, SkyDef][] = [
   [19.5, { ...NIGHT, sun: [36, 2.6], sunPow: 0 }], [20.6, NIGHT], [27.4, { ...NIGHT, sun: [48, 0.9] }],
 ];
 /** Seconds of play in a full day. */
-export const DAY_LENGTH = 480;
+export const DAY_LENGTH = 1080;
 const FIRST: Record<Sky, number> = { morning: 7.5, noon: 10.5, dusk: 17.6, storm: 11 };
 export const hourAt = (sky: Sky, t: number) => (FIRST[sky] + (t * 24) / DAY_LENGTH) % 24;
 const COLOURS = new Set(['sunCol', 'zenith', 'horizon', 'ambient', 'ground', 'deep', 'shallow', 'cloud', 'cloudShade']);

@@ -2,7 +2,7 @@ import { civil } from './defs';
 import type { Runtime } from '../doctrine/runtime';
 import type { MapDef } from './map';
 import { World } from './world';
-import type { FactionId, Role, Vec } from './types';
+import { dist, type FactionId, type Order, type Role, type Vec } from './types';
 
 export type Sky = 'morning' | 'noon' | 'dusk' | 'storm';
 export interface Objective { text: string; done: boolean; progress?: string }
@@ -22,7 +22,7 @@ export interface Mission {
 const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.role));
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
-const since = new WeakMap<World, { bare: number; relief: number }>();
+const since = new WeakMap<World, { bare: number; relief: number; raid: number; next: number }>();
 
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
   const ships = roles.map((r) => w.spawn(r, f, at, face));
@@ -100,9 +100,9 @@ export const MISSIONS: Mission[] = [
         { island: 4, angle: -2.2, faction: 0, name: 'Astypalaia' }, { island: 5, angle: 0.3, faction: 0, name: 'Tenos' },
         { island: 6, angle: -1.2, faction: 0, name: 'Seriphos' }, { island: 7, angle: 1.5, faction: 0, name: 'Amorgos' },
       ],
-      shoals: [{ x: -130, z: 210 }, { x: -230, z: 160 }, { x: 180, z: -200 }, { x: 160, z: 150 }, { x: -160, z: -170 }],
-      amber: [{ x: -200, z: 250 }, { x: -60, z: 130 }, { x: -260, z: 70 }, { x: 210, z: -200 }, { x: 330, z: -90 }, { x: 90, z: 190 }],
-      chests: [{ x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
+      shoals: [{ x: -92, z: 318 }, { x: -130, z: 210 }, { x: -230, z: 160 }, { x: 180, z: -200 }, { x: 160, z: 150 }, { x: -160, z: -170 }],
+      amber: [{ x: -150, z: 420 }, { x: -200, z: 250 }, { x: -60, z: 130 }, { x: -260, z: 70 }, { x: 210, z: -200 }, { x: 330, z: -90 }, { x: 90, z: 190 }],
+      chests: [{ x: -40, z: 380 }, { x: -120, z: 170 }, { x: -260, z: 130 }, { x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
     },
     setup(w, r) {
       const crew = group(w, 1, SHORE, 0.6, ['trader', 'boat', 'boat']); crew[0].name = 'Settlers'; for (const q of crew) q.orders = [{ k: 'hold' }];
@@ -112,11 +112,19 @@ export const MISSIONS: Mission[] = [
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
       w.realms[1].gold = 520; w.realms[1].fish = 140; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 480 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
+      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
-      const s = since.get(w) ?? { bare: w.time, relief: 0 }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
+      const s = since.get(w) ?? { bare: w.time, relief: 0, raid: 0, next: 0 }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
       const h = w.harbours.find((q) => q.faction === 1 && q.hq);
+      // Lone pirates come for your boats once you can answer them, each a little bolder than the last.
+      const RAIDS: [Role[], number, number][] = [[['scout'], 0.6, 0.7], [['scout', 'boarder'], 0.55, 0.4], [['ram', 'scout'], 0.7, 0.7]], raid = RAIDS[s.raid], fishers = w.fleet(1).filter((q) => civil(q.role));
+      if (h && raid && !s.next && (warships(w, 1).length > s.raid || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid ? 95 : 25);
+      if (h && raid && s.next && w.time > s.next && fishers.length) {
+        s.raid++; s.next = 0; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
+        for (const q of group(w, 3, at, a + Math.PI, raid[0])) { q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
+        w.emit({ k: 'message', text: raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', tone: 'bad' }); w.emit({ k: 'alarm', x: at.x, z: at.z });
+      }
       if (s.relief < 2 && w.time > 540 && h && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
         s.relief++; const d = h.dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
         w.emit({ k: 'message', text: `The League has sent a relief squadron to ${h.name}`, tone: 'good' });

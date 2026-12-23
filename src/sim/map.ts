@@ -125,13 +125,15 @@ export class GameMap {
     this.solids = list; this.blocked.set(this.land); this.seas = null;
     for (const s of list) {
       const R = Math.hypot(s.w, s.l) / 2 + 5, c = Math.cos(s.r), n = Math.sin(s.r);
-      for (let z = s.z - R; z <= s.z + R; z += NCELL) for (let x = s.x - R; x <= s.x + R; x += NCELL) { const k = this.cell(x, z), q = this.center(k), dx = q.x - s.x, dz = q.z - s.z; if (Math.abs(dx * c - dz * n) < s.w / 2 + 2.6 && Math.abs(dx * n + dz * c) < s.l / 2 + 2.6) this.blocked[k] = 1; }
+      for (let z = s.z - R; z <= s.z + R; z += NCELL) for (let x = s.x - R; x <= s.x + R; x += NCELL) { const k = this.cell(x, z), q = this.center(k), dx = q.x - s.x, dz = q.z - s.z; if (Math.abs(dx * c - dz * n) < s.w / 2 + 4.4 && Math.abs(dx * n + dz * c) < s.l / 2 + 4.4) this.blocked[k] = 1; }
     }
   }
+  /** Deep enough for a ship, whatever is built there. */
+  deep(p: Vec) { return !this.land[this.cell(p.x, p.z)]; }
   /** How far a point is inside something solid, and the shortest way out. */
   inside(x: number, z: number, room: number): Vec | null {
     for (const s of this.solids) {
-      const dx = x - s.x, dz = z - s.z; if (Math.abs(dx) + Math.abs(dz) > 60) continue;
+      if (s.soft) continue; const dx = x - s.x, dz = z - s.z; if (Math.abs(dx) + Math.abs(dz) > 60) continue;
       const c = Math.cos(s.r), n = Math.sin(s.r), u = dx * c - dz * n, v = dx * n + dz * c, pu = s.w / 2 + room - Math.abs(u), pv = s.l / 2 + room - Math.abs(v); if (pu <= 0 || pv <= 0) continue;
       const a = pu < pv ? Math.sign(u || 1) * pu : 0, b = pu < pv ? 0 : Math.sign(v || 1) * pv; return { x: a * c + b * n, z: -a * n + b * c };
     }

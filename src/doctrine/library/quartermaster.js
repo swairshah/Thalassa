@@ -21,6 +21,8 @@ export default {
       .filter((w) => w.fill < 1)
       .sort((a, b) => a.fill - b.fill);
 
+    if (realm.amber > 160 && realm.gold < 500) realm.sell();
+
     // The town comes first: each step opens up the next.
     const town = ['yard', 'hall', 'moorage', 'workshop', 'smithy', 'tower', 'sea', 'market', 'war', 'school', 'yard', 'moorage', 'tower'];
     const home = realm.harbours.find((h) => h.capital) ?? realm.harbours[0];

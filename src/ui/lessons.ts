@@ -11,7 +11,13 @@ const home = (w: World) => w.harbours.find((h) => h.faction === 1);
 const lair = (w: World) => w.harbours[0];
 const prey = (p: Pupil) => p.w.get(p.mem.prey);
 /** A pirate for practice, off your own harbour. */
-const target = (p: Pupil, role: Role, crew: number, hull: number, name: string) => { const h = home(p.w)!, at = p.w.map.nearestOpen({ x: h.x + Math.sin(h.dir + 0.5) * 120, z: h.z + Math.cos(h.dir + 0.5) * 120 }), s = p.w.spawn(role, 3, at, h.dir + 1.8, name); s.crew = s.maxCrew * crew; s.hull = s.maxHull * hull; s.post = { ...at }; p.mem.prey = s.id; };
+const target = (p: Pupil, role: Role, crew: number, hull: number, name: string) => {
+  // Out of reach of ships that would join in unasked.
+  const h = home(p.w)!, war = p.w.fleet(1).filter((s) => s.cls.weapons.length); let at = h.dock, best = -1e9;
+  for (let i = -6; i <= 6; i++) for (const r of [115, 150]) { const q = p.w.map.nearestOpen({ x: h.x + Math.sin(h.dir + i * 0.17) * r, z: h.z + Math.cos(h.dir + i * 0.17) * r }), near = Math.min(150, ...war.map((s) => dist(s.post, q))), v = near - Math.abs(i) * 3 - r * 0.1 - (p.w.map.joined(q, h.dock) ? 0 : 999); if (v > best) { best = v; at = q; } }
+  const s = p.w.spawn(role, 3, at, h.dir + 1.8, name);
+  s.crew = s.maxCrew * crew; s.hull = s.maxHull * hull; s.post = { ...at }; p.mem.prey = s.id;
+};
 
 const LESSONS: Lesson[] = [
   { title: 'Look around', how: 'Swipe, use W A S D or push the pointer to the edge of the screen to move. Pinch or roll the wheel to zoom.', done: (p) => dist(p.at, p.from) > 35 || Math.abs(p.at.d - p.from.d) > 35 },

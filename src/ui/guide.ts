@@ -6,17 +6,20 @@ export interface Step { title: string; how: string; progress?: number; at?: Vec;
 
 /** The next useful thing to do, worked out from the state of the war, so it stays right however the player gets there. */
 export function guide(w: World): Step | null {
-  const r = w.realms[1], home = w.harbours.find((h) => h.faction === 1);
+  const r = w.realms[1], home = w.harbours.find((h) => h.faction === 1 && h.hq) ?? w.harbours.find((h) => h.faction === 1);
   if (!home) return { title: 'found your first settlement', how: 'Click your settlers, then Found a settlement, then a stretch of coast. Fish and amber close by will save your boats a long trip.', at: w.fleet(1).find((s) => s.role === 'trader') ?? w.fleet(1)[0], select: ['trader'] };
   if (w.fleet(1).some((s) => s.role === 'boat' && s.orders[0]?.k === 'hold')) return { title: 'put your boat to work', how: 'Click the boat and right-click fish or amber. Boats without orders look for work by themselves.', select: ['boat'], at: w.fleet(1).find((s) => s.role === 'boat') };
   const known = w.shoals.filter((s) => w.known(1, s)), fish = known.filter((s) => s.kind === 'fish'), amber = known.filter((s) => s.kind === 'amber'), boats = w.fleet(1).filter((s) => s.role === 'boat').length, war = w.fleet(1).filter((s) => !civil(s.role) && s.role !== 'scout').length;
   const has = (b: Building) => w.has(1, b), near = (l: Vec[]) => l.slice().sort((a, b) => dist(a, home) - dist(b, home))[0];
   const raise = (b: Building, title: string, how: string): Step => { const works = home.works; return works ? { title, how: 'The builders are at work. You can watch it go up in the town.', progress: 1 - works.t / works.total, tab: 'buildings', focus: works.what } : { title, how, tab: 'buildings', focus: b }; };
-  if (!has('yard') && !fish.length) return { title: 'find fish', how: 'Your boats are searching. Send the scout too: click it, then right-click the dark water.', select: ['scout'], at: home.dock };
+  if (!has('yard') && !fish.length) return { title: 'find fish', how: 'Click a boat, then right-click the edge of the clouds. They clear as you sail.', select: ['boat'], at: home.dock };
   if (!has('yard')) return raise('yard', 'build a Shipyard', 'Click your town, then the Shipyard. It lets you build warships.');
-  if (!amber.length) return { title: 'find amber', how: 'Amber washes up on beaches. Send the scout into the dark to look for it.', select: ['scout'] };
+  if (!amber.length && !w.fleet(1).some((s) => s.role === 'scout')) return { title: 'build a Scout', how: 'Nobody has found amber yet. A Scout is fast and sees far. Click your town, then Ships.', tab: 'ships', focus: 'scout', progress: home.queue[0]?.cls === 'scout' ? 1 - home.queue[0].t / 14 : undefined };
+  if (!amber.length) return { title: 'find amber', how: 'Amber washes up on beaches. Click your Scout and right-click along the coast, into the clouds.', select: ['scout'] };
   if (boats < (war < 2 && !has('workshop') ? 5 : 2)) return { title: 'put more boats to work', how: 'Build Fishing Boats in the town. They gather fish and amber by themselves.', progress: boats / 5, tab: 'ships', focus: 'boat' };
   if (r.amber < 40 && !has('smithy') && !has('workshop')) return { title: 'gather amber', how: 'Select your boats and right-click the amber patch to send them all there.', progress: r.amber / 40, at: near(amber), select: ['boat'] };
+  if (!has('hall') && war) return raise('hall', 'become a town', 'Choose your town, then Become a town. It unlocks merchant ships, which earn most of your gold, and later the temples.');
+  if (has('hall') && w.fleet(1).filter((q) => q.role === 'trader').length < 2 && war) return { title: 'send out merchants', how: 'Build Merchantmen in the town. They trade between harbours by themselves, and longer trips pay more.', progress: w.fleet(1).filter((q) => q.role === 'trader').length / 2, tab: 'ships', focus: 'trader' };
   const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
   if (war < 4) return { title: 'build your first warships', how: 'Triremes ram. Marine Galleys board. Four of them will hold off a raid.', progress: war / 4, tab: 'ships', focus: war % 2 ? 'boarder' : 'ram' };
   if (!has('workshop')) return raise('workshop', 'build a Workshop', 'It makes Catapult Barges, which knock down harbour walls.');
@@ -24,7 +27,6 @@ export function guide(w: World): Step | null {
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Select your warships and right-click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   if (!has('smithy')) return raise('smithy', 'build a Smithy', 'It sells armour, speed and stronger rams for every ship.');
   if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Choose armour, speed or rams at the Smithy.', tab: 'smithy' };
-  if (!has('hall')) return raise('hall', 'become a town', 'Click Become a town. It unlocks temples, the Sage School and merchant ships.');
   if (!has('war')) return raise('war', 'build a Temple of War', 'Its powers turn battles: a great wave, a healing tide, a war cry and a fair wind.');
   if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'It gives your catapults fire pots and quicklime, and unlocks Fire Siphons.');
   if (war < 14 && full && home.moorage < 3) return raise('moorage', 'make room for more ships', 'Your fleet is at its limit. A Moorage holds four more ships.');

@@ -2,7 +2,7 @@ import type { GameMap } from './map';
 import type { Harbour, Role, Vec } from './types';
 
 /** Something solid in the water, as a box turned by `r`. */
-export interface Solid { x: number; z: number; r: number; w: number; l: number }
+export interface Solid { x: number; z: number; r: number; w: number; l: number; /** Open water that only moored ships may use. */ soft?: boolean }
 /** A place to tie up. Ships line up at `from`, then slide in along `r`. */
 export interface Berth { key: number; harbour: number; x: number; z: number; r: number; from: Vec; small: boolean }
 
@@ -18,6 +18,7 @@ const at = (o: { x: number; z: number }, dir: number, x: number, z: number): Vec
 export function solidsOf(h: Harbour): Solid[] {
   const len = PIER.to - PIER.from, mid = (PIER.to + PIER.from) / 2, px = pierX(h), box = (x: number, z: number, w: number, l: number): Solid => ({ ...at(h, h.dir, x, z), r: h.dir, w, l });
   const out = [box(0, 0, quayWidth(h), 9.5), box(-px, mid, PIER.w, len), box(px, mid, PIER.w, len)];
+  out.push({ ...box(0, mid, px * 2, len - 3), soft: true });
   if (h.big) out.push(box(quayWidth(h) / 2 + 1.5, 7, 7, 14));
   for (const q of h.plots) {
     if (q.what === 'yard') out.push({ x: q.x, z: q.z, r: q.r, w: 10, l: 13 });
@@ -28,8 +29,8 @@ export function solidsOf(h: Harbour): Solid[] {
 
 export function berthsOf(m: GameMap, h: Harbour): Berth[] {
   const out: Berth[] = []; let key = h.id * 1000;
-  const lane = (o: Vec, dir: number, x: number) => { const p = at(o, dir, x, 15.5), from = at(o, dir, x, 37); const b = { key: key++, harbour: h.id, ...p, r: dir + Math.PI, from, small: false }; if (!m.isBlocked(p.x, p.z) && !m.isBlocked(from.x, from.z) && m.clear(from, p)) out.push(b); };
-  const head = (o: Vec, dir: number, x: number, side: number) => { const p = at(o, dir, x, PIER.to + 3.4), from = at(o, dir, x - side * 11, PIER.to + 5); const b = { key: key++, harbour: h.id, ...p, r: dir + side * Math.PI / 2, from, small: true }; if (!m.isBlocked(p.x, p.z) && !m.isBlocked(from.x, from.z)) out.push(b); };
+  const lane = (o: Vec, dir: number, x: number) => { const p = at(o, dir, x, 15.5), from = at(o, dir, x, 37); const b = { key: key++, harbour: h.id, ...p, r: dir + Math.PI, from, small: false }; const mouth = at(o, dir, x, 26); if (m.deep(p) && m.deep(mouth) && !m.isBlocked(from.x, from.z)) out.push(b); };
+  const head = (o: Vec, dir: number, x: number, side: number) => { const p = at(o, dir, x, PIER.to + 3.4), from = at(o, dir, x - side * 11, PIER.to + 5); const b = { key: key++, harbour: h.id, ...p, r: dir + side * Math.PI / 2, from, small: true }; if (m.deep(p) && !m.isBlocked(from.x, from.z)) out.push(b); };
   const px = pierX(h);
   if (px > LANE * 1.7) { lane(h, h.dir, px - LANE); lane(h, h.dir, LANE - px); } else lane(h, h.dir, 0);
   lane(h, h.dir, -px - LANE); if (!h.big) lane(h, h.dir, px + LANE);

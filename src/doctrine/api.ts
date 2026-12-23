@@ -231,6 +231,8 @@ export class RealmView {
   craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); return this.#h.world.craft(this.#h.faction, what); }
   /** Powers from the Temple of War: wrath, mending, fury or wind. */
   call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
+  /** Sells 40 amber for gold. */
+  sell() { return this.#h.world.sell(this.#h.faction); }
   /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
   upgrade(at: HarbourView, what: Upgrade, where?: Vec) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where); }
 }
