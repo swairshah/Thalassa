@@ -133,7 +133,7 @@ export class Game {
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX, y: e.clientY, in: true }; const d = this.drag; if (d) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.k === 'pan') { this.view.goal.yaw -= e.movementX * 0.006; this.view.tiltBias = clamp(this.view.tiltBias + e.movementY * 0.004, -0.5, 0.5); } } this.tip(); });
     c.addEventListener('pointerdown', (e) => {
       if (!this.playing) return; (document.activeElement as HTMLElement)?.blur?.(); c.setPointerCapture(e.pointerId); const at = this.view.ground(e.clientX, e.clientY), right = e.button === 2 || (e.button === 0 && e.ctrlKey), b = { x: e.clientX, y: e.clientY, at, moved: false, shift: e.shiftKey };
-      if (e.button === 1) this.drag = { k: 'pan', ...b }; else if (right) { if (this.mode) this.setMode(null); else this.drag = { k: 'order', ...b }; } else if (this.mode === 'region') this.drag = { k: 'region', ...b }; else if (this.mode) this.target(at, e.clientX, e.clientY, e.shiftKey); else this.drag = { k: 'box', ...b };
+      if (e.button === 1) this.drag = { k: 'pan', ...b }; else if (right) { if (this.mode && !['fight', 'ram', 'board'].includes(this.mode)) this.setMode(null); else { if (this.mode) this.setMode(null); this.drag = { k: 'order', ...b }; } } else if (this.mode === 'region') this.drag = { k: 'region', ...b }; else if (this.mode) this.target(at, e.clientX, e.clientY, e.shiftKey); else this.drag = { k: 'box', ...b };
     });
     c.addEventListener('pointerup', (e) => {
       const d = this.drag; this.drag = null; if (!d) return; const to = this.view.ground(e.clientX, e.clientY);
