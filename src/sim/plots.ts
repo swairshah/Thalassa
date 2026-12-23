@@ -46,6 +46,7 @@ export function coast(m: GameMap, all: Harbour[], p: Vec): { no: string } | { x:
   for (let i = 0; i < 24 && Math.abs(m.h(at.x, at.z) - 0.7) > 0.5; i++) { const s = m.h(at.x, at.z) > 0.7 ? 1.5 : -1.5; at = { x: at.x + Math.sin(r) * s, z: at.z + Math.cos(r) * s }; r = seaward(m, at); }
   const H = (f: number, s: number) => m.h(at.x + Math.sin(r) * f + Math.cos(r) * s, at.z + Math.cos(r) * f - Math.sin(r) * s);
   if (Math.abs(m.h(at.x, at.z) - 0.7) > 0.9) return { no: 'Needs the water’s edge' };
+  if (Math.max(Math.abs(at.x), Math.abs(at.z)) > 425) return { no: 'Too close to the edge of the world' };
   if (all.some((h) => dist(h, at) < SETTLE.apart)) return { no: 'Too close to another harbour' };
   if (Math.max(H(20, 0), H(14, 9), H(14, -9)) > -1) return { no: 'The water here is too shallow' };
   if (Math.min(H(-16, 0), H(-14, 10), H(-14, -10)) < 1) return { no: 'Not enough dry land' };
