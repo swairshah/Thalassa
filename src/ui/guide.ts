@@ -2,14 +2,14 @@ import { civil } from '../sim/defs';
 import { dist, type Building, type Role, type Vec } from '../sim/types';
 import type { World } from '../sim/world';
 
-export interface Step { title: string; how: string; progress?: number; at?: Vec; tab?: 'buildings' | 'ships' | 'smithy' | 'powers'; focus?: Building | Role; select?: Role[]; n?: number }
+export interface Step { title: string; how: string; progress?: number; at?: Vec; tab?: 'buildings' | 'ships' | 'smithy' | 'powers'; focus?: Building | Role; select?: Role[]; ship?: number; n?: number }
 
 /** The next useful thing to do, worked out from the state of the war, so it stays right however the player gets there. */
 export function guide(w: World): Step | null {
   const r = w.realms[1], home = w.harbours.find((h) => h.faction === 1 && h.hq) ?? w.harbours.find((h) => h.faction === 1);
   if (!home) return { title: 'found your first settlement', how: 'Click your settlers, then the coast where you want to live. Fish and amber close by will save your boats a long trip.', at: w.fleet(1).find((s) => s.role === 'trader') ?? w.fleet(1)[0], select: ['trader'] };
   const idle = w.fleet(1).find((s) => s.role === 'boat' && s.orders[0]?.k === 'hold');
-  if (idle) return { title: `give ${idle.name} a job`, how: 'Click the boat, then click fish or amber. It goes back and forth by itself from then on.', select: ['boat'], at: idle };
+  if (idle) return { title: `give ${idle.name} a job`, how: 'Click the boat, then click fish or amber. It goes back and forth by itself from then on.', select: ['boat'], ship: idle.id, at: idle };
   const known = w.shoals.filter((s) => w.known(1, s)), fish = known.filter((s) => s.kind === 'fish'), amber = known.filter((s) => s.kind === 'amber'), boats = w.fleet(1).filter((s) => s.role === 'boat').length, war = w.fleet(1).filter((s) => !civil(s.role) && s.role !== 'scout').length;
   const has = (b: Building) => w.has(1, b), near = (l: Vec[]) => l.slice().sort((a, b) => dist(a, home) - dist(b, home))[0];
   const raise = (b: Building, title: string, how: string): Step => { const works = home.works; return works ? { title, how: 'The builders are at work. You can watch it go up in the town.', progress: 1 - works.t / works.total, tab: 'buildings', focus: works.what } : { title, how, tab: 'buildings', focus: b }; };

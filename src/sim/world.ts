@@ -200,6 +200,11 @@ export class World {
   fleetCap(f: FactionId) { return this.harbours.reduce((n, h) => n + (h.faction === f ? 5 + 4 * h.moorage : 0), 10); }
   /** The best level of a building across a faction's harbours. */
   has(f: FactionId, b: Building) { return this.harbours.reduce((n, h) => (h.faction === f ? Math.max(n, h[b]) : n), 0); }
+  /** Clears the clouds over a place, as if one of your ships had just been there. */
+  unveil(f: FactionId, p: Vec, r: number) {
+    const c = (p.x + 500) / 10, d = (p.z + 500) / 10;
+    for (let j = 0; j < VIS; j++) for (let i = 0; i < VIS; i++) if (Math.hypot(i + 0.5 - c, j + 0.5 - d) < r / 10) { const k = j * VIS + i; this.realms[f].explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
+  }
   known(f: FactionId, s: Shoal) { return this.realms[f].explored[this.cell(s)] === 1; }
   private cell(p: Vec) { return clamp(((p.z + HALF) / VCELL) | 0, 0, VIS - 1) * VIS + clamp(((p.x + HALF) / VCELL) | 0, 0, VIS - 1); }
   income(f: FactionId) {
@@ -255,7 +260,7 @@ export class World {
   canChart(f: FactionId) { return !this.has(f, 'school') ? 'Needs a Sage School' : !this.shoals.some((q) => !this.known(f, q)) ? 'Every bed is charted' : this.afford(f, World.CHART); }
   chart(f: FactionId): Vec | null {
     if (this.canChart(f)) return null; const home = this.harbours.find((q) => q.faction === f && q.hq) ?? this.harbours.find((q) => q.faction === f)!, b = this.shoals.filter((q) => !this.known(f, q)).sort((p, q) => dist(p, home) - dist(q, home))[0]; this.pay(f, World.CHART);
-    const c = (b.x + 500) / 10, d = (b.z + 500) / 10; for (let j = 0; j < VIS; j++) for (let i = 0; i < VIS; i++) if (Math.hypot(i + 0.5 - c, j + 0.5 - d) < 6) { const k = j * VIS + i; this.realms[f].explored[k] = 1; if (f === 1) this.seen[k] = this.time; } return b;
+    this.unveil(f, b, 60); return b;
   }
   upgradeCost(h: Harbour, u: Building): Price | null { return h[u] >= BUILDINGS[u].max ? null : BUILDINGS[u].cost[h[u]]; }
   canRaise(f: FactionId, h: Harbour, u: Building): string | null {

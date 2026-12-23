@@ -121,7 +121,7 @@ export const MISSIONS: Mission[] = [
       // After that raids keep pace with your fleet until Gull Rock is taken, one band at a time.
       const later = (): [Role[], number, number] | null => w.harbours[1].faction !== 3 || mine < 4 || s.band.some((id) => w.get(id)?.alive && w.get(id)!.faction === 3) ? null : [(['ram', 'boarder', 'scout', 'ram', 'boarder'] as Role[]).slice(0, clamp(Math.round(mine / 3), 2, 5)), 0.8, 0.7];
       const RAIDS: [Role[], number, number][] = [[['scout'], 0.6, 0.7], [['scout', 'boarder'], 0.55, 0.4], [['ram', 'scout'], 0.7, 0.7]], raid: (typeof RAIDS)[number] | null = RAIDS[s.raid] ?? later(), fishers = w.fleet(1).filter((q) => civil(q.role));
-      if (h && raid && !s.next && (mine > s.raid || s.raid >= RAIDS.length || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid ? 95 : 25);
+      if (h && raid && !s.next && (mine > s.raid || s.raid >= RAIDS.length || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid >= RAIDS.length ? 190 : s.raid ? 95 : 25);
       if (h && raid && s.next && w.time > s.next && fishers.length) {
         s.raid++; s.next = 0; s.band = []; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
         for (const q of group(w, 3, at, a + Math.PI, raid[0])) { s.band.push(q.id); q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
