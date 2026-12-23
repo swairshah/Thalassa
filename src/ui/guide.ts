@@ -23,6 +23,8 @@ export function guide(w: World): Step | null {
   const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
   if (war < 4) return { title: 'build your first warships', how: 'Triremes ram. Marine Galleys board. Four of them will hold off a raid.', progress: war / 4, tab: 'ships', focus: war % 2 ? 'boarder' : 'ram' };
   if (!has('workshop')) return raise('workshop', 'build a Workshop', 'It makes Catapult Barges, which knock down harbour walls.');
+  if (r.gold > 600 && !has('smithy')) return raise('smithy', 'build a Smithy', 'You have gold to spare. A Smithy sells armour, speed and stronger rams for every ship.');
+  if (r.gold > 600 && r.craft.armour + r.craft.ram + r.craft.speed < 2) return { title: 'strengthen your fleet', how: 'Choose armour, speed or rams at the Smithy. Every ship gets it at once.', tab: 'smithy' };
   const free = w.harbours.filter((h) => h.faction === 0), taken = w.harbours.filter((h) => h.faction === 1).length;
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Select your warships and right-click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   if (!has('smithy')) return raise('smithy', 'build a Smithy', 'It sells armour, speed and stronger rams for every ship.');
