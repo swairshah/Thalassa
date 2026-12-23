@@ -123,7 +123,7 @@ export const MISSIONS: Mission[] = [
       if (h && raid && s.next && w.time > s.next && fishers.length) {
         s.raid++; s.next = 0; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
         for (const q of group(w, 3, at, a + Math.PI, raid[0])) { q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
-        w.emit({ k: 'message', text: raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', tone: 'bad' }); w.emit({ k: 'alarm', x: at.x, z: at.z });
+        w.emit({ k: 'alarm', text: raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', x: at.x, z: at.z });
       }
       if (s.relief < 2 && w.time > 540 && h && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
         s.relief++; const d = h.dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
