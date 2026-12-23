@@ -4,6 +4,7 @@ import { HALF, WORLD } from '../sim/map';
 import { MISSIONS, spawnGroup, startMission, type Mission } from '../sim/missions';
 import { DT, VIS, type Formation, type World } from '../sim/world';
 import { angTo, clamp, dist, type Building, type Craft, type Power, type Price, type FactionId, type Harbour, type Order, type Role, type Ship, type SimEvent, type Vec } from '../sim/types';
+import { repeats, ROOM, survey } from '../sim/plots';
 import { View } from '../render/view';
 import { Audio } from './audio';
 import { API, makeEditor, TEMPLATE } from './editor';
@@ -30,8 +31,8 @@ const WHAT = { gold: 'gold', fish: 'provisions', amber: 'amber' };
 
 /** What the doctrine sheet shows: one assignment, your own orders, or the library. */
 type Sheet = number | 'orders' | 'add' | null;
-type Mode = null | 'fight' | 'board' | 'ram' | 'escort' | 'patrol' | 'region' | 'wrath' | 'mending';
-const MODE_TEXT: Record<Exclude<Mode, null>, string> = { fight: 'Click a place to sail there and fight on the way, or click an enemy', board: 'Click an enemy ship to board it', ram: 'Click an enemy ship to ram it', escort: 'Click a friendly ship to escort', patrol: 'Click where the patrol should turn around', region: 'Drag a circle on the water to mark a region', wrath: 'Click where the wave should break', mending: 'Click among the ships to mend' };
+type Mode = null | 'fight' | 'board' | 'ram' | 'escort' | 'patrol' | 'region' | 'wrath' | 'mending' | 'place';
+const MODE_TEXT: Record<Exclude<Mode, null>, string> = { fight: 'Click a place to sail there and fight on the way, or click an enemy', board: 'Click an enemy ship to board it', ram: 'Click an enemy ship to ram it', escort: 'Click a friendly ship to escort', patrol: 'Click where the patrol should turn around', region: 'Drag a circle on the water to mark a region', wrath: 'Click where the wave should break', mending: 'Click among the ships to mend', place: 'Click where it should stand' };
 
 export class Game {
   w!: World; m!: Mission; rt = new Runtime(); view: View; audio = new Audio();
@@ -39,7 +40,7 @@ export class Game {
   private groups: Record<string, number[]> = {}; private acc = 0; private last = performance.now(); private ui = 0; private g: CanvasRenderingContext2D; private keys = new Set<string>(); private mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
   private drag: { k: 'box' | 'order' | 'region' | 'pan'; x: number; y: number; at: Vec; moved: boolean; shift: boolean } | null = null;
   private pings: { x: number; z: number; c: string; t: number }[] = []; private floats: { x: number; z: number; text: string; c: string; t: number }[] = []; private html = new Map<string, string>(); private ed: ReturnType<typeof makeEditor> | null = null; private lastClick = { t: 0, id: 0 }; private logN = -1; private hinted = { doctrine: false };
-  private tab: Tab = 'buildings'; private pane: 'main' | 'doctrines' = 'main'; private hover = ''; private art = portraits(); private step: Step | null = null; private hoverSite: { h: Harbour; b: Building } | null = null;
+  private tab: Tab = 'buildings'; private pane: 'main' | 'doctrines' = 'main'; private hover = ''; private art = portraits(); private step: Step | null = null; private placing: { h: Harbour; b: Building } | null = null; private hoverSite: { h: Harbour; b: Building; p: { x: number; y: number; z: number } } | null = null;
   private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: { land: HTMLCanvasElement; hatch: HTMLCanvasElement; mask: HTMLCanvasElement; tmp: HTMLCanvasElement };
 
   constructor() {
@@ -152,7 +153,7 @@ export class Game {
       case 'Enter': { e.preventDefault(); $('quill').classList.remove('hide'); this.quill.focus(); break; } case 'KeyL': this.act('pane', {}); break; case 'Backquote': e.preventDefault(); this.editing ? this.closeEditor() : this.act('code', {}); break;
     }
   }
-  private setMode(m: Mode) { this.mode = m; if (m && m !== 'region' && !(m in POWERS)) this.port = null; document.body.classList.toggle('mode', !!m); this.info(); }
+  private setMode(m: Mode) { this.mode = m; if (m !== 'place') this.placing = null; if (m && m !== 'region' && m !== 'place' && !(m in POWERS)) this.port = null; document.body.classList.toggle('mode', !!m); this.info(); }
   private ships() { return [...this.sel].map((i) => this.w.get(i)).filter((s): s is Ship => !!s); }
   private mid(s: Vec[]) { let x = 0, z = 0; for (const q of s) { x += q.x; z += q.z; } const n = s.length || 1; return { x: x / n, z: z / n }; }
   private center() { if (this.sel.size) { const c = this.mid(this.ships()); this.view.look(c.x, c.z); } }
@@ -168,8 +169,8 @@ export class Game {
   /** Opens the part of the town menu that belongs to a building. */
   private visit(h: Harbour, b: Building) { this.sel.clear(); this.port = h.id; this.tab = b === 'yard' && h.yard ? 'ships' : b === 'smithy' && h.smithy ? 'smithy' : b === 'war' && h.war ? 'powers' : 'buildings'; this.audio.play('click'); }
   private siteAt(x: number, y: number) {
-    let best: { h: Harbour; b: Building } | null = null, bd = 46; if (this.view.at.d > 240) return null;
-    for (const h of this.w.harbours) if (h.faction === 1) for (const [b, p] of this.view.sites(h)) { if (!h[b] && h.works?.what !== b) continue; const q = this.view.project(p.x, p.y + 3, p.z), d = q.on ? Math.hypot(q.x - x, q.y - y) : 99; if (d < bd) { bd = d; best = { h, b }; } }
+    let best: Game['hoverSite'] = null, bd = 46; if (this.view.at.d > 240) return null;
+    for (const h of this.w.harbours) if (h.faction === 1) for (const [b, p] of this.view.sites(h)) { if (!h[b] && h.works?.what !== b) continue; const q = this.view.project(p.x, p.y + 3, p.z), d = q.on ? Math.hypot(q.x - x, q.y - y) : 99; if (d < bd) { bd = d; best = { h, b, p }; } }
     return best;
   }
   private order(make: (s: Ship, i: number) => Order | null, q = false) { this.w.order([...this.sel], make, q); this.audio.play('order'); }
@@ -187,6 +188,7 @@ export class Game {
   /** A dragged line faces away from where the ships are coming from. */
   private facing(a: Vec, b: Vec) { const f = Math.atan2(-(b.z - a.z), b.x - a.x), c = this.mid(this.ships()), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; return Math.sin(f) * (m.x - c.x) + Math.cos(f) * (m.z - c.z) > 0; }
   private target(at: Vec, x: number, y: number, q: boolean) {
+    if (this.mode === 'place') { const { h, b } = this.placing!, p = this.view.land(x, y), no = this.w.canRaise(1, h, b), v = survey(this.w.map, this.w.harbours, h, b, p); if (no) this.say(no, 'bad'); else if ('no' in v) return this.say(v.no, 'bad'); else { this.w.upgrade(1, h, b, p); this.audio.play('order'); } return this.setMode(null); }
     const m = this.mode, foe = this.under(x, y, (s) => s.faction !== 1);
     if (m === 'wrath' || m === 'mending') { this.w.call(1, m, at); return this.setMode(null); }
     if (m === 'fight') { const h = this.harbourAt(at); if (foe) { this.order(() => ({ k: 'attack', target: foe.id }), q); this.ping(foe, RED); } else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
@@ -216,7 +218,7 @@ export class Game {
         this.say(`Catapults load ${SHOT_NAME[next].toLowerCase()}`); break;
       }
       case 'pickship': { const id = Number(d.id); if (ev?.shiftKey) this.sel.delete(id); else { this.sel = new Set([id]); } break; } case 'role': this.port = null; this.sel = new Set(this.w.fleet(1).filter((s) => (d.v === 'war' ? !civil(s.role) : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
-      case 'build': if (h && !this.w.build(1, h, d.v as Role)) this.say(this.w.canBuild(1, h, d.v as Role) ?? '', 'bad'); break; case 'cancel': if (h) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) { const no = this.w.canRaise(1, h, d.v as Building); if (no) this.say(no, 'bad'); else { this.w.upgrade(1, h, d.v as Building); this.audio.play('order'); } } break;
+      case 'build': if (h && !this.w.build(1, h, d.v as Role)) this.say(this.w.canBuild(1, h, d.v as Role) ?? '', 'bad'); break; case 'cancel': if (h) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) { const no = this.w.canRaise(1, h, d.v as Building); if (no) this.say(no, 'bad'); else if (!h[d.v as Building] || repeats(d.v as Building)) { this.setMode('place'); this.placing = { h, b: d.v as Building }; this.info(); } else { this.w.upgrade(1, h, d.v as Building); this.audio.play('order'); } } break;
       case 'pane': this.pane = this.pane === 'main' ? 'doctrines' : 'main'; this.show(null); break;
       case 'tab': this.tab = d.v as Tab; break; case 'back': this.port = null; break; case 'halt': if (h) this.w.cancelWorks(h); break;
       case 'craft': { const c = d.v as Craft, no = this.w.canCraft(1, c); if (no) this.say(no, 'bad'); else { this.w.craft(1, c); this.say(`${CRAFTS[c].name} fitted to every ship`, 'good'); this.audio.play('ram', 0.4); } break; }
@@ -363,7 +365,8 @@ export class Game {
   /** One line in the top bar: what a click will do, or what the pointer is on. */
   private info() {
     this.hover = this.mouse.in ? document.elementFromPoint(this.mouse.x, this.mouse.y)?.closest('[data-tip]')?.getAttribute('data-tip') ?? '' : '';
-    let q = this.mode ? `${MODE_TEXT[this.mode]}. Esc cancels.` : esc(this.hover);
+    const v = this.placing && this.mouse.in ? survey(this.w.map, this.w.harbours, this.placing.h, this.placing.b, this.view.land(this.mouse.x, this.mouse.y)) : null;
+    let q = this.placing ? `<b>${BUILDINGS[this.placing.b].name}</b> ${v && 'no' in v ? v.no : 'Click to build here'}. Esc cancels.` : this.mode ? `${MODE_TEXT[this.mode]}. Esc cancels.` : esc(this.hover);
     if (!q && this.mouse.in && !this.drag && this.playing) {
       const s = this.under(this.mouse.x, this.mouse.y, () => true), g = s ? null : this.view.ground(this.mouse.x, this.mouse.y), b = g && this.w.shoals.find((k) => this.w.known(1, k) && dist(k, g) < k.r), h = g && !b && this.harbourAt(g);
       if (s) q = `<b>${esc(s.name)}</b> ${s.cls.name}, hull ${Math.ceil((s.hull / s.maxHull) * 100)}%`; else if (this.hoverSite) q = `<b>${BUILDINGS[this.hoverSite.b].name}</b>`; else if (b) q = `<b>${b.kind === 'amber' ? 'Amber' : 'Fish'}</b> ${Math.floor(b.fish)} left`; else if (h && this.w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) q = `<b>${h.name}</b> ${FACTIONS[h.faction].name}, walls ${Math.ceil((h.hp / h.maxHp) * 100)}%, garrison ${Math.ceil(h.garrison)}`;
@@ -414,9 +417,14 @@ export class Game {
     g.globalAlpha = 1;
     if (this.step?.at) { const p = P(this.step.at, 14), y = p.y - 16 + Math.sin(performance.now() / 200) * 5; if (p.on) { g.beginPath(); g.moveTo(p.x, y); g.lineTo(p.x - 13, y - 19); g.lineTo(p.x - 5, y - 19); g.lineTo(p.x - 5, y - 36); g.lineTo(p.x + 5, y - 36); g.lineTo(p.x + 5, y - 19); g.lineTo(p.x + 13, y - 19); g.closePath(); g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.fillStyle = '#ffce6a'; g.fill(); } }
     if (this.mode === 'wrath' || this.mode === 'mending') circle(this.view.ground(this.mouse.x, this.mouse.y), POWERS[this.mode].radius, this.mode === 'wrath' ? '#9fe0ff' : '#9dffd0', 'rgba(160,225,255,.14)', [10, 7]);
+    if (this.placing && this.mouse.in) {
+      const { h, b } = this.placing, c = this.view.land(this.mouse.x, this.mouse.y), v = survey(w.map, w.harbours, h, b, c), ok = 'r' in v, a = ok ? v.r : h.dir, R = ROOM[b] * 0.86, cs = Math.cos(a), sn = Math.sin(a);
+      const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; g.beginPath(); C.forEach(([ax, az], n) => { const [bx, bz] = C[(n + 1) % 4]; for (let i = 0; i < 6; i++) { const lx = (ax + ((bx - ax) * i) / 6) * R, lz = (az + ((bz - az) * i) / 6) * R, x = c.x + lx * cs + lz * sn, z = c.z - lx * sn + lz * cs, q = this.view.project(x, Math.max(0.5, w.map.h(x, z) + 0.4), z); g.lineTo(q.x, q.y); } });
+      g.closePath(); g.fillStyle = ok ? 'rgba(90,220,120,.3)' : 'rgba(230,60,40,.3)'; g.fill(); g.lineWidth = 3; g.strokeStyle = ok ? '#7dff9c' : '#ff5a3c'; g.stroke();
+    }
     this.hoverSite = this.mouse.in && !this.drag && !this.mode ? this.siteAt(this.mouse.x, this.mouse.y) : null;
-    if (this.hoverSite) { const { h, b } = this.hoverSite, q = new Map(this.view.sites(h)).get(b)!, p = this.view.project(q.x, q.y + 11, q.z); text(BUILDINGS[b].name, p.x, p.y, '#ffe2a6', '700 20px "GFS Neohellenic"'); }
-    for (const h of w.harbours) if (h.faction === 1 && h.works) { const q = new Map(this.view.sites(h)).get(h.works.what), p = q && this.view.project(q.x, q.y + 12, q.z); if (p?.on) { const v = 1 - h.works.t / h.works.total; text(`${BUILDINGS[h.works.what].name}, ${Math.ceil(h.works.t)} s`, p.x, p.y - 8, '#fff3d4'); g.fillStyle = INK; g.fillRect(p.x - 37, p.y - 1, 74, 8); g.fillStyle = GOLD; g.fillRect(p.x - 35, p.y + 1, 70 * v, 4); } }
+    if (this.hoverSite) { const { b, p: q } = this.hoverSite, p = this.view.project(q.x, q.y + 11, q.z); text(BUILDINGS[b].name, p.x, p.y, '#ffe2a6', '700 20px "GFS Neohellenic"'); }
+    for (const h of w.harbours) if (h.faction === 1 && h.works) { const q = h.works.plot ?? h.plots.find((k) => k.what === h.works!.what), p = q && this.view.project(q.x, Math.max(1, w.map.h(q.x, q.z)) + 12, q.z); if (p?.on) { const v = 1 - h.works.t / h.works.total; text(`${BUILDINGS[h.works.what].name}, ${Math.ceil(h.works.t)} s`, p.x, p.y - 8, '#fff3d4'); g.fillStyle = INK; g.fillRect(p.x - 37, p.y - 1, 74, 8); g.fillStyle = GOLD; g.fillRect(p.x - 35, p.y + 1, 70 * v, 4); } }
     const stroke = (x0: number, y0: number, x1: number, y1: number, col: string, wd: number) => { g.lineCap = 'round'; g.strokeStyle = INK; g.globalAlpha = 0.8; g.lineWidth = wd + 3; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = wd; g.stroke(); };
     // Courses are inked as dashes that bow slightly, ending in the emblem of the order.
     g.globalAlpha = 1; const drawn = new Set<string>(), EMBLEM: Record<string, string> = { attack: 'fight', assault: 'fight', board: 'board', ram: 'ram', escort: 'escort', patrol: 'patrol', repair: 'repair', move: '', fish: '' }; void VIOLET;

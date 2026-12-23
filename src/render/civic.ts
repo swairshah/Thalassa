@@ -19,7 +19,7 @@ export function civic(k: Kit, what: Building, l: Lot, colour: number) {
   const gable = (w: number, rise: number, x: number, y: number, z: number, c: number) => { for (const e of [-1, 1]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(e > 0 ? [-w / 2, 0, 0, w / 2, 0, 0, 0, rise, 0] : [w / 2, 0, 0, -w / 2, 0, 0, 0, rise, 0], 3)); g.computeVertexNormals(); as(1).add(g, c, L(x, y, z * e), rot); } };
   const door = (x: number, y: number, z: number, w: number, h: number) => box(0, w, h, 0.12, 0x2a1d14, x, y + h / 2, z);
   const [w, d] = PLOT[what] ?? [8, 8];
-  box(3, w, 2.4, d, DARK, 0, -0.9, 0); box(3, w - 0.5, 0.2, d - 0.5, STONE, 0, 0.36, 0);
+  if (what !== 'moorage') { box(3, w, 2.4, d, DARK, 0, -0.9, 0); box(3, w - 0.5, 0.2, d - 0.5, STONE, 0, 0.36, 0); }
   if (what === 'workshop') {
     box(1, 5, 4.4, 7.4, 0xe2d3b4, -2.5, 2.4, 0); gable(5, 1.5, -2.5, 4.6, 3.68, 0xe2d3b4); roof(5, 7.4, 1.5, -2.5, 4.65, 0); door(-2.5, 0.4, 3.76, 2.2, 2.9);
     // A catapult under construction in the open yard.
@@ -50,6 +50,8 @@ export function civic(k: Kit, what: Building, l: Lot, colour: number) {
   // Quayside works are modelled with the harbour itself. These stand in for them in the build menu.
   else if (what === 'yard') {
     box(3, 8.4, 0.5, 9, DARK, 0, 0.4, 0); for (const e of [-3.6, 3.6]) for (let i = 0; i < 4; i++) column(e, -3.6 + i * 2.4, 0.5, 3.6); roof(8, 8.6, 1.9, 0, 4.2, -0.2); as(4); for (let i = 0; i < 9; i++) for (const e of [-1, 1]) k.rod(L(0, 1, -3 + i * 0.95), L(e * 1.7 * Math.sin(0.5 + i * 0.27), 2.7, -3 + i * 0.95), 0.11, 0xb58a58); k.rod(L(0, 1, -3.6), L(0, 1.2, 5.4), 0.2, WOOD);
+  } else if (what === 'moorage') {
+    for (const e of [-1, 1]) for (let q = 0; q < 4; q++) as(3).rod(L(e * 3.1, -5, -3.6 + q * 3.2), L(e * 3.1, 3.8, -3.6 + q * 3.2), 0.32, CREAM, 0.27, 9); box(4, 6, 0.3, 4, WOOD, 0, 0.6, -4); roof(6.6, 11.2, 1.7, 0, 4.1, 1.2); box(0, 1.7, 1.1, 0.1, colour, 0, 4.3, 7);
   } else if (what === 'market') {
     for (let i = 0; i < 3; i++) { const x = (i - 1) * 3.2, z = i % 2 ? 1.2 : -0.8; as(4); for (const a of [-1.2, 1.2]) for (const b of [-1, 1]) k.rod(L(x + a, 0.4, z + b), L(x + a, b > 0 ? 2.6 : 3.2, z + b), 0.09, WOOD); box(4, 2.2, 0.9, 1, WOOD, x, 0.9, z + 0.4); for (let q = 0; q < 6; q++) as(0).box(0.46, 0.08, 2.7, q % 2 ? 0xf4ead6 : i % 2 ? 0x2f6f88 : colour, L(x - 1.15 + q * 0.46, 2.95, z), [0.26, l.r, 0]); for (let q = 0; q < 5; q++) as(0).add(new THREE.SphereGeometry(0.24, 8, 6), [0xd8662a, 0x8aa544, 0xe2b254][q % 3], L(x - 0.8 + q * 0.4, 1.5, z + 0.5)); }
   } else if (what === 'tower') {

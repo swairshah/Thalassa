@@ -1,5 +1,5 @@
-import { civic, moorage, PLOT, scaffold, type Lot } from './civic';
-import type { Building } from '../sim/types';
+import { civic, PLOT, scaffold } from './civic';
+import { ROOM, SHORE } from '../sim/plots';
 import * as THREE from 'three';
 import { fbm, Rng } from '../sim/rng';
 import { FACTIONS } from '../sim/defs';
@@ -151,55 +151,24 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   for (const e of [-1, 1]) for (let i = 0; i < 3; i++) if (rng.next() < 0.8) skiff(e * qw * 0.3 + (i % 2 ? 3.1 : -3.1), 9 + i * 5, rng.range(-0.15, 0.15), rng.pick([0x3a6f8c, 0x8c4a34, 0xb89a68, 0x4c6b52]));
   // Cargo on the quay.
   for (let i = 0; i < (h.hq ? 22 : 13); i++) { const x = rng.range(-qw / 2 + 2, qw / 2 - 2), z = rng.range(-3.4, 2.6); if (rng.next() < 0.45) as(4).box(0.95, 0.85, 0.95, [0x9a7a50, 0x86683f, 0xa88a5c][i % 3], [x, 2.75, z], [0, rng.next() * 3, 0]); else { k.surface = 0; for (let q = 0; q < 3; q++) k.add(new THREE.LatheGeometry([[0, 0], [0.12, 0], [0.31, 0.5], [0.28, 0.78], [0.12, 0.95], [0.17, 1.1]].map(([a, b]) => new THREE.Vector2(a, b)), 8), [0xb8663e, 0xa8583a, 0xc98a5c][q], [x + q * 0.55, 2.3, z + (q % 2) * 0.45]); } }
-  for (let i = 0; i < h.market * 3; i++) { const x = -qw / 2 + 4 + i * 3.7; as(4); for (const a of [-1.2, 1.2]) for (const b of [-1.9, -3.9]) k.rod([x + a, 2.2, b], [x + a, b < -3 ? 4.7 : 4.1, b], 0.07, 0x6b5238); k.box(2.2, 0.8, 0.9, 0x8a6a45, [x, 2.7, -2.4]); k.surface = 0; for (let q = 0; q < 6; q++) k.box(0.47, 0.07, 2.6, q % 2 ? 0xf0e4c8 : i % 2 ? f.secondary : f.primary, [x - 1.17 + q * 0.47, 4.4, -2.9], [0.28, 0, 0]); for (let q = 0; q < 6; q++) k.add(new THREE.SphereGeometry(0.17, 6, 5), [0xd98a2a, 0x8fa63c, 0xa8382c][q % 3], [x - 0.8 + q * 0.32, 3.2, -2.3 - (q % 2) * 0.3]); }
-  for (let i = 0; i < h.yard * 2; i++) { const x = qw / 2 + 5.5 + i * 6.6, y = Math.max(1, gy(x, -5)); for (const e of [-1, 1]) for (let q = 0; q < 5; q++) as(3).rod([x + e * 2.9, y - 1, 1.5 - q * 3.4], [x + e * 2.9, y + 3.7, 1.5 - q * 3.4], 0.36, 0xd9cdb2, 0.31, 9); as(3).box(6, 0.4, 15, DARK, [x, y - 0.1, -5]); as(1).box(6.2, 4, 0.4, 0xe4d8bc, [x, y + 1.8, -12.4]); k.roof(6.2, 15.6, 2, 0, rng.pick(ROOF), [x, y + 3.85, -5.2]); as(4); for (let q = 0; q < 6; q++) k.tube([[x - 1.3, y + 1.9, -1 - q * 1.5], [x, y + 0.3, -1 - q * 1.5], [x + 1.3, y + 1.9, -1 - q * 1.5]], 0.09, 0xa8865a, 8); k.box(0.2, 0.25, 9.5, 0x8a6a45, [x, y + 0.4, -4.8]); pads.push({ x, z: -5, w: 6, d: 15, r: 0 }); }
-
-  // Each civic building keeps its own plot, so the town plan does not move as it grows.
-  const sites: Partial<Record<Building, Lot>> = { war: { x: 0, z: -30, y: gy(0, -30) - 0.4, r: 0 } }, taken: [number, number][] = [[0, -30]];
-  for (const what of ['workshop', 'smithy', 'sea', 'school'] as Building[]) {
-    let best: Lot | null = null, score = Infinity;
-    for (let R = 19; R < 58; R += 3) for (let a = -1.3; a <= 1.3; a += 0.13) {
-      const x = Math.sin(a) * R * 1.12, z = 1 - Math.cos(a) * R; if (z > -13 || (x > qw / 2 - 4 && z > -22)) continue;
-      const q = [gy(x, z), gy(x + 5, z), gy(x - 5, z), gy(x, z + 5), gy(x, z - 5)], lo = Math.min(...q), hi = Math.max(...q); if (lo < 1.4) continue;
-      if (taken.some(([u, v], i) => Math.hypot(u - x, v - z) < (i ? 15 : 17))) continue;
-      const v = R + (hi - lo) * 7; if (v < score) { score = v; best = { x, z, y: (lo + hi) / 2, r: -a * 0.55 }; }
-    }
-    if (best) { sites[what] = best; taken.push([best.x, best.z]); }
+  // Every building stands on the plot the player chose for it.
+  const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
+  for (const l of lots) {
+    const [w, d] = PLOT[l.what] ?? [8, 8]; if (!SHORE.has(l.what)) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
+    if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary);
   }
-  for (const [what, l] of Object.entries(sites) as [Building, Lot][]) {
-    const [w, d] = PLOT[what]!; if (what !== 'war' && h[what]) civic(k, what, l, f.primary);
-    if (h[what] || h.works?.what === what) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
-  }
-  const bay = Math.min(6.7, (qw * 0.6 - 4.6) / 3); moorage(k, h.moorage, f.primary, bay);
-  Object.assign(sites, { moorage: { x: 0, z: 10, y: 1.6, r: 0 }, yard: { x: qw / 2 + 9, z: -5, y: Math.max(1, gy(qw / 2 + 9, -5)), r: 0 }, market: { x: -qw / 2 + 8, z: -2, y: 2.2, r: 0 }, tower: { x: -qw / 2 - 3.5, z: -4, y: Math.max(0, gy(-qw / 2 - 3.5, -4)), r: 0 } });
-  if (h.works) { const [w, d] = PLOT[h.works.what] ?? [8, 8]; scaffold(k, sites[h.works.what] ?? sites.yard!, w, d); }
 
   // Streets run in arcs behind the quay, with houses facing the water.
   const want = (h.hq ? 40 : 17) + h.market * 8; let n = 0;
   for (let ring = 0; ring < 8 && n < want; ring++) { const R = 13.5 + ring * 7.6, step = 6.7 / R; for (let a = -1.42 + (ring % 2) * step * 0.5; a < 1.42 && n < want; a += step) {
     const A = a + rng.range(-0.05, 0.05) * (8 / R), rr = R + rng.range(-0.7, 0.7), x = Math.sin(A) * rr * 1.12, z = 1 - Math.cos(A) * rr, y = gy(x, z);
-    if (y < 1.7 || y > 26 || Math.abs(gy(x + 2, z) - gy(x - 2, z)) > 3 || Math.abs(gy(x, z + 2) - gy(x, z - 2)) > 3.2 || taken.some(([u, v], i) => Math.abs(x - u) < (i ? 9 : 10) && Math.abs(z - v) < (i ? 9 : 13)) || (z > -9 && Math.abs(x) < qw / 2 + 5) || (h.yard && x > qw / 2 && x < qw / 2 + 4 + h.yard * 13.2 && z > -16) || rng.next() < 0.1) continue;
+    if (y < 1.7 || y > 26 || Math.abs(gy(x + 2, z) - gy(x - 2, z)) > 3 || Math.abs(gy(x, z + 2) - gy(x, z - 2)) > 3.2 || lots.some((l) => Math.hypot(x - l.x, z - l.z) < ROOM[l.what] + 3.4) || (z > -9 && Math.abs(x) < qw / 2 + 5) || (h.yard && x > qw / 2 && x < qw / 2 + 4 + h.yard * 13.2 && z > -16) || rng.next() < 0.1) continue;
     house(x, z, -A * 0.75 + rng.range(-0.12, 0.12)); n++; } }
 
-  if (h.war) {
-    const y = gy(0, -30) - 0.4, W = 11, D = 18, Z = -30, B = y + 2.1; as(3);
-    for (let i = 0; i < 4; i++) k.box(W + 4 - i, 0.55, D + 4 - i, 0xe9e1cf, [0, y + 0.27 + i * 0.55, Z]);
-    k.box(W - 4.4, 6.2, D - 6, 0xa04030, [0, B + 3, Z]); k.surface = 0; k.box(1.9, 4.2, 0.2, 0x4a2c1c, [0, B + 2.1, Z + D / 2 - 2.95]);
-    const col = (x: number, z: number) => { const pts = [[0.62, 0], [0.62, 0.16], [0.5, 0.24], [0.5, 2.2], [0.41, 5.5], [0.44, 5.6], [0.64, 5.86], [0.64, 5.9]].map(([a, b]) => new THREE.Vector2(a, b)), g = new THREE.LatheGeometry(pts, 20), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = p.getY(i); if (v > 0.2 && v < 5.55) { const q = Math.round(((Math.atan2(p.getX(i), p.getZ(i)) + 7) / 6.2832) * 20) % 2 ? 1 : 0.88; p.setX(i, p.getX(i) * q); p.setZ(i, p.getZ(i) * q); } } g.computeVertexNormals(); k.surface = 0; k.add(g, 0xf4eee0, [x, B, z]); k.box(1.36, 0.24, 1.36, 0xf4eee0, [x, B + 6, z]); };
-    for (let i = 0; i < 6; i++) for (const e of [-1, 1]) col(-W / 2 + 0.8 + (i * (W - 1.6)) / 5, Z + e * (D / 2 - 0.8)); for (let i = 1; i < 9; i++) for (const e of [-1, 1]) col(e * (W / 2 - 0.8), Z - D / 2 + 0.8 + (i * (D - 1.6)) / 9);
-    k.surface = 0; k.box(W + 0.2, 0.62, D + 0.2, 0xf1e9d8, [0, B + 6.42, Z]); k.box(W, 0.68, D, 0x2f5878, [0, B + 7.05, Z]); for (let i = 0; i < 12; i++) for (const e of [-1, 1]) k.box(0.42, 0.7, 0.16, 0xf4eee0, [-W / 2 + 0.4 + (i * (W - 0.8)) / 11, B + 7.05, Z + e * (D / 2 + 0.04)]); for (let i = 0; i < 19; i++) for (const e of [-1, 1]) k.box(0.16, 0.7, 0.42, 0xf4eee0, [e * (W / 2 + 0.04), B + 7.05, Z - D / 2 + 0.4 + (i * (D - 0.8)) / 18]);
-    k.box(W + 1.3, 0.3, D + 1.3, 0xf1e9d8, [0, B + 7.55, Z]); for (const e of [-1, 1]) { const g = new THREE.BufferGeometry(), q = e * (D / 2 - 0.15); g.setAttribute('position', new THREE.Float32BufferAttribute(e > 0 ? [-W / 2, 0, q, W / 2, 0, q, 0, 2.7, q] : [W / 2, 0, q, -W / 2, 0, q, 0, 2.7, q], 3)); g.computeVertexNormals(); k.add(g, f.primary, [0, B + 7.7, Z]); for (const a of [-1, 1]) k.rod([a * (W / 2 + 0.5), B + 7.75, Z + e * (D / 2 + 0.35)], [0, B + 10.6, Z + e * (D / 2 + 0.35)], 0.17, 0xf1e9d8); k.add(new THREE.SphereGeometry(0.62, 12, 8), 0xe5b84a, [0, B + 8.7, Z + q], [0, 0, 0], [1, 1, 0.3]); for (const a of [-2, -1, 1, 2]) k.add(new THREE.CapsuleGeometry(0.2, 0.9 - Math.abs(a) * 0.2, 3, 7), 0xf0e6cf, [a * 1.25, B + 8.45 - Math.abs(a) * 0.12, Z + q + e * 0.05], [0, 0, a * -0.18]); for (const a of [-1, 0, 1]) k.add(new THREE.ConeGeometry(0.26, 0.95, 7), 0xe5b84a, [a * (W / 2 + 0.5), B + (a ? 8.3 : 11.1), Z + e * (D / 2 + 0.3)]); }
-    k.roof(W, D, 2.95, 0, 0xb85c3e, [0, B + 7.72, Z], 0, 0.6); pads.push({ x: 0, z: Z, w: W + 4, d: D + 4, r: 0 });
-    // Statue and brazier in the square.
-    const py = gy(0, -13); as(3).box(2.2, 2, 2.2, 0xd9ceb4, [0, py + 0.9, -14]); k.surface = 0; k.add(new THREE.CapsuleGeometry(0.44, 1.7, 4, 10), 0xc99a42, [0, py + 3.4, -14]).add(new THREE.SphereGeometry(0.33, 10, 8), 0xc99a42, [0, py + 4.95, -14]).rod([0.4, py + 4, -14], [1, py + 5.4, -13.6], 0.13, 0xc99a42).rod([1, py + 2.4, -13.6], [1, py + 6.6, -13.6], 0.05, 0x7a5a2c); k.add(new THREE.CylinderGeometry(0.7, 0.7, 0.12, 16).rotateX(1.57), 0xd9ac52, [-0.55, py + 3.4, -13.5]);
-  }
-
   // Tapered towers with a fighting platform, joined by a curtain wall.
-  const tops: THREE.Vector3[] = [], towers = Math.max(1, h.tower);
-  const wallTo = (x0: number, z0: number, x1: number, z1: number) => { const len = Math.hypot(x1 - x0, z1 - z0), m = Math.ceil(len / 3), r = Math.atan2(x1 - x0, z1 - z0); for (let i = 0; i < m; i++) { const t = (i + 0.5) / m, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = gy(x, z); if (y < -0.5) continue; as(3).box(1.5, 6, len / m + 0.1, STONE, [x, y + 1.4, z], [0, r, 0]); k.box(0.5, 0.75, len / m * 0.55, STONE, [x + Math.cos(r) * -0.5, y + 4.7, z + Math.sin(r) * 0.5], [0, r, 0]); } };
-  for (const e of h.hq ? [-1, 1] : []) { const x = e * (qw / 2 + 3.5); if (e < 0 || !h.yard) wallTo(x, -5, e * (qw / 2 + 22), -13); }
-  for (let i = 0; i < towers; i++) {
-    const x = i === 0 ? -qw / 2 - 3.5 : i === 1 ? qw / 2 + 3.2 : i === 2 ? -qw / 2 - 22 : qw / 2 + 22, z = i === 2 ? -13 : i === 3 ? -22 : i === 1 && h.yard ? 1 : -4, y = Math.max(0, gy(x, z)) - 2, t = (ruined ? 7 : 16) + (h.tower ? 0 : -6), g = new THREE.CylinderGeometry(4.15, 4.9, t, 4, 1).rotateY(Math.PI / 4);
+  const tops: THREE.Vector3[] = [], forts = lots.filter((l) => l.what === 'tower' && !l.busy);
+  for (const { x, z } of forts) {
+    const y = Math.max(0, gy(x, z)) - 2, t = ruined ? 7 : 14, g = new THREE.CylinderGeometry(4.15, 4.9, t, 4, 1).rotateY(Math.PI / 4);
     as(3).add(g.toNonIndexed(), STONE, [x, y + t / 2, z]); k.box(7.4, 1.6, 7.4, DARK, [x, y + 1.6, z]); pads.push({ x, z, w: 7.4, d: 7.4, r: 0 });
     if (!ruined) {
       as(4); for (let a = 0; a < 5; a++) for (const e of [-1, 1]) { k.box(0.28, 0.34, 7.6, 0x6b4e33, [x + (a - 2) * 1.5, y + t - 0.35, z]); void e; } as(3).box(7.3, 0.55, 7.3, 0xd3c8b0, [x, y + t + 0.05, z]);
@@ -227,6 +196,5 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 8.6, 6), tint(env, new THREE.MeshStandardMaterial({ color: 0x5f452c }), { key: 'pole' })); pole.position.set(t.x, t.y + 4, t.z);
     g.add(flag, pole);
   }
-  g.userData.sites = sites;
   return g;
 }

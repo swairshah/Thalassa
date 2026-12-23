@@ -112,11 +112,17 @@ export class View {
     const v = new THREE.Vector3((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5).unproject(this.cam).sub(this.cam.position).normalize(), o = this.cam.position, t = v.y < -0.01 ? -o.y / v.y : 2000;
     return { x: clamp(o.x + v.x * t, -495, 495), z: clamp(o.z + v.z * t, -495, 495) };
   }
-  /** Half-width of a ship including its oars' inner sweep, for waterline marks. */
-  /** Where each building of a harbour stands, or would stand. */
-  sites(h: Harbour): [Building, { x: number; y: number; z: number }][] {
-    const c = Math.cos(h.dir), s = Math.sin(h.dir); return Object.entries((this.towns[h.id]?.g.userData.sites ?? {}) as Record<Building, { x: number; y: number; z: number }>).map(([b, l]) => [b as Building, { x: h.x + l.x * c + l.z * s, y: l.y, z: h.z - l.x * s + l.z * c }]);
+  /** The spot under a screen point, on the hillside where there is one. */
+  land(px: number, py: number): Vec {
+    const v = new THREE.Vector3((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5).unproject(this.cam).sub(this.cam.position).normalize(), o = this.cam.position;
+    if (v.y < -0.01) for (let t = Math.max(0, (60 - o.y) / v.y), end = -o.y / v.y; t < end; t += 0.8) { const x = o.x + v.x * t, z = o.z + v.z * t; if (this.w.map.h(x, z) >= o.y + v.y * t) return { x, z }; }
+    return this.ground(px, py);
   }
+  /** Where each building of a harbour stands. */
+  sites(h: Harbour): [Building, { x: number; y: number; z: number }][] {
+    return h.plots.map((q) => [q.what, { x: q.x, y: Math.max(1, this.w.map.h(q.x, q.z)), z: q.z }]);
+  }
+  /** Half-width of a ship including its oars' inner sweep, for waterline marks. */
   beamOf(id: number) { return this.ships.get(id)?.model?.beam ?? 6; }
   heightOf(id: number) { return this.ships.get(id)?.root.position.y ?? 0; }
 
@@ -256,7 +262,7 @@ export class View {
 
   private stepTowns(dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
     this.w.harbours.forEach((h, i) => {
-      const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, ruined].join(), t = this.towns[i];
+      const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, h.plots.map((q) => q.id).join('.'), ruined].join(), t = this.towns[i];
       if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
       const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
