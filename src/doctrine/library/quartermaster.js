@@ -22,7 +22,7 @@ export default {
       .sort((a, b) => a.fill - b.fill);
 
     // The town comes first: each step opens up the next.
-    const town = ['yard', 'moorage', 'workshop', 'smithy', 'tower', 'hall', 'sea', 'market', 'war', 'school', 'yard', 'moorage', 'tower'];
+    const town = ['yard', 'hall', 'moorage', 'workshop', 'smithy', 'tower', 'sea', 'market', 'war', 'school', 'yard', 'moorage', 'tower'];
     const home = realm.harbours.find((h) => h.capital) ?? realm.harbours[0];
     const seen = {};
     if (home && !home.building && have('boat') >= Math.min(3, params.boats)) for (const what of town) {

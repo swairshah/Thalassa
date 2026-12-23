@@ -5,7 +5,7 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 
 function open() {
   const win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1100, minHeight: 700, backgroundColor: '#0b1216', show: false, title: 'Thalassa',
+    width: 1440, height: 900, minWidth: 1100, minHeight: 700, autoHideMenuBar: true, backgroundColor: '#0b1216', show: false, title: 'Thalassa',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
@@ -16,7 +16,7 @@ function open() {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' }, { role: 'editMenu' },
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []), { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'togglefullscreen' }, { role: 'toggleDevTools' }] }, { role: 'windowMenu' },
   ]));
   open();
