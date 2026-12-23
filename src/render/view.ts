@@ -261,6 +261,7 @@ export class View {
   }
 
   private stepTowns(dt: number, fires: { x: number; y: number; z: number; p: number }[]) {
+    while (this.towns.length < this.w.harbours.length) this.towns.push({ key: '', g: new THREE.Group() });
     this.w.harbours.forEach((h, i) => {
       const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, h.plots.map((q) => q.id).join('.'), ruined].join(), t = this.towns[i];
       if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
@@ -278,7 +279,7 @@ export class View {
     this.chests.count = n; this.chests.instanceMatrix.needsUpdate = true; n = 0;
     const spots = [...w.shoals.filter((s) => s.kind === 'fish').map((s) => ({ x: s.x, z: s.z, k: 7 })), ...w.harbours.map((h) => ({ x: h.dock.x, z: h.dock.z, k: 3 }))];
     for (const s of spots) { if (!w.visible(1, s.x, s.z)) continue; for (let i = 0; i < s.k && n < 60; i++) { const a = t * (0.32 + (i % 3) * 0.06) + i * 2.2, r = 9 + ((i * 5) % 14), y = 12 + (i % 4) * 4 + Math.sin(t * 0.7 + i) * 2, flap = Math.sin(t * 7 + i * 2) > -0.2 ? 1 + Math.sin(t * 11 + i) * 1.6 : 0.4; this.gulls.setMatrixAt(n++, this.m.compose(this.p.set(s.x + Math.sin(a) * r, y, s.z + Math.cos(a) * r), this.q.setFromAxisAngle(this.up, a + Math.PI / 2), this.s.set(1, flap, 1))); } }
-    this.lumps.count = 0; for (const s of w.shoals) if (s.kind === 'amber' && w.known(1, s)) for (let i = 0; i < 26; i++) { const q = i * 2.4, r = 2 + Math.sqrt(i) * 2.5; if (i > 25 * (s.fish / 500) + 2) break; const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r; this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, env.wave(x, z) + 0.12, z), this.q.setFromEuler(new THREE.Euler(i, i * 2 + t * 0.15, Math.sin(t + i) * 0.3)), this.s.setScalar(0.75 + (i % 4) * 0.28))); } this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
+    this.lumps.count = 0; for (const s of w.shoals) if (s.kind === 'amber' && w.known(1, s)) for (let i = 0; i < 26; i++) { const q = i * 2.4, r = 1 + Math.sqrt(i) * 1.7; if (i > 25 * (s.fish / 500) + 2) break; const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r; this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, Math.max(env.wave(x, z), w.map.h(x, z)) + 0.2, z), this.q.setFromEuler(new THREE.Euler(i, i * 2 + t * 0.15, Math.sin(t + i) * 0.3)), this.s.setScalar(0.75 + (i % 4) * 0.28))); } this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
     for (const s of w.shoals) if (s.kind === 'fish' && w.visible(1, s.x, s.z) && Math.random() < 0.1 * Math.min(1, s.fish / 200)) { const a = Math.random() * 6.3, r = Math.random() * 15; this.fx.splash(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0.12); this.wake.stamp(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r, 0, 3, 3, 0.5); }
     this.s.set(1, 1, 1); this.gulls.count = n; this.gulls.instanceMatrix.needsUpdate = true;
   }

@@ -1,6 +1,6 @@
+import { coast } from '../sim/plots';
 import type { World } from '../sim/world';
 import { civil } from '../sim/defs';
-import { hold } from '../sim/world';
 import { dist, type FactionId, type Order, type Ship, type SimEvent, type Vec } from '../sim/types';
 import { Fleet, HarbourView, RealmView, RegionView, Unit, view, WorldView, type Host } from './api';
 import { compile, DoctrineError, locate, resetBudget, type Hooks, type ParamDef } from './compile';
@@ -213,7 +213,7 @@ export class Runtime {
       case 'move': {
         const near = dist(s, o);
         if (near < 9 && (o.face === undefined || Math.abs(Math.sin((o.face - s.h) / 2)) < 0.1 || s.orders.length > 1)) { s.post = { x: o.x, z: o.z }; return done(); }
-        if (o.attack) { const t = foe(Math.max(70, (s.cls.weapons[0]?.range ?? 0) * 1.1)); if (t) { helm(s.cls.ram >= 1 && s.stamina > 0.3 ? { k: 'ram', target: t.id } : { k: 'engage', target: t.id }); return; } }
+        if (o.attack) { const t = foe(Math.max(70, (w.arms(s)[0]?.range ?? 0) * 1.1)); if (t) { helm(s.cls.ram >= 1 && s.stamina > 0.3 ? { k: 'ram', target: t.id } : { k: 'engage', target: t.id }); return; } }
         if (o.cap && !s.helm) s.speedCap = o.cap;
         return helm({ k: 'move', x: o.x, z: o.z, arrive: 6, face: o.face });
       }
@@ -226,7 +226,7 @@ export class Runtime {
       case 'escort': { const t = w.get(o.target); if (!t) return done(); s.post = { x: t.x, z: t.z }; return helm({ k: 'keep', target: t.id, dist: 24 }); }
       case 'repair': {
         const h = w.harbours[o.harbour];
-        if (h.faction !== s.faction || (s.docked && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
+        if (h.faction !== s.faction || (s.docked && !s.refit && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
         return helm({ k: 'dock', harbour: h.id });
       }
       case 'assault': case 'bombard': {
@@ -244,9 +244,10 @@ export class Runtime {
       case 'fish': {
         // Gather until full, unload at the nearest dock, go back.
         const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed) return done();
-        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= hold(s.role) - 0.5), home = w.harbours.filter((h) => h.faction === s.faction).sort((a, b) => dist(a.dock, s) - dist(b.dock, s))[0];
+        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= w.hold(s) - 0.5), home = w.port(s.faction, s);
         return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
       }
+      case 'settle': { const no = w.canSettle(s.faction, s, o); if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); } const c = coast(w.map, w.harbours, o); if ('no' in c) return done(); if (dist(s, c.dock) < 14) { w.settle(s.faction, s, o); return; } return helm({ k: 'move', ...c.dock, arrive: 8 }); }
       case 'hold': s.post = { x: s.x, z: s.z }; return helm({ k: 'hold' });
     }
   }

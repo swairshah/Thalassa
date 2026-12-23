@@ -12,7 +12,7 @@ export function guide(w: World): Step | null {
   const raise = (b: Building, title: string, how: string): Step => { const works = home.works; return works ? { title, how: 'The builders are at work. You can watch it go up in the town.', progress: 1 - works.t / works.total, tab: 'buildings', focus: works.what } : { title, how, tab: 'buildings', focus: b }; };
   if (!has('yard') && !fish.length) return { title: 'find fish', how: 'Your boats are searching. Send the scout too: click it, then right-click the dark water.', select: ['scout'], at: home.dock };
   if (!has('yard')) return raise('yard', 'build a Shipyard', 'Click your town, then the Shipyard. It lets you build warships.');
-  if (!amber.length) return { title: 'find amber', how: 'Amber lies in golden patches on the water. Send the scout into the dark to look for it.', select: ['scout'] };
+  if (!amber.length) return { title: 'find amber', how: 'Amber washes up on beaches. Send the scout into the dark to look for it.', select: ['scout'] };
   if (boats < (war < 2 && !has('workshop') ? 5 : 2)) return { title: 'put more boats to work', how: 'Build Fishing Boats in the town. They gather fish and amber by themselves.', progress: boats / 5, tab: 'ships', focus: 'boat' };
   if (r.amber < 40 && !has('smithy') && !has('workshop')) return { title: 'gather amber', how: 'Select your boats and right-click the amber patch to send them all there.', progress: r.amber / 40, at: near(amber), select: ['boat'] };
   const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
@@ -22,6 +22,7 @@ export function guide(w: World): Step | null {
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Select your warships and right-click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   if (!has('smithy')) return raise('smithy', 'build a Smithy', 'It sells armour, speed and stronger rams for every ship.');
   if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Choose armour, speed or rams at the Smithy.', tab: 'smithy' };
+  if (!has('hall')) return raise('hall', 'become a town', 'Click Become a town. It unlocks temples, the Sage School and merchant ships.');
   if (!has('war')) return raise('war', 'build a Temple of War', 'Its powers turn battles: a great wave, a healing tide, a war cry and a fair wind.');
   if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'It gives your catapults fire pots and quicklime, and unlocks Fire Siphons.');
   if (war < 14 && full && home.moorage < 3) return raise('moorage', 'make room for more ships', 'Your fleet is at its limit. A Moorage holds four more ships.');

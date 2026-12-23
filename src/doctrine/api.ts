@@ -1,6 +1,6 @@
-import { BUILDABLE, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, type Upgrade } from '../sim/defs';
-import { hold, TOWER_DOWN, type World } from '../sim/world';
-import { angTo, clamp, dist, type Craft, type FactionId, type Guns, type Power, type Harbour, type Helm, type Region, type Role, type Ship, type Vec } from '../sim/types';
+import { BUILDABLE, BUILDINGS, civil, CLASSES, CRAFTS, GEAR, POWERS, type Upgrade } from '../sim/defs';
+import { TOWER_DOWN, type World } from '../sim/world';
+import { angTo, clamp, dist, type Craft, type Gear, type FactionId, type Guns, type Power, type Harbour, type Helm, type Region, type Role, type Ship, type Vec } from '../sim/types';
 
 export interface Host {
   world: World;
@@ -97,13 +97,20 @@ export class Unit {
   get marines() { return this.#s.crew * this.#s.cls.boarding; }
   get stamina() { return this.#s.stamina; }
   get burning() { return this.#s.burning > 0; }
-  get range() { return this.#s.cls.weapons[0]?.range ?? 0; }
-  get minRange() { return this.#s.cls.weapons[0]?.min ?? 0; }
+  get range() { return this.#h.world.arms(this.#s)[0]?.range ?? 0; }
+  get minRange() { return this.#h.world.arms(this.#s)[0]?.min ?? 0; }
   get vision() { return this.#s.cls.vision; }
   get docked() { return this.#s.docked; }
   get kills() { return this.#s.kills; }
   get cargo() { return this.#s.cargo ? { kind: this.#s.cargo.kind, amount: this.#s.cargo.amount } : null; }
-  get full() { return (this.#s.cargo?.amount ?? 0) >= hold(this.#s.role) - 0.5; }
+  get full() { return (this.#s.cargo?.amount ?? 0) >= this.#h.world.hold(this.#s) - 0.5; }
+  get capacity() { return this.#h.world.hold(this.#s); }
+  /** The extra weapon aboard, or on order. */
+  get gear() { return this.#s.gear; }
+  /** Buys a weapon from the workshop: 'catapult' or 'scorpion'. The ship sails to a quay to have it fitted. */
+  fit(gear: Gear) { if (!GEAR[gear]) throw new Error(`Unknown weapon '${gear}'. Try catapult or scorpion.`); return this.#h.world.fit(this.#h.faction, this.#s, gear); }
+  /** Boats and merchants: sails to an empty coast and founds a settlement there. */
+  settle(p: Vec) { need(p, 'settle()'); const w = this.#h.world; if (w.canSettle(this.#h.faction, this.#s, p)) return false; this.#s.orders = [{ k: 'settle', x: p.x, z: p.z }]; return true; }
   get lastPort() { return this.#s.tradeFrom; }
   get underAttack() { return this.#h.world.time - this.#s.lastHitAt < 4; }
   get attacker(): Unit | null { const a = this.#h.world.get(this.#s.lastHitBy); return a && this.#h.world.sees(this.#h.faction, a) ? view(this.#h, a) : null; }
@@ -158,7 +165,7 @@ export class Unit {
   say(text: string) { if (this.mine) this.#s.say = { text: String(text).slice(0, 40), until: this.#h.world.time + 1.2 }; }
   nearestDock(): HarbourView | null {
     let b: Harbour | null = null, d = Infinity;
-    for (const h of this.#h.world.harbours) if (h.faction === this.#h.faction && dist(h.dock, this.#s) < d) { d = dist(h.dock, this.#s); b = h; }
+    for (const h of this.#h.world.harbours) if (h.faction === this.#h.faction && dist(this.#h.world.quay(h, this.#s), this.#s) < d) { d = dist(this.#h.world.quay(h, this.#s), this.#s); b = h; }
     return b ? new HarbourView(this.#h, b) : null;
   }
 }
@@ -221,8 +228,9 @@ export class RealmView {
     return false;
   }
   /** Fleet upgrades from the Smithy: armour, speed or ram. */
-  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed or ram.`); return this.#h.world.craft(this.#h.faction, what); }
+  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); return this.#h.world.craft(this.#h.faction, what); }
   /** Powers from the Temple of War: wrath, mending, fury or wind. */
   call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
-  upgrade(at: HarbourView, what: Upgrade) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what); }
+  /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
+  upgrade(at: HarbourView, what: Upgrade, where?: Vec) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where); }
 }

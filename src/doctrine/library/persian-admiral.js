@@ -18,7 +18,7 @@ export default {
     if (!home) return;
     if (have('boat') < 4 && realm.build('boat')) return;
     if (have('trader') < params.traders && realm.build('trader')) return;
-    const town = [['yard', 60], ['workshop', 200], ['market', 260], ['smithy', 320], ['sea', 480], ['war', 640]];
+    const town = [['yard', 60], ['workshop', 200], ['market', 260], ['smithy', 320], ['hall', 400], ['sea', 480], ['war', 640]];
     if (!home.building) for (const [what, at] of town) if (!home.has(what) && world.time > at) { if (realm.upgrade(home, what)) return; if (realm.gold < 380) return; break; }
     if (world.time > 500) for (const what of ['ram', 'armour']) if (realm.gold > 700 && realm.craft(what)) return;
     const plan = home.has('sea') ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : home.has('workshop') ? ['ram', 'bomber', 'boarder'] : ['ram', 'boarder', 'ram', 'scout'];

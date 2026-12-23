@@ -22,7 +22,7 @@ export default {
       .sort((a, b) => a.fill - b.fill);
 
     // The town comes first: each step opens up the next.
-    const town = ['yard', 'moorage', 'workshop', 'smithy', 'tower', 'sea', 'market', 'war', 'school', 'yard', 'moorage', 'tower'];
+    const town = ['yard', 'moorage', 'workshop', 'smithy', 'tower', 'hall', 'sea', 'market', 'war', 'school', 'yard', 'moorage', 'tower'];
     const home = realm.harbours.find((h) => h.capital) ?? realm.harbours[0];
     const seen = {};
     if (home && !home.building && have('boat') >= Math.min(3, params.boats)) for (const what of town) {
@@ -32,7 +32,7 @@ export default {
       if (have('ram') + have('boarder') < 4 && home.has('yard')) break;
       return;
     }
-    for (const what of ['armour', 'ram', 'speed']) if (realm.gold > params.reserve + 300 && realm.craft(what)) return log('Smithy finished', what);
+    for (const what of ['armour', 'power', 'ram', 'range', 'speed']) if (realm.gold > params.reserve + 300 && realm.craft(what)) return log('Smithy finished', what);
     for (const { role } of wanted) {
       if (realm.gold < realm.cost(role).gold + params.reserve) break;
       if (realm.build(role)) return log('Laid down a', role);

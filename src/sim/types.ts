@@ -3,8 +3,10 @@ export type FactionId = 0 | 1 | 2 | 3 | 4;
 export type Role = 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
 export type Ammo = 'stone' | 'fire' | 'lime';
 export type Good = 'gold' | 'fish' | 'amber';
-export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school';
-export type Craft = 'armour' | 'speed' | 'ram';
+export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school' | 'hall';
+/** A weapon from the workshop, fitted to a ship besides its own. */
+export type Gear = 'catapult' | 'scorpion';
+export type Craft = 'armour' | 'speed' | 'ram' | 'power' | 'range';
 export type Power = 'wrath' | 'fury' | 'mending' | 'wind';
 export interface Price { gold: number; amber: number }
 export type ProjectileKind = 'arrows' | 'bolt' | 'stone' | 'fire' | 'lime';
@@ -66,6 +68,7 @@ export type Order =
   | { k: 'repair' | 'assault' | 'bombard'; harbour: number }
   | { k: 'patrol'; ax: number; az: number; bx: number; bz: number; leg: number }
   | { k: 'fish'; shoal: number }
+  | { k: 'settle'; x: number; z: number }
   | { k: 'hold' };
 
 export interface Ship {
@@ -109,10 +112,13 @@ export interface Ship {
   say: { text: string; until: number } | null;
   mem: Record<string, unknown>;
   docked: boolean;
+  gear: Gear | null;
+  /** Gear bought and waiting for the ship to reach a quay. */
+  refit: { gear: Gear; t: number } | null;
 }
 
 /** Where one building stands, and the way it faces. */
-export interface Plot { id: number; what: Building; x: number; z: number; r: number }
+export interface Plot { id: number; what: Building; x: number; z: number; r: number; /** Where ships lie, for a moorage. */ dock?: Vec }
 
 export interface Harbour extends Record<Building, number> {
   id: number;
@@ -127,8 +133,6 @@ export interface Harbour extends Record<Building, number> {
   /** The building going up, if any. */
   works: { what: Building; t: number; total: number; paid: Price; plot: Plot | null } | null;
   plots: Plot[];
-  /** 0 for a settlement, 1 once it is a town. */
-  town: number;
   reload: number;
   lastHitAt: number;
   queue: { cls: Role; t: number; paid: { gold: number; fish: number } }[];
@@ -179,6 +183,8 @@ export type SimEvent =
   | { k: 'harbour'; harbour: number; from: FactionId; to: FactionId; name: string }
   | { k: 'towerDown'; harbour: number }
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
+  | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
+  | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
   | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }

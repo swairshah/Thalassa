@@ -1,14 +1,14 @@
 import type { GameMap } from './map';
-import { BUILDINGS } from './defs';
+import { BUILDINGS, SETTLE } from './defs';
 import { dist, type Building, type Harbour, type Plot, type Vec } from './types';
 
 /** Half the ground a building needs. */
-export const ROOM: Record<Building, number> = { moorage: 6, yard: 7, workshop: 7, smithy: 6.5, tower: 4.5, market: 6, sea: 8.5, war: 8.5, school: 7.5 };
+export const ROOM: Record<Building, number> = { moorage: 6, yard: 7, workshop: 7, smithy: 6.5, tower: 4.5, market: 6, sea: 8.5, war: 8.5, school: 7.5, hall: 0 };
 export const SHORE = new Set<Building>(['moorage', 'yard']);
 /** How far from standing buildings the next one may go. */
 const REACH = 30;
 /** Levels of these are separate buildings. A Shipyard is improved where it stands. */
-export const repeats = (b: Building) => b !== 'yard' && BUILDINGS[b].max > 1;
+export const repeats = (b: Building) => b !== 'yard' && b !== 'hall' && BUILDINGS[b].max > 1;
 
 /** Way down to the water, as a heading. */
 const seaward = (m: GameMap, p: Vec) => Math.atan2(m.h(p.x - 6, p.z) - m.h(p.x + 6, p.z), m.h(p.x, p.z - 6) - m.h(p.x, p.z + 6));
@@ -37,4 +37,19 @@ export function pickSpot(m: GameMap, all: Harbour[], h: Harbour, what: Building)
     for (let i = 0; i < n; i++) { const a = h.dir + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (6.283 / n), p = { x: c.x + Math.sin(a) * R, z: c.z + Math.cos(a) * R }, s = survey(m, all, h, what, p); if ('r' in s) return { ...p, r: s.r }; }
   }
   return null;
+}
+
+/** Whether a settlement could stand on this stretch of coast, and which way it would face. */
+export function coast(m: GameMap, all: Harbour[], p: Vec): { no: string } | { x: number; z: number; r: number; dock: Vec } {
+  let at = p, r = seaward(m, p);
+  // Slide to the waterline, so a click near the shore is enough.
+  for (let i = 0; i < 24 && Math.abs(m.h(at.x, at.z) - 0.7) > 0.5; i++) { const s = m.h(at.x, at.z) > 0.7 ? 1.5 : -1.5; at = { x: at.x + Math.sin(r) * s, z: at.z + Math.cos(r) * s }; r = seaward(m, at); }
+  const H = (f: number, s: number) => m.h(at.x + Math.sin(r) * f + Math.cos(r) * s, at.z + Math.cos(r) * f - Math.sin(r) * s);
+  if (Math.abs(m.h(at.x, at.z) - 0.7) > 0.9) return { no: 'Needs the water’s edge' };
+  if (all.some((h) => dist(h, at) < SETTLE.apart)) return { no: 'Too close to another harbour' };
+  if (Math.max(H(20, 0), H(14, 9), H(14, -9)) > -1) return { no: 'The water here is too shallow' };
+  if (Math.min(H(-16, 0), H(-14, 10), H(-14, -10)) < 1) return { no: 'Not enough dry land' };
+  if (Math.max(H(-14, 0), H(-14, 10), H(-14, -10)) > 13) return { no: 'Too steep' };
+  let q = 12; while (q < 60 && m.isBlocked(at.x + Math.sin(r) * q, at.z + Math.cos(r) * q)) q += 2;
+  return { ...at, r, dock: m.nearestOpen({ x: at.x + Math.sin(r) * (q + 5), z: at.z + Math.cos(r) * (q + 5) }) };
 }

@@ -1,4 +1,4 @@
-import type { Building, Craft, FactionId, Power, Price, Role, ShipClass, WeaponDef } from './types';
+import type { Building, Craft, FactionId, Gear, Power, Price, Role, ShipClass, WeaponDef } from './types';
 
 const W = (w: Partial<WeaponDef> & Pick<WeaponDef, 'kind' | 'range' | 'reload' | 'hull' | 'crew'>): WeaponDef =>
   ({ min: 0, speed: 50, splash: 6, spread: 0.05, volley: 1, ...w });
@@ -72,29 +72,42 @@ export const FACTIONS: Record<FactionId, { name: string; adj: string; css: strin
   4: { name: 'The Deep', adj: 'monstrous', css: '#4fd6b8', primary: 0x1f6b5c, secondary: 0x89e0c4, hull: 0x1f4a48 },
 };
 
-export interface BuildingDef { name: string; max: number; cost: Price[]; time: number; needs?: Building; blurb: string; gives: string }
+export interface BuildingDef { name: string; max: number; cost: Price[]; time: number; needs?: Building[]; blurb: string; gives: string }
 const G = (gold: number, amber = 0): Price => ({ gold, amber });
 export const BUILDINGS: Record<Building, BuildingDef> = {
   moorage: { name: 'Moorage', max: 3, cost: [G(120), G(220, 20), G(360, 40)], time: 14, blurb: 'Covered slips along the quay.', gives: 'Room for 4 more ships, and more ships repair at once.' },
-  yard: { name: 'Shipyard', max: 2, cost: [G(180), G(420, 60)], time: 20, blurb: 'Where warships are laid down.', gives: 'Level 1 builds triremes and marine galleys. Level 2 builds the flagship.' },
+  yard: { name: 'Shipyard', max: 2, cost: [G(180), G(420, 60)], time: 20, blurb: 'Where warships are laid down.', gives: 'Builds triremes and marine galleys. Improve it into a Dock for the flagship, faster building and bigger merchant holds.' },
   market: { name: 'Market', max: 3, cost: [G(140), G(260, 20), G(420, 40)], time: 14, blurb: 'Stalls for merchants from every island.', gives: 'More gold every minute, and richer trade.' },
-  workshop: { name: 'Workshop', max: 1, cost: [G(220, 30)], time: 22, needs: 'yard', blurb: 'Timber, sinew and engineers.', gives: 'Catapult barges.' },
-  smithy: { name: 'Smithy', max: 1, cost: [G(200, 40)], time: 22, needs: 'yard', blurb: 'Bronze for hulls and beaks.', gives: 'Armour, speed and ram upgrades for the whole fleet.' },
+  workshop: { name: 'Workshop', max: 1, cost: [G(220, 30)], time: 22, needs: ['yard'], blurb: 'Timber, sinew and engineers.', gives: 'Catapult barges, and weapons to fit to your ships.' },
+  smithy: { name: 'Smithy', max: 1, cost: [G(200, 40)], time: 22, needs: ['yard'], blurb: 'Bronze for hulls and beaks.', gives: 'Armour, speed and ram upgrades for the whole fleet.' },
   tower: { name: 'Fortress', max: 4, cost: [G(180), G(280, 20), G(420, 50), G(600, 90)], time: 24, blurb: 'Walls and catapults over the harbour.', gives: 'Stronger walls, a larger garrison and faster shots.' },
-  sea: { name: 'Temple of the Sea', max: 1, cost: [G(320, 90)], time: 30, needs: 'workshop', blurb: 'Priests who keep the secret of sea fire.', gives: 'Fire pots, quicklime and fire siphons.' },
-  war: { name: 'Temple of War', max: 1, cost: [G(320, 110)], time: 30, needs: 'smithy', blurb: 'Offerings in amber, answered in battle.', gives: 'Four powers you can call on at sea.' },
-  school: { name: 'Sage School', max: 1, cost: [G(240, 50)], time: 24, blurb: 'Star charts, tides and arguments.', gives: 'Ships see further, and every upgrade costs a quarter less.' },
+  sea: { name: 'Temple of the Sea', max: 1, cost: [G(320, 90)], time: 30, needs: ['hall', 'workshop'], blurb: 'Priests who keep the secret of sea fire.', gives: 'Fire pots, quicklime and fire siphons.' },
+  war: { name: 'Temple of War', max: 1, cost: [G(320, 110)], time: 30, needs: ['hall', 'smithy'], blurb: 'Offerings in amber, answered in battle.', gives: 'Four powers you can call on at sea.' },
+  school: { name: 'Sage School', max: 1, cost: [G(240, 50)], time: 24, needs: ['hall'], blurb: 'Star charts, tides and arguments.', gives: 'Ships see further, and every upgrade costs a quarter less.' },
+  hall: { name: 'Town', max: 1, cost: [G(240, 30)], time: 20, blurb: 'A settlement becomes a town.', gives: 'Unlocks temples, the Sage School and merchant ships.' },
 };
-export const BUILDING_LIST = Object.keys(BUILDINGS) as Building[];
+/** Buildings that stand on a plot. Becoming a town is not one of them. */
+export const BUILDING_LIST = (Object.keys(BUILDINGS) as Building[]).filter((b) => b !== 'hall');
 export const UPGRADES = BUILDINGS;
 export type Upgrade = Building;
 /** What a ship needs besides the shipyard level in its class. */
-export const SHIP_NEEDS: Partial<Record<Role, Building>> = { bomber: 'workshop', fire: 'sea' };
+export const SHIP_NEEDS: Partial<Record<Role, Building>> = { bomber: 'workshop', fire: 'sea', trader: 'hall' };
 export const CRAFTS: Record<Craft, { name: string; max: number; cost: Price[]; blurb: string }> = {
   armour: { name: 'Bronze plating', max: 3, cost: [G(180, 40), G(300, 80), G(460, 130)], blurb: 'Every hull takes 11% less damage for each level.' },
   speed: { name: 'Long oars', max: 3, cost: [G(150, 30), G(260, 60), G(400, 110)], blurb: 'Every ship is 6% faster for each level.' },
+  power: { name: 'Twisted sinew', max: 3, cost: [G(170, 40), G(290, 80), G(440, 130)], blurb: 'Every ship weapon hits 14% harder for each level.' },
+  range: { name: 'Long arms', max: 3, cost: [G(160, 35), G(270, 70), G(420, 120)], blurb: 'Every ship weapon reaches 8% further for each level.' },
   ram: { name: 'Bronze beaks', max: 3, cost: [G(170, 40), G(290, 80), G(440, 130)], blurb: 'Rams hit 22% harder for each level.' },
 };
+/** Which building sells each craft. */
+export const CRAFT_AT: Record<Craft, Building> = { armour: 'smithy', speed: 'smithy', ram: 'smithy', power: 'workshop', range: 'workshop' };
+export const GEAR: Record<Gear, { name: string; cost: Price; blurb: string; weapon: WeaponDef }> = {
+  scorpion: { name: 'Scorpion', cost: G(90, 10), blurb: 'Fast bolts that thin out a crew.', weapon: W({ kind: 'bolt', range: 64, reload: 2.8, hull: 8, crew: 2.2, speed: 80, splash: 4 }) },
+  catapult: { name: 'Catapult', cost: G(150, 25), blurb: 'Heavy stones that break hulls and walls from afar.', weapon: W({ kind: 'stone', range: 90, min: 24, reload: 7, hull: 24, crew: 1.2, speed: 38, splash: 7 }) },
+};
+/** What a boat needs to found a settlement. */
+export const SETTLE = { cost: G(220, 20), apart: 105, names: ['Delos', 'Paros', 'Syros', 'Melos', 'Kythera', 'Thera', 'Andros', 'Kea', 'Lemnos', 'Skyros'] };
+
 export const POWERS: Record<Power, { name: string; amber: number; wait: number; lasts: number; radius: number; blurb: string }> = {
   wrath: { name: 'Wrath of the Sea', amber: 60, wait: 75, lasts: 0, radius: 42, blurb: 'A great wave breaks over enemy ships at the place you choose.' },
   mending: { name: 'Mending Tide', amber: 45, wait: 60, lasts: 0, radius: 55, blurb: 'Puts out fires and restores 40% of the hull to your ships nearby.' },
