@@ -20,7 +20,7 @@ const cellOf = (v: number) => Math.floor((v + 500) / 10);
 /** Whether a point lies in a polygon. */
 export const inside = (A: Vec[], p: Vec) => { let c = false; for (let i = 0, j = A.length - 1; i < A.length; j = i++) if (A[i].z > p.z !== A[j].z > p.z && p.x < ((A[j].x - A[i].x) * (p.z - A[i].z)) / (A[j].z - A[i].z) + A[i].x) c = !c; return c; };
 /** Goods a crew carries ashore each second. */
-export const UNLOAD = 12;
+export const UNLOAD = 7;
 export const LOT = 40;
 export const hold = (r: Role) => (r === 'boat' ? 24 : 60);
 const SHOAL = { fish: 600, amber: 500 };

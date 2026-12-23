@@ -438,7 +438,7 @@ export class Game {
         case 'tower': return `${back}<dl><dt>Walls</dt><dd>${done(h.hp / h.maxHp)}</dd><dt>Guards</dt><dd>${Math.floor(h.garrison)}</dd></dl>${deal('hire', '', 'Hire 12 guards', { gold: 60 }, 'More guards make the harbour harder to storm.', w.canHire(1, h))}`;
         case 'sea': return `${back}<p>What your catapults throw:</p><div class="grid">${SHOTS.map((k) => cell('shot', k, `<span class="met">${em({ stone: 'fight', 'fire-pots': 'pots', quicklime: 'lime' }[k])}</span>`, { stone: 'Stones break hulls and walls.', 'fire-pots': 'Fire pots set ships burning.', quicklime: 'Quicklime burns crews and spares hulls, so ships are easier to board.' }[k], { name: SHOT_NAME[k], cls: this.shot() === k ? 'on' : '' })).join('')}</div>${ships(['fire'])}`;
         case 'war': return `${back}<div class="grid">${POWER_KEYS.map(([k, key]) => cell('power', k, `<span class="met">${em(k)}</span>`, `${POWERS[k].name} (${key}). ${POWERS[k].blurb}`, { no: w.canCall(1, k), name: POWERS[k].name.replace(' of the Sea', ''), cost: { amber: POWERS[k].amber } as Price })).join('')}</div>`;
-        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Chart a new bed', { gold: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(1))}`;
+        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Find fish or amber', { gold: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(1))}`;
       }
     }
     if (this.tab === 'ships' && !h.yard) return `<header><button data-act="tab" data-v="buildings" aria-label="Back to the town">‹</button><h3>Boats</h3></header>${ships(['boat', 'trader', 'scout'])}`;
