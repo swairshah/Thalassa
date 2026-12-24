@@ -9,8 +9,8 @@ const game = () => { const r = new Runtime(), w = startMission(MISSIONS.find((m)
 const run = (w: ReturnType<typeof game>['w'], s: number) => { for (let i = 0; i < s * 20; i++) w.step(); };
 
 describe('economy', () => {
-  test('boats find and bring home fish and amber unaided', () => {
-    const { w, me } = game(); const got = { fish: 0, amber: 0, gold: 0 };
+  test('opt-in Merchant Routine finds and brings home fish and amber', () => {
+    const { r, w, me } = game(); r.assign('merchant-routine'); const got = { fish: 0, amber: 0, gold: 0 };
     for (let i = 0; i < 180 * 20; i++) { w.step(); for (const e of w.events.splice(0)) if (e.k === 'delivered' && e.faction === 1) got[e.what] += e.amount; }
     expect(got.fish).toBeGreaterThan(20); expect(got.amber).toBeGreaterThan(20); expect(me.amber).toBeGreaterThanOrEqual(got.amber);
   });
@@ -40,6 +40,11 @@ describe('economy', () => {
     const { w, me, home } = game(); const seen: string[] = [];
     for (let i = 0; i < 700 * 20 && !w.over; i++) {
       w.step(); if (i % 20) continue; const g = guide(w); if (g && seen.at(-1) !== g.title) seen.push(g.title); if (!g) continue;
+      if (g.ship) w.order([g.ship], () => ({ k: 'fish', shoal: w.shoals.find((s) => s.kind === (w.fleet(1).some((s) => s.orders[0]?.k === 'fish') ? 'amber' : 'fish'))!.id }));
+      for (const s of w.fleet(1)) if (!s.orders.length && s.role !== 'boat') {
+        if (s.role === 'trader') s.orders = [{ k: 'trade', harbour: 2 }];
+        else s.orders = [{ k: 'move', ...w.map.nearestOpen({ x: home.dock.x + 40, z: home.dock.z + (s.id % 5 - 2) * 20 }) }, { k: 'hold' }];
+      }
       if (g.tab === 'buildings' && g.focus && !home.works) w.upgrade(1, home, g.focus as 'yard'); if (g.tab === 'ships' && !home.queue.length) w.build(1, home, g.focus as 'ram'); if (g.tab === 'smithy') w.craft(1, 'armour');
     }
     console.log(seen.join(' > '), '| gold', me.gold | 0, 'amber', me.amber | 0, 'time', w.time | 0); expect(seen).toContain('build a Workshop');

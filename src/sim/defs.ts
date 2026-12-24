@@ -4,6 +4,12 @@ const W = (w: Partial<WeaponDef> & Pick<WeaponDef, 'kind' | 'range' | 'reload' |
   ({ min: 0, speed: 50, splash: 6, spread: 0.05, volley: 1, ...w });
 
 export const CLASSES: Record<Role, ShipClass> = {
+  siege: {
+    role: 'siege', name: 'Siege Ship', plural: 'Siege Ships', blurb: 'A deep hull carrying a ballista and heavy catapult.',
+    hull: 1200, crew: 48, speed: 8, turn: 0.5, accel: 2.4, length: 24, vision: 185, ram: 0, boarding: 0.8,
+    weapons: [W({ kind: 'stone', range: 140, min: 35, reload: 8, hull: 55, crew: 2 })],
+    gold: 900, fish: 800, time: 52, yard: 1,
+  },
   scout: {
     role: 'scout', name: 'Pentekonter', plural: 'Scouts', blurb: 'Fast eyes of the fleet. Outruns everything, fights nothing.',
     hull: 95, crew: 14, speed: 17.5, turn: 1.15, accel: 6, length: 13, vision: 165, ram: 0, boarding: 0.6,

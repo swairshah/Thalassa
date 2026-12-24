@@ -11,7 +11,7 @@ const CREAM = 0xeadfc6, STONE = 0xd3c8b0, DARK = 0xa89a80, TILE = 0xb85c3e, WOOD
 const place = (l: Lot) => (a: number, b: number, d: number): P3 => [l.x + a * Math.cos(l.r) + d * Math.sin(l.r), l.y + b, l.z - a * Math.sin(l.r) + d * Math.cos(l.r)];
 
 /** Distinct silhouettes, so each building can be told apart from the game's usual camera height. */
-export function civic(k: Kit, what: Building, l: Lot, colour: number) {
+export function civic(k: Kit, what: Building, l: Lot, colour: number, dock = false) {
   const L = place(l), rot: P3 = [0, l.r, 0], as = (n: number) => { k.surface = n; return k; };
   const box = (s: number, w: number, h: number, d: number, c: number, x: number, y: number, z: number) => as(s).box(w, h, d, c, L(x, y, z), rot);
   const roof = (w: number, d: number, rise: number, x: number, y: number, z: number, turn = 0) => k.roof(w, d, rise, 0, TILE, L(x, y, z), l.r + turn);
@@ -47,9 +47,42 @@ export function civic(k: Kit, what: Building, l: Lot, colour: number) {
     // Armillary sphere on the roof ridge.
     k.surface = 0; k.rod(L(0, 4.6, -1.6), L(0, 6.2, -1.6), 0.14, BRONZE); for (const a of [0, 1.05, 2.1]) k.add(new THREE.TorusGeometry(1.2, 0.09, 6, 26), BRONZE, L(0, 7.2, -1.6), [a, l.r + a, 0]);
   }
-  // Quayside works are modelled with the harbour itself. These stand in for them in the build menu.
   else if (what === 'yard') {
-    box(3, 8.4, 0.5, 9, DARK, 0, 0.4, 0); for (const e of [-3.6, 3.6]) for (let i = 0; i < 4; i++) column(e, -3.6 + i * 2.4, 0.5, 3.6); roof(8, 8.6, 1.9, 0, 4.2, -0.2); as(4); for (let i = 0; i < 9; i++) for (const e of [-1, 1]) k.rod(L(0, 1, -3 + i * 0.95), L(e * 1.7 * Math.sin(0.5 + i * 0.27), 2.7, -3 + i * 0.95), 0.11, 0xb58a58); k.rod(L(0, 1, -3.6), L(0, 1.2, 5.4), 0.2, WOOD);
+    // The timber slip is open to the sky. A dock adds a vaulted shed and lifting gear.
+    for (const side of [-1, 1]) {
+      box(4, 0.42, 0.38, 11, WOOD, side * 1.7, 0.7, 0.9);
+      for (let i = 0; i < 9; i++) {
+        const z = -3.5 + i;
+        as(4).rod(L(0, 1, z), L(side * 1.9 * Math.sin(0.5 + i * 0.27), 2.8, z), 0.14, 0xb58a58);
+      }
+      if (dock) {
+        box(3, 1.4, 3.5, 14, STONE, side * 4.3, -0.9, 2);
+        for (let i = 0; i < 5; i++) column(side * 4.3, -4 + i * 2.8, 0.7, 5.5, 0.5);
+        box(4, 0.8, 0.6, 13, WOOD, side * 4.3, 6.1, 1.5);
+      } else {
+        for (let i = 0; i < 3; i++) box(4, 0.56, 0.48, 7.8, 0xa5794d, side * 3.3, 0.7 + i * 0.49, 0);
+      }
+    }
+    if (dock) {
+      k.roof(9.6, 12.6, 2.5, 0, 0x30616b, L(0, 6.5, 1.4), l.r);
+      for (const side of [-1, 1]) {
+        as(4).rod(L(-4.3, 0.9, 8 + side), L(-4.3, 10, 8), 0.23, WOOD);
+        k.rod(L(-4.3, 3, 8), L(-2.6, 8, 11.5), 0.26, WOOD);
+      }
+      as(0).rod(L(-4.3, 10, 8), L(-2.6, 8, 11.5), 0.06, CREAM);
+      k.rod(L(-2.6, 8, 11.5), L(-2.6, 5.4, 11.5), 0.06, CREAM);
+      k.add(new THREE.TorusGeometry(0.4, 0.12, 6, 12), BRONZE, L(-2.6, 5.1, 11.5), rot);
+    } else {
+      for (const x of [-3.5, 3.5]) {
+        as(4).rod(L(x, 0.6, -3), L(x, 5.1, -3), 0.19, WOOD);
+        k.rod(L(x, 0.6, 3.4), L(x, 7.8, 3.4), 0.23, WOOD);
+        k.rod(L(x, 5.1, 3.4), L(x * 0.45, 7.6, 3.4), 0.16, WOOD);
+        as(0).rod(L(x, 5, -3), L(x, 7.6, 3.4), 0.06, CREAM);
+        box(0, 1.6, 2.1, 0.12, colour, x, 6.4, 3.72);
+      }
+      box(4, 9.4, .55, .6, WOOD, 0, 7.7, 3.4);
+      for (let i = 0; i < 8; i++) box(0, 1, 0.12, 4.5, i % 2 ? CREAM : 0xb44326, (i - 3.5), 5, -3);
+    }
   } else if (what === 'moorage') {
     for (const e of [-1, 1]) for (let q = 0; q < 4; q++) as(3).rod(L(e * 3.1, -5, -3.6 + q * 3.2), L(e * 3.1, 3.8, -3.6 + q * 3.2), 0.32, CREAM, 0.27, 9); box(4, 6, 0.3, 4, WOOD, 0, 0.6, -4); roof(6.6, 11.2, 1.7, 0, 4.1, 1.2); box(0, 1.7, 1.1, 0.1, colour, 0, 4.3, 7);
   } else if (what === 'market') {

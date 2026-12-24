@@ -165,16 +165,20 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
   for (const l of lots) {
     const [w, d] = PLOT[l.what] ?? [8, 8]; if (!SHORE.has(l.what)) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
-    if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary);
+    if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary, h.yard > 1);
     if (l.what === 'moorage' && !l.busy) { const L = frame(l.x, 0, l.z, l.r), rot: P3 = [0, l.r, 0]; as(4); for (let i = 0; i < 19; i += 3.4) for (const e of [-1.7, 1.7]) k.rod(L(e, -5, 5 + i), L(e, 2.5, 5 + i), 0.2, 0x5a4632, 0.17, 7); for (let i = 0; i < 31; i++) k.box(4, 0.14, 0.54, i % 3 ? 0x8d6f4c : 0x7a5f40, L(0, 1.8, 4.8 + i * 0.62), rot); for (const e of [-1.5, 1.5]) k.box(0.2, 0.26, 19.5, 0x5f4930, L(e, 1.62, 14.3), rot); }
   }
 
   // Streets run in arcs behind the quay, with houses facing the water.
-  const want = (h.hq ? 20 : 11) + h.hall * 18 + h.market * 6; let n = 0;
+  const want = h.outpost ? 0 : (h.hq ? 20 : 11) + h.hall * 18 + h.market * 6; let n = 0;
   for (let ring = 0; ring < 8 && n < want; ring++) { const R = 13.5 + ring * 7.6, step = 6.7 / R; for (let a = -1.42 + (ring % 2) * step * 0.5; a < 1.42 && n < want; a += step) {
+    rng.s = Math.imul(h.id + 1, 1013) + ring * 4099 + Math.round(a * 1000);
     const A = a + rng.range(-0.05, 0.05) * (8 / R), rr = R + rng.range(-0.7, 0.7), x = Math.sin(A) * rr * 1.12, z = 1 - Math.cos(A) * rr, y = gy(x, z);
-    if (y < 1.7 || y > 26 || Math.abs(gy(x + 2, z) - gy(x - 2, z)) > 3 || Math.abs(gy(x, z + 2) - gy(x, z - 2)) > 3.2 || lots.some((l) => Math.hypot(x - l.x, z - l.z) < ROOM[l.what] + 3.4) || (z > -9 && Math.abs(x) < qw / 2 + 5) || (h.yard && x > qw / 2 && x < qw / 2 + 4 + h.yard * 13.2 && z > -16) || rng.next() < 0.1) continue;
-    house(x, z, -A * 0.75 + rng.range(-0.12, 0.12)); n++; } }
+    if (y < 1.7 || y > 26 || Math.abs(gy(x + 2, z) - gy(x - 2, z)) > 3 || Math.abs(gy(x, z + 2) - gy(x, z - 2)) > 3.2 || (z > -9 && Math.abs(x) < qw / 2 + 5) || rng.next() < 0.1) continue;
+    // Reserve the address even if a new civic building replaces this house.
+    n++;
+    if (!lots.some((l) => Math.hypot(x - l.x, z - l.z) < ROOM[l.what] + 3.7))
+      house(x, z, -A * 0.75 + rng.range(-0.12, 0.12)); } }
 
   // Tapered towers with a fighting platform, joined by a curtain wall.
   const tops: THREE.Vector3[] = [], forts = lots.filter((l) => l.what === 'tower' && !l.busy);

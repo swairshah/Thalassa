@@ -1,6 +1,6 @@
 export default {
   name: 'Salvage Crew',
-  description: 'Collect floating gold when no enemy is near.',
+  description: 'Collect floating treasure when no enemy is near.',
   params: { reach: { label: 'Search radius', value: 260, min: 60, max: 800, step: 20 } },
 
   squad(group, { world, params, draw }) {

@@ -1,4 +1,5 @@
 import { coast } from '../sim/plots';
+import { space } from '../sim/supplies';
 import type { World } from '../sim/world';
 import { civil } from '../sim/defs';
 import { dist, type FactionId, type Order, type Ship, type SimEvent, type Vec } from '../sim/types';
@@ -211,54 +212,100 @@ export class Runtime {
     const foe = (range: number) => { let b: Ship | undefined, d = range; for (const q of w.ships) if (q.alive && w.hostile(q.faction, s.faction) && dist(q, s) < d && w.sees(s.faction, q)) { d = dist(q, s); b = q; } return b; };
     switch (o.k) {
       case 'move': {
+        if (o.treasure !== undefined && !w.treasures.some(t => t.id === o.treasure)) return done();
         const near = dist(s, o);
         if (near < 9 && (o.face === undefined || Math.abs(Math.sin((o.face - s.h) / 2)) < 0.1 || s.orders.length > 1)) { s.post = { x: o.x, z: o.z }; return done(); }
-        if (o.attack) { const t = foe(Math.max(70, (w.arms(s)[0]?.range ?? 0) * 1.1)); if (t) { helm(s.cls.ram >= 1 && s.stamina > 0.3 ? { k: 'ram', target: t.id } : { k: 'engage', target: t.id }); return; } }
+        if (o.attack) { const t = foe(Math.max(70, (w.arms(s)[0]?.range ?? 0) * 1.1)); if (t) { helm({ k: 'engage', target: t.id }); return; } }
         if (o.cap && !s.helm) s.speedCap = o.cap;
         return helm({ k: 'move', x: o.x, z: o.z, arrive: 6, face: o.face });
       }
       case 'attack': case 'board': case 'ram': {
         const t = w.get(o.target);
-        if (!t || t.faction === s.faction) { s.post = { x: s.x, z: s.z }; return done(); }
+        if (!t || t.faction === s.faction || civil(s.role) || (o.k === 'board' && !w.strength(s))) { s.post = { x: s.x, z: s.z }; return done(); }
         if (o.k === 'attack') { guns({ k: 'target', id: t.id }); return helm({ k: 'engage', target: t.id }); }
         return helm({ k: o.k, target: t.id });
       }
-      case 'escort': { const t = w.get(o.target); if (!t) return done(); s.post = { x: t.x, z: t.z }; return helm({ k: 'keep', target: t.id, dist: 24 }); }
+      case 'escort': {
+        const t = w.get(o.target);
+        if (!t || t.faction !== s.faction) return done();
+        s.post = { x: t.x, z: t.z };
+        if (w.passage && civil(t.role) && !t.grain) {
+          const threat = w.ships.filter(q => q.alive && w.hostile(t.faction,q.faction) && w.sees(t.faction,q) && dist(q,t) < 140)
+            .sort((a,b) => dist(a,t) - dist(b,t))[0];
+          if (threat) {
+            const k = Math.min(0.6, 32 / Math.max(1, dist(t,threat)));
+            const screen = w.map.nearestOpen({ x:t.x + k * (threat.x - t.x), z:t.z + k * (threat.z - t.z) });
+            return helm({ k:'move', ...screen, arrive:5 });
+          }
+        }
+        return helm({ k: 'keep', target: t.id, dist: 24 });
+      }
+      case 'dock': {
+        const h = w.harbours[o.harbour];
+        if (!h || h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
+        return helm({ k: 'dock', harbour: h.id });
+      }
       case 'repair': {
         const h = w.harbours[o.harbour];
-        if (h.faction !== s.faction || (s.docked && !s.refit && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
+        if (h.outpost) return done();
+        if (h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && !s.refit && (!s.cargo || s.cargo.kind === 'gold') && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
         return helm({ k: 'dock', harbour: h.id });
       }
       case 'assault': case 'bombard': {
         const h = w.harbours[o.harbour];
-        if (h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0)) { s.post = { x: s.x, z: s.z }; return done(); }
+        if (civil(s.role) || h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0) || (h === w.passage?.fort && !w.passage.armed)) { s.post = { x: s.x, z: s.z }; return done(); }
         guns({ k: 'harbour', id: h.id });
         return helm({ k: 'assault', harbour: h.id });
       }
       case 'patrol': {
         const p = o.leg ? { x: o.bx, z: o.bz } : { x: o.ax, z: o.az };
         if (dist(s, p) < 14) o.leg = 1 - o.leg;
-        const t = foe(90);
-        return helm(t && !civil(s.role) ? { k: 'engage', target: t.id } : { k: 'move', ...p, arrive: 6 });
+        return helm({ k: 'move', ...p, arrive: 6 });
       }
       case 'fish': {
         // Gather until full, unload at the nearest dock, go back.
-        const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed) return done();
-        const full = s.cargo && (s.cargo.kind !== bed.kind || s.cargo.amount >= w.hold(s) - 0.5 || !!s.mem.landed), home = w.port(s.faction, s);
+        const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed || s.grain || !civil(s.role)) return done();
+        if (bed.fish <= 0 && !s.cargo) {
+          if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: site depleted. Waiting for orders.` });
+          return done();
+        }
+        if (s.cargo?.kind === 'gold' || (!s.cargo && space(w, s, bed.kind) < 0.5)) {
+          if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: unload the hold first.` });
+          return done();
+        }
+        const full = s.cargo && (bed.fish <= 0 || s.cargo.kind !== bed.kind || space(w, s, bed.kind) <= 1e-6 || !!s.mem.landed), home = w.port(s.faction, bed);
+        if (full && !home) return helm({ k: 'hold' });
         return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
       }
       case 'scout': {
-        // Boats and scouts turn back from warships rather than sail into them.
-        const threat = civil(s.role) || s.role === 'scout' ? foe(60) : undefined; if (threat?.cls.weapons.length) return helm({ k: 'flee', x: threat.x, z: threat.z });
-        if (o.tx === undefined || w.visible(s.faction, o.tx, o.tz!) || w.time > (o.until ?? 0)) { const p = w.unseen(s.faction, s, o); if (!p) { w.emit({ k: 'scouted', ship: s.id, faction: s.faction }); s.post = { x: s.x, z: s.z }; return done(); } o.tx = p.x; o.tz = p.z; o.until = w.time + 45; }
+        const contact = o.home && foe(s.cls.vision);
+        const point = o.area.length === 1;
+        if (contact || o.tx === undefined || (point ? dist(s, o.area[0]) < 12 : w.visible(s.faction, o.tx, o.tz!)) || w.time > (o.until ?? 0)) {
+          const p = contact || point ? null : w.unseen(s.faction, s, o);
+          if (!p) {
+            if (o.home) s.orders.splice(1, 0, { k: 'move', ...o.home });
+            if (contact && s.faction === 1) w.emit({ k: 'alarm', text: `${s.name} spotted ${contact.name} and is returning`, x: contact.x, z: contact.z });
+            else w.emit({ k: 'scouted', ship: s.id, faction: s.faction });
+            s.post = { x: s.x, z: s.z };
+            return done();
+          }
+          o.tx = p.x; o.tz = p.z; o.until = w.time + 45;
+        }
         return helm({ k: 'move', x: o.tx, z: o.tz!, arrive: 8 });
       }
       case 'trade': {
-        const to = w.harbours[o.harbour], home = w.port(s.faction, s); if (!home || w.hostile(s.faction, to.faction)) return done();
+        const to = w.harbours[o.harbour], home = w.port(s.faction, s); if (s.freight || to.outpost || !home || w.hostile(s.faction, to.faction)) return done();
         const here = s.berth?.stage === 2 ? s.berth.b.harbour : dist(s, to) < dist(s, home) ? to.id : home.id;
         return helm({ k: 'dock', harbour: !s.cargo ? here : s.cargo.kind !== 'gold' || s.tradeFrom === to.id ? home.id : to.id });
       }
-      case 'settle': { const no = w.canSettle(s.faction, s, o); if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); } const c = coast(w.map, w.harbours, o); if ('no' in c) return done(); const beach = w.map.nearestOpen(c); if (dist(s, beach) < 9) { w.settle(s.faction, s, o); return; } return helm({ k: 'move', ...beach, arrive: 5 }); }
+      case 'settle': {
+        const no = w.canSettle(s.faction, s, o, o.fort, o.convert);
+        if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); }
+        const c = coast(w.map, w.harbours, o); if ('no' in c) return done();
+        const beach = w.map.nearestOpen(c);
+        if (dist(s, beach) < 9) { w.settle(s.faction, s, o, o.fort, o.convert); return; }
+        return helm({ k: 'move', ...beach, arrive: 5 });
+      }
       case 'hold': s.post = { x: s.x, z: s.z }; return helm({ k: 'hold' });
     }
   }

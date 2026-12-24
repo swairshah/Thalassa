@@ -22,11 +22,47 @@ body:not(.playing) :is(#bar, #side, #rail, #sheet, #feed, #alert, #quill) { disp
 .groove { display: block; height: 5px; background: rgba(50, 35, 32, .34); box-shadow: inset 0 1px 1px rgba(30, 18, 12, .6), 0 1px 0 var(--stone-lit); } .groove i { display: block; height: 5px; background: var(--ink); } .hurt .groove i { background: #e2511c; }
 .c { display: inline-flex; align-items: center; gap: 3px; } .c svg { width: 15px; height: 15px; } .c.short { color: var(--red); }
 
-#bar { position: absolute; left: 0; right: 0; top: 0; height: 36px; display: flex; align-items: center; padding: 0 12px; gap: 20px; z-index: 3; box-shadow: 0 2px 0 var(--side), 0 5px 12px var(--cast); }
+#bar { position: absolute; left: 0; right: 0; bottom: 0; height: 42px; display: flex; align-items: center; padding: 0 12px; gap: 20px; z-index: 3; box-shadow: 0 -2px 0 var(--side), 0 -5px 12px var(--cast); }
 #top, #time { display: flex; align-items: center; gap: 20px; } #top span, #time { white-space: nowrap; } #top > span { display: flex; align-items: center; gap: 6px; } #bar b { font-size: 18px; } #bar svg { width: 18px; height: 18px; } #time { gap: 12px; width: calc(var(--side-w) - 12px); justify-content: space-between; } #time button { min-width: 20px; text-align: center; } #time button:hover { color: var(--red); } #time button svg { width: 15px; height: 15px; margin: auto; }
 #info { flex: 1; min-width: 0; text-align: center; font-size: 16px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #info b { color: var(--ink); font-size: 16px; }
 #feed { position: absolute; top: 48px; left: 16px; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; } #feed div { padding: 2px 12px 3px; background: var(--stone); box-shadow: 0 2px 0 var(--side), 0 4px 8px var(--cast); animation: say 4.5s both; } #feed .bad { color: var(--red); } @keyframes say { from { opacity: 0; } 5%, 85% { opacity: 1; } to { opacity: 0; } }
-#side { position: absolute; right: 0; top: 36px; bottom: 0; width: var(--side-w); padding: 12px; box-shadow: -2px 0 0 var(--side), -6px 0 14px var(--cast); } #map canvas { display: block; width: 100%; aspect-ratio: 1; cursor: pointer; box-shadow: 0 0 0 1px var(--side); }
+#side { position: absolute; right: 0; top: 0; bottom: 42px; width: var(--side-w); padding: 12px; overflow-y: auto; scrollbar-width: thin; box-shadow: -2px 0 0 var(--side), -6px 0 14px var(--cast); } #map canvas { display: block; width: 100%; aspect-ratio: 1; cursor: pointer; box-shadow: 0 0 0 1px var(--side); }
+#ui #editor { top: 0; bottom: 42px; }
+#ui #quill { bottom: 58px; }
+#ui #feed { top: auto; bottom: 54px; max-width: 40vw; }
+#ctx p.status { color: var(--soft); font-size: 15px; }
+#ctx .scope { min-height: 36px; margin: 8px 0; color: var(--soft); font-size: 14px; }
+.mount { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.mount span { padding-left: 6px; }
+.mount button { color: var(--red); }
+.mount small, .deal small { display: block; font-size: 13px; color: var(--soft); }
+#ctx .deal { white-space: normal; }
+.report { white-space: normal; font-size: 16px; line-height: 18px; }
+.report span { display: block; font-size: 14px; margin-top: 5px; }
+.sail { margin-top: 10px; padding: 6px 10px; background: #fff2ce; color: #711609; text-align: center; width: 100%; }
+.watch { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 15px; cursor: pointer; }
+.watch input { accent-color: var(--ground); }
+.roll { max-height: 165px; overflow: auto; scrollbar-width: thin; }
+.roll button { padding: 4px 0; width: 100%; display: flex; justify-content: space-between; gap: 7px; border-bottom: 1px solid var(--recess); }
+.roll span { color: var(--soft); text-overflow: ellipsis; overflow: hidden; }
+.roll button:hover b, .pair button:hover { color: var(--red); }
+.policy, .pair { display: flex; gap: 4px; margin-top: 10px; }
+.policy button, .pair button { font-size: 14px; text-align: center; flex: 1; padding: 6px 2px; background: var(--stone-lit); }
+.policy button.on { background: var(--ground); color: #fff3e2; }
+.freight { display:grid; grid-template-columns:auto 1fr auto auto 1fr; gap:4px; align-items:center; text-align:center; margin:8px 0; font-size:14px; font-variant-numeric:tabular-nums; }
+.freight b { text-transform:capitalize; text-align:left; }
+.freight button { padding:6px 4px; font-size:14px; background:var(--stone-lit); }
+.freight button:disabled { opacity:.4; cursor:default; }
+.freight button:hover:not(:disabled) { color:var(--red); }
+.route { flex-wrap: wrap; }
+.route small { padding-top: 4px; color: var(--ink); line-height: 16px; }
+#ctx:has(.roll) .face, #ctx:has(.route) .face { display: none; }
+@media (max-height: 830px) {
+  #ui #ctx .face { display: none; }
+  #side #map canvas { width: min(100%, 23vh); margin: auto; }
+  #ui #task { padding: 8px; }
+  #ui #ctx .more { margin-top: 8px; }
+}
 #ctx { margin-top: 14px; } #ctx header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } #ctx header button { font-size: 26px; line-height: 20px; padding: 0 6px 4px 0; color: var(--red); } #ctx h3 { font-size: 20px; line-height: 22px; } #ctx p { font-size: 16px; line-height: 20px; color: var(--soft); margin: 8px 0; } #ctx .face { width: 116px; height: 80px; margin: 0 auto 6px; }
 .go { background: var(--red); color: #fff3e2; text-shadow: none; padding: 6px 14px; margin-top: 8px; } .go:hover { filter: brightness(1.15); } .more { display: block; color: var(--red); margin-top: 14px; font-size: 16px; } .more:hover { text-decoration: underline; text-underline-offset: 3px; } .more.no { color: var(--soft); }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 14px; } .grid.four .met { height: 44px; } .grid.four .met svg { width: 27px; height: 27px; } .grid button.met:hover, .cell:hover .met { background: #8d5a4a; } .grid .met.on { background: var(--red); } .grid .met.no { opacity: .5; } .grid .met b { color: #fff3e2; text-shadow: none; }
@@ -65,6 +101,17 @@ body.editing :is(#side, #rail, #sheet) { display: none; }
 .deal { display: flex; width: 100%; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 10px; font-size: 16px; color: var(--red); background: color-mix(in srgb, var(--stone-lit) 45%, transparent); box-shadow: inset 0 0 0 1px var(--recess); } .deal:hover { box-shadow: inset 0 0 0 2px var(--red); } .deal.no { color: var(--soft); } .deal .cost { color: var(--ink); } .deal.hint { background: var(--red); color: #fff3e2; text-shadow: none; } .deal.hint .cost, .deal.hint .red { color: #fff3e2; }
 .next { display: block; width: 100%; margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--recess); font-size: 16px; line-height: 20px; white-space: normal; } .next small { display: block; font-size: 14px; color: var(--red); } .next:hover { color: var(--red); }
 #ctx p.kind { margin: -8px 0 6px; font-size: 15px; }
+#side { scrollbar-gutter: stable; overflow-anchor: none; font-variant-numeric: tabular-nums; }
+#ctx .stocks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 9px; font-size: 14px; color: var(--soft); }
+.stocks b { display: block; color: var(--ink); font: 600 12px/17px var(--mono); letter-spacing: -.7px; }
+.roll small { display: block; font-size: 13px; color: var(--soft); white-space: nowrap; }
+#ctx .roll span { white-space: nowrap; }
+#ctx .status { min-height: 40px; }
+#ctx header h3 { flex: 1; }
+#over { z-index: 10; }
+#over > div { max-height: calc(100vh - 32px); overflow-y: auto; }
+.settings-actions { display: flex; align-items: center; gap: 24px; position: sticky; bottom: -26px; background: var(--stone); padding: 10px 0; }
+.settings-actions button:last-child:not([data-act=mute]) { margin-left: auto; }
 
 .gfx { display: flex; gap: 6px; align-items: center; margin: 16px 0; justify-content: inherit; } .gfx button { padding: 4px 10px; } .gfx button.on { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 #menu .gfx { justify-content: flex-start; margin: 10px 0 0; } #menu .gfx button.on { color: inherit; box-shadow: inset 0 0 0 1px currentColor; }

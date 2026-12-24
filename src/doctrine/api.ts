@@ -103,7 +103,8 @@ export class Unit {
   get docked() { return this.#s.docked; }
   get kills() { return this.#s.kills; }
   get cargo() { return this.#s.cargo ? { kind: this.#s.cargo.kind, amount: this.#s.cargo.amount } : null; }
-  get full() { return (this.#s.cargo?.amount ?? 0) >= this.#h.world.hold(this.#s) - 0.5; }
+  get freight() { return { ...this.#s.freight }; }
+  get full() { return this.#s.cargo?.kind === 'gold' || (this.#s.cargo?.amount ?? 0) + Object.values(this.freight).reduce((n, v) => n + v, 0) >= this.#h.world.hold(this.#s) - 1e-6; }
   get capacity() { return this.#h.world.hold(this.#s); }
   /** The extra weapon aboard, or on order. */
   get gear() { return this.#s.gear; }
@@ -194,7 +195,11 @@ export class WorldView {
   get fleet() { this.#sync(); return this.#fleet; }
   get enemies() { this.#sync(); return this.#enemies; }
   get harbours() { return this.#h.world.harbours.map((q) => new HarbourView(this.#h, q)); }
-  get treasures() { return this.#h.world.treasures.filter((t) => this.#h.world.visible(this.#h.faction, t.x, t.z)).map((t) => ({ x: t.x, z: t.z, gold: t.gold })); }
+  get treasures() {
+    const w = this.#h.world;
+    return w.treasures.filter(t => w.visible(this.#h.faction, t.x, t.z))
+      .map(t => ({ x: t.x, z: t.z, gold: w.passage ? 0 : t.amount, amber: w.passage ? t.amount : 0 }));
+  }
   #beds(kind: 'fish' | 'amber') { const w = this.#h.world; return w.shoals.filter((s) => s.kind === kind && w.known(this.#h.faction, s)).map((s) => ({ id: s.id, kind, x: s.x, z: s.z, left: s.fish, fish: s.fish })); }
   /** Fishing grounds and amber beds appear once someone has seen them. */
   get shoals() { return this.#beds('fish'); }

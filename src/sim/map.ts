@@ -13,7 +13,7 @@ export const ROADS = 44;
 
 export interface IslandDef { x: number; z: number; r: number; sx?: number; rot?: number; peak?: number; dry?: number }
 export interface HarbourDef { island: number; angle: number; faction: FactionId; name: string; hq?: boolean; hall?: number; tower?: number; yard?: number; market?: number; garrison?: number; moorage?: number; workshop?: number; smithy?: number; sea?: number; war?: number; school?: number }
-export interface MapDef { seed: number; islands: IslandDef[]; harbours: HarbourDef[]; shoals?: Vec[]; amber?: Vec[]; chests?: Vec[] }
+export interface MapDef { sandbar?: { width: number; northOf: number }; seed: number; islands: IslandDef[]; harbours: HarbourDef[]; shoals?: Vec[]; amber?: Vec[]; chests?: Vec[] }
 
 export class GameMap {
   height = new Float32Array(HN * HN);
@@ -27,10 +27,18 @@ export class GameMap {
   private stamp = new Int32Array(NAV * NAV);
   private closed = new Int32Array(NAV * NAV);
   private run = 0;
+  private deepWater?: Uint8Array<ArrayBuffer>;
 
   constructor(public def: MapDef) {
-    for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++)
-      this.height[j * HN + i] = this.raw(i * HCELL - HALF, j * HCELL - HALF);
+    for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
+      const x = i * HCELL - HALF, z = j * HCELL - HALF;
+      const shelf = smooth(HALF - 28, HALF - 2, Math.max(Math.abs(x), Math.abs(z)));
+      const depth = this.raw(x, z);
+      const bar = def.sandbar;
+      const shore = bar ? Math.max(Math.abs(x) - bar.width, z - bar.northOf) + Math.sin(.05 * z) * 5 : 100;
+      const sand = depth + (1 - smooth(-16, 16, shore)) * Math.max(0, -3.6 + .6 * Math.sin(x * .18 + z * .04) - depth);
+      this.height[j * HN + i] = sand * (1 - shelf) - 20 * shelf;
+    }
     this.buildNav();
     def.harbours.forEach((h, i) => this.placeHarbour(h, i));
     this.buildNav();
@@ -122,6 +130,7 @@ export class GameMap {
 
   /** Puts piers and moorages in the water, so routes go around them. */
   setSolids(list: Solid[]) {
+    this.deepWater = undefined;
     this.solids = list; this.blocked.set(this.land); this.seas = null;
     for (const s of list) {
       const R = Math.hypot(s.w, s.l) / 2 + 5, c = Math.cos(s.r), n = Math.sin(s.r);
@@ -173,7 +182,24 @@ export class GameMap {
     return true;
   }
 
-  path(a: Vec, b: Vec): Vec[] {
+  path(a: Vec, b: Vec, deep = false): Vec[] {
+    const bar = this.def.sandbar;
+    if (!deep || !bar) return this.route(a, b);
+    const saved = this.blocked;
+    if (!this.deepWater) {
+      this.deepWater = saved.slice();
+      for (let i = 0; i < this.deepWater.length; i++) {
+        const p = this.center(i);
+        if (Math.abs(p.x) < bar.width && p.z < bar.northOf) this.deepWater[i] = 1;
+      }
+    }
+    this.blocked = this.deepWater;
+    try {
+      return this.route(a, b);
+    } finally { this.blocked = saved; }
+  }
+
+  private route(a: Vec, b: Vec): Vec[] {
     const s = this.cell(...xz(this.nearestOpen(a))), goal = this.nearestOpen(b), e = this.cell(goal.x, goal.z);
     if (s === e || this.clear(a, goal)) return [goal];
     const run = ++this.run, { g, from, stamp, closed, blocked, cost } = this;

@@ -1,3 +1,4 @@
+import { passage } from './passage';
 import { civil } from './defs';
 import type { Runtime } from '../doctrine/runtime';
 import type { MapDef } from './map';
@@ -22,17 +23,13 @@ export interface Mission {
 const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.role));
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
-const since = new WeakMap<World, { bare: number; relief: number; raid: number; next: number; band: number[] }>();
+const since = new WeakMap<World, { bare: number; raid: number; next: number; band: number[] }>();
 
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
   const ships = roles.map((r) => w.spawn(r, f, at, face));
   const slots = w.formation(ships, at, face);
   for (const s of ships) { const p = slots.get(s.id)!; s.x = s.px = p.x; s.z = s.pz = p.z; s.post = { ...p }; }
   return ships;
-};
-const defaults = (r: Runtime) => {
-  r.assign('standard-orders', { system: true });
-  r.assign('merchant-routine', { system: true });
 };
 const mind = (r: Runtime, f: FactionId, id: string, params = {}) => {
   r.assign('standard-orders', { faction: f, system: true });
@@ -73,7 +70,7 @@ export const MISSIONS: Mission[] = [
       f[0].name = 'Artemision';
       group(w, 2, { x: 10, z: -300 }, 0, ['flagship', 'ram', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'fire', 'fire', 'scout']);
       w.realms[1].gold = 400; w.realms[1].fish = 200;
-      defaults(r); mind(r, 2, 'onslaught');
+      mind(r, 2, 'onslaught');
     },
     objectives: (w) => [
       { text: 'Break the Persian squadron', done: !w.fleet(2).length, progress: `${w.fleet(2).length} left` },
@@ -82,6 +79,7 @@ export const MISSIONS: Mission[] = [
     outcome: (w) => routed(w) ? { won: true, text: 'The strait is yours. The survivors will tell Susa what they saw.' }
       : !w.fleet(1).filter((s) => !civil(s.role)).length ? { won: false, text: 'The last Greek hull slid under at dusk.' } : null,
   },
+  passage,
   {
     id: 'cyclades', title: 'War for the Cyclades', kicker: 'Full campaign map', sky: 'morning',
     brief: 'Start with one shipload of settlers and an empty coast. Raise a town, build a fleet, and in time carry the war to Halikarnassos.',
@@ -112,24 +110,20 @@ export const MISSIONS: Mission[] = [
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
       w.realms[1].gold = 520; w.realms[1].fish = 140; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
-      defaults(r); mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
+      mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
-      const s = since.get(w) ?? { bare: w.time, relief: 0, raid: 0, next: 0, band: [] }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
+      const s = since.get(w) ?? { bare: w.time, raid: 0, next: 0, band: [] }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
       const h = w.harbours.find((q) => q.faction === 1 && q.hq), mine = warships(w, 1).length;
       // Lone pirates come for your boats once you can answer them, each a little bolder than the last.
       // After that raids keep pace with your fleet until Gull Rock is taken, one band at a time.
       const later = (): [Role[], number, number] | null => w.harbours[1].faction !== 3 || mine < 4 || s.band.some((id) => w.get(id)?.alive && w.get(id)!.faction === 3) ? null : [(['ram', 'boarder', 'scout', 'ram', 'boarder'] as Role[]).slice(0, clamp(Math.round(mine / 3), 2, 5)), 0.8, 0.7];
       const RAIDS: [Role[], number, number][] = [[['scout'], 0.6, 0.7], [['scout', 'boarder'], 0.55, 0.4], [['ram', 'scout'], 0.7, 0.7]], raid: (typeof RAIDS)[number] | null = RAIDS[s.raid] ?? later(), fishers = w.fleet(1).filter((q) => civil(q.role));
       if (h && raid && !s.next && (mine > s.raid || s.raid >= RAIDS.length || w.time > 420 + s.raid * 150)) s.next = w.time + (s.raid >= RAIDS.length ? 190 : s.raid ? 95 : 25);
-      if (h && raid && s.next && w.time > s.next && fishers.length) {
+      if (w.harbours[1].faction === 3 && h && raid && s.next && w.time > s.next && fishers.length) {
         s.raid++; s.next = 0; s.band = []; const prey = fishers.sort((a, b) => dist(b, h) - dist(a, h))[0], a = h.dir + (s.raid % 2 ? 0.5 : -0.5), at = w.map.nearestOpen({ x: h.x + Math.sin(a) * 190, z: h.z + Math.cos(a) * 190 });
         for (const q of group(w, 3, at, a + Math.PI, raid[0])) { s.band.push(q.id); q.hull *= raid[1]; q.crew *= raid[2]; q.orders = [{ k: q.cls.boarding > 1 ? 'board' : 'attack', target: prey.id }, ...fishers.filter((x) => x !== prey).slice(0, 3).map((x): Order => ({ k: 'attack', target: x.id })), { k: 'assault', harbour: h.id }]; }
         w.emit({ k: 'alarm', text: s.raid > RAIDS.length ? 'Raiders from Gull Rock are coming' : raid[0].length > 1 ? 'Pirates are coming for your boats' : 'A pirate is hunting your boats', x: at.x, z: at.z });
-      }
-      if (s.relief < 2 && w.time > 540 && h && warships(w, 1).length <= 2 && warships(w, 2).length >= 8) {
-        s.relief++; const d = h.dock; group(w, 1, w.map.nearestOpen({ x: d.x - 40, z: d.z + 40 }), 1.2, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber']);
-        w.emit({ k: 'message', text: `The League has sent a relief squadron to ${h.name}`, tone: 'good' });
       }
     },
     objectives: (w) => [
@@ -153,7 +147,7 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       const [settlers, boat] = group(w, 1, { x: -45, z: 118 }, -1.2, ['trader', 'boat']); settlers.name = 'Settlers'; settlers.orders = [{ k: 'hold' }]; boat.orders = [{ k: 'hold' }];
-      w.realms[1].gold = 900; w.realms[1].amber = 30; w.realms[1].fish = 300; r.assign('standard-orders', { system: true });
+      w.realms[1].gold = 900; w.realms[1].amber = 30; w.realms[1].fish = 300;
     },
     objectives: (w) => [{ text: 'Take the fortress at Black Rock', done: w.harbours[0].faction === 1 }],
     outcome: (w) => w.harbours[0].faction === 1 ? { won: true, text: 'Black Rock is yours. You can settle, gather, build, ram and board. The Cyclades are waiting.' } : null,
@@ -173,7 +167,7 @@ export const MISSIONS: Mission[] = [
     setup(w, r) {
       group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);
       w.realms[1].amber = 160; w.realms[1].gold = 700; w.realms[1].fish = 400;
-      defaults(r); mind(r, 2, 'onslaught');
+      mind(r, 2, 'onslaught');
     },
     tick(w) {
       const n = w.realms[2].built;
@@ -206,7 +200,7 @@ export const MISSIONS: Mission[] = [
     setup(w, r) {
       group(w, 1, { x: -90, z: 150 }, 2.4, ['boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber']);
       w.revealed = true; w.realms[1].amber = 9999; w.realms[1].gold = 99999; w.realms[1].fish = 99999;
-      defaults(r); mind(r, 2, 'onslaught');
+      mind(r, 2, 'onslaught');
     },
     objectives: () => [{ text: 'Experiment', done: false }],
     outcome: () => null,

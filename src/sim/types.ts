@@ -1,9 +1,10 @@
 import type { Berth } from './berths';
 export interface Vec { x: number; z: number }
 export type FactionId = 0 | 1 | 2 | 3 | 4;
-export type Role = 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
+export type Role = 'siege' | 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
 export type Ammo = 'stone' | 'fire' | 'lime';
 export type Good = 'gold' | 'fish' | 'amber';
+export type Supply = Good | 'shot';
 export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school' | 'hall';
 /** A weapon from the workshop, fitted to a ship besides its own. */
 export type Gear = 'catapult' | 'scorpion';
@@ -64,19 +65,21 @@ export type Guns = { k: 'free' } | { k: 'ceasefire' } | { k: 'target'; id: numbe
 export interface Claim<T> { v: T; by: string }
 
 export type Order =
-  | { k: 'move'; x: number; z: number; face?: number; cap?: number; attack?: boolean }
+  | { k: 'move'; x: number; z: number; face?: number; cap?: number; attack?: boolean; treasure?: number }
   | { k: 'attack' | 'board' | 'ram' | 'escort'; target: number }
   | { k: 'repair' | 'assault' | 'bombard'; harbour: number }
   | { k: 'patrol'; ax: number; az: number; bx: number; bz: number; leg: number }
   | { k: 'fish'; shoal: number }
-  | { k: 'settle'; x: number; z: number }
+  | { k: 'settle'; x: number; z: number; fort?: boolean; convert?: boolean }
+  | { k: 'dock'; harbour: number }
   /** Sail around an area until all of it has been seen since the order was given. `tx, tz` is where the ship is heading now. */
-  | { k: 'scout'; area: Vec[]; since: number; tx?: number; tz?: number; until?: number }
+  | { k: 'scout'; area: Vec[]; since: number; tx?: number; tz?: number; until?: number; home?: Vec }
   /** Carry goods back and forth between home and another harbour. */
   | { k: 'trade'; harbour: number }
   | { k: 'hold' };
 
 export interface Ship {
+  machine?: import('./artillery').Machine;
   id: number;
   cls: ShipClass;
   role: Role;
@@ -93,7 +96,11 @@ export interface Ship {
   reload: number[];
   ammo: Ammo;
   grapple: number;
-  boardingTarget: number;
+  firePolicy?: 'guard' | 'return' | 'silent';
+  aimCrew?: boolean;
+  marines?: number;
+  grain?: boolean;
+  ramRun: number;
   boardProgress: number;
   ramCooldown: number;
   orders: Order[];
@@ -112,6 +119,9 @@ export interface Ship {
   lastHitBy: number;
   kills: number;
   cargo: { kind: Good; amount: number } | null;
+  /** Manually loaded goods stay aboard until the player unloads them. */
+  freight?: Partial<Record<Supply, number>>;
+  handling?: { kind: Supply; load: boolean; until: number; harbour: number };
   tradeFrom: number;
   post: Vec;
   say: { text: string; until: number } | null;
@@ -129,9 +139,13 @@ export interface Ship {
 }
 
 /** Where one building stands, and the way it faces. */
-export interface Plot { id: number; what: Building; x: number; z: number; r: number; /** Where ships lie, for a moorage. */ dock?: Vec }
+export interface Plot { id: number; what: Building; x: number; z: number; r: number; battery?: import('./artillery').Battery; /** Where ships lie, for a moorage. */ dock?: Vec }
 
 export interface Harbour extends Record<Building, number> {
+  sponsor?: number;
+  outpost?: boolean;
+  stores?: Record<Good, number>;
+  shot?: number;
   id: number;
   name: string;
   faction: FactionId;
@@ -144,11 +158,11 @@ export interface Harbour extends Record<Building, number> {
   hp: number; maxHp: number;
   garrison: number; maxGarrison: number;
   /** The building going up, if any. */
-  works: { what: Building; t: number; total: number; paid: Price; plot: Plot | null } | null;
+  works: { what: Building; t: number; total: number; paid: Price; treasury?: Price; plot: Plot | null } | null;
   plots: Plot[];
   reload: number;
   lastHitAt: number;
-  queue: { cls: Role; t: number; paid: { gold: number; fish: number } }[];
+  queue: { cls: Role; t: number; paid: { gold: number; fish: number; amber: number } }[];
   rally: Vec | null;
 }
 
@@ -166,12 +180,13 @@ export interface Projectile {
   mul: number;
 }
 
-export interface Treasure { id: number; x: number; z: number; gold: number; until: number; chest: boolean }
+export interface Treasure extends Vec { id: number; amount: number; until: number; chest: boolean }
 /** A place to gather: a fishing ground or an amber bed. `fish` is what is left, whatever the kind. */
 export interface Shoal { id: number; kind: 'fish' | 'amber'; x: number; z: number; r: number; fish: number }
 export interface Region { name: string; x: number; z: number; r: number }
 
 export interface Realm {
+  research?: import('./artillery').Research;
   faction: FactionId;
   gold: number;
   fish: number;
@@ -198,13 +213,13 @@ export type SimEvent =
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
-  | { k: 'alarm'; text: string; x: number; z: number }
+  | { k: 'alarm'; text: string; x: number; z: number; interception?: boolean; ship?: number }
   | { k: 'moored'; ship: number; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
   | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }
   | { k: 'scouted'; ship: number; faction: FactionId }
-  | { k: 'treasure'; x: number; z: number; gold: number; faction: FactionId }
+  | { k: 'treasure'; x: number; z: number; amount: number; resource: 'amber' | 'gold'; faction: FactionId; ship: number }
   | { k: 'delivered'; ship: number; amount: number; what: Good; faction: FactionId; x: number; z: number }
   | { k: 'hit'; ship: number; by: number }
   | { k: 'wave'; n: number; of: number }

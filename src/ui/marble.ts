@@ -49,7 +49,7 @@ export const ic = (n: string) => `<svg viewBox="0 0 24 24">${E[n]}</svg>`;
 
 
 const M = '#f3ebdf';
-const KIND: Record<Role, string> = { scout: 'pentekonter', boarder: 'marine', ram: 'trireme', bomber: 'catapult', fire: 'siphon', trader: 'merchant', boat: 'boat', flagship: 'flagship', monster: 'flagship' };
+const KIND: Record<Role, string> = { siege: 'catapult', scout: 'pentekonter', boarder: 'marine', ram: 'trireme', bomber: 'catapult', fire: 'siphon', trader: 'merchant', boat: 'boat', flagship: 'flagship', monster: 'flagship' };
 /** Ship reliefs, 84 by 58, bow to the right. */
 export function ship(role: Role, o: { off?: boolean; fire?: boolean } = {}) {
  const t = KIND[role] as string;

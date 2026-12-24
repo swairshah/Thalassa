@@ -77,12 +77,24 @@ export class View {
     this.debris = new Debris(std({ color: 0x6b4c30, roughness: 0.9 }, 'debris'));
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.count = 0; q.frustumCulled = false; q.castShadow = true; S.add(q); return q; };
     this.stones = inst(new THREE.IcosahedronGeometry(0.6, 1), std({ color: 0x6d675c, roughness: 0.95 }, 'stone'), 256);
-    this.lumps = inst(new THREE.DodecahedronGeometry(0.9, 0), std({ color: 0xff9a1c, roughness: 0.18, metalness: 0.1, emissive: 0xc25a00, emissiveIntensity: 0.9, flatShading: true }, 'amber'), 400);
+    this.lumps = inst(new THREE.OctahedronGeometry(1), std({ color: 0xffc95a, roughness: 0.35, metalness: 0.2, emissive: 0xd8760a, emissiveIntensity: 0.42 }, 'amber'), 4096);
+    this.lumps.castShadow = false;
     this.shafts = inst(new THREE.BoxGeometry(0.09, 0.09, 1), std({ color: 0x3b2c1c }, 'shaft'), 2000);
     this.ropes = inst(new THREE.CylinderGeometry(0.06, 0.06, 1, 4).rotateX(Math.PI / 2), std({ color: 0xc8b48a }, 'rope'), 256);
     this.chests = inst(new Kit().box(1.8, 1.1, 1.2, 0x8a5a2c, [0, 0.2, 0]).box(1.9, 0.18, 1.3, 0xffc83a, [0, 0.75, 0]).add(new THREE.SphereGeometry(0.7, 8, 5, 0, 7, 0, 1.57), 0xffc83a, [0, 0.75, 0], [0, 0, 0], [1, 0.6, 0.7]).build(), std({ vertexColors: true, roughness: 0.4, metalness: 0.4, emissive: 0x6a4200, emissiveIntensity: 0.8 }, 'chest'), 128);
-    const wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, -1.7, 0.35, -0.1, 0, 0, -0.3, 0, 0, 0.5, 0, 0, -0.3, 1.7, 0.35, -0.1], 3)); wing.computeVertexNormals();
-    this.gulls = inst(wing, std({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x888888 }, 'gull'), 60);
+    const gull = new Kit().add(new THREE.SphereGeometry(1, 8, 5), 0xe8e4db, [0, 0, 0], [0, 0, 0], [0.106, 0.1, 0.38])
+      .add(new THREE.SphereGeometry(0.1, 7, 5), 0xfff9ee, [0, 0.05, 0.32])
+      .rod([0, 0.04, 0.37], [0, 0.02, 0.55], 0.045, 0xc79846, 0.01);
+    for (const e of [-1, 1]) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([
+        0,0,.16, e*.55,.14,.12, 0,0,-.16, 0,0,-.16, e*.55,.14,.12, e*.63,.13,-.12,
+        e*.55,.14,.12, e*.63,.13,-.12, e*1.02,.06,-.19
+      ], 3));
+      g.computeVertexNormals(); gull.add(g, 0xbac2c9);
+      gull.rod([e * .93, .075, -.15], [e * 1.16, .02, -.29], .047, 0x37434b, .008);
+    }
+    this.gulls = inst(gull.build(), std({ vertexColors: true, side: THREE.DoubleSide }, 'gull'), 60);
     const rg = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.ringCol = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); this.ringDim = new THREE.InstancedBufferAttribute(new Float32Array(400 * 4), 4); rg.setAttribute('rc', this.ringCol); rg.setAttribute('rd', this.ringDim);
     this.ringMesh = new THREE.InstancedMesh(rg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: env.u,
       vertexShader: 'attribute vec4 rc, rd; varying vec4 c, d; varying vec2 p; void main(){ c = rc; d = rd; p = position.xz * rd.xy; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.); v.xyz *= rd.z == 1. ? .94 : 1.; gl_Position = projectionMatrix * v; }', // Previews are pulled toward the eye so wave crests cannot cut them.
@@ -177,7 +189,7 @@ export class View {
     goal.x = clamp(goal.x, -480, 480); goal.z = clamp(goal.z, -480, 480); goal.d = clamp(goal.d, 32, 620);
     const k = 1 - Math.exp(-real * 9); at.x += (goal.x - at.x) * k; at.z += (goal.z - at.z) * k; at.d += (goal.d - at.d) * k; at.yaw += wrap(goal.yaw - at.yaw) * k;
     const pitch = this.pitch(at.d), hz = Math.cos(pitch) * at.d; this.shake *= Math.exp(-real * 4.5);
-    const sh = this.shake * this.shake * 0.9, j = (n: number) => Math.sin(performance.now() * 0.031 * n + n) * sh;
+    const sh = this.shake * this.shake * 0.12, j = (n: number) => Math.sin(performance.now() * 0.031 * n + n) * sh;
     cam.position.set(at.x + Math.sin(at.yaw) * hz + j(1), Math.sin(pitch) * at.d + j(1.7), at.z + Math.cos(at.yaw) * hz + j(2.3));
     cam.position.y = Math.max(cam.position.y, w.map.h(clamp(cam.position.x, -499, 499), clamp(cam.position.z, -499, 499)) + 7);
     cam.lookAt(at.x + j(1.3) * 0.4, 1.5, at.z); cam.updateMatrixWorld();
@@ -300,10 +312,29 @@ export class View {
     const { w, env, t } = this; let n = 0;
     for (const c of w.treasures) if (n < 128 && w.visible(1, c.x, c.z)) this.chests.setMatrixAt(n++, this.m.compose(this.p.set(c.x, env.wave(c.x, c.z) + 0.2, c.z), this.q.setFromEuler(new THREE.Euler(Math.sin(t + c.id) * 0.2, c.id + t * 0.2, Math.cos(t * 1.2) * 0.2)), this.s.set(1.5, 1.5, 1.5)));
     this.chests.count = n; this.chests.instanceMatrix.needsUpdate = true; n = 0;
-    const spots = [...w.shoals.filter((s) => s.kind === 'fish').map((s) => ({ x: s.x, z: s.z, k: 7 })), ...w.harbours.map((h) => ({ x: h.dock.x, z: h.dock.z, k: 3 }))];
-    for (const s of spots) { if (!w.visible(1, s.x, s.z)) continue; for (let i = 0; i < s.k && n < 60; i++) { const a = t * (0.32 + (i % 3) * 0.06) + i * 2.2, r = 9 + ((i * 5) % 14), y = 12 + (i % 4) * 4 + Math.sin(t * 0.7 + i) * 2, flap = Math.sin(t * 7 + i * 2) > -0.2 ? 1 + Math.sin(t * 11 + i) * 1.6 : 0.4; this.gulls.setMatrixAt(n++, this.m.compose(this.p.set(s.x + Math.sin(a) * r, y, s.z + Math.cos(a) * r), this.q.setFromAxisAngle(this.up, a + Math.PI / 2), this.s.set(1, flap, 1))); } }
+    for (const s of w.shoals) {
+      if (s.kind !== 'fish' || !s.fish || !w.visible(1, s.x, s.z)) continue;
+      for (let i = 0; i < 4 && n < 60; i++) {
+        const phase = s.id * 1.83 + i * 2.4, a = t * (.21 + i * .022) + phase;
+        const r = 12 + i * 2 + Math.sin(a * .52) * 4, y = 7 + i * 1.6 + Math.sin(t * .54 + phase) * 1.7;
+        this.q.setFromEuler(new THREE.Euler(-.08 * Math.cos(t * .54 + phase), a + Math.PI / 2, -.24 + .14 * Math.sin(a), 'YXZ'));
+        this.gulls.setMatrixAt(n++, this.m.compose(this.p.set(s.x + Math.sin(a) * r, y, s.z + Math.cos(a) * r), this.q, this.s.setScalar(.88)));
+      }
+    }
     this.fish.update(w, t, (x, z) => env.wave(x, z), (x, z) => { this.fx.splash(x, z, 0.14); this.wake.stamp(x, z, 0, 2.6, 2.6, 0.45); });
-    this.lumps.count = 0; for (const s of w.shoals) if (s.kind === 'amber' && w.known(1, s)) for (let i = 0; i < 26; i++) { const q = i * 2.4, r = 1 + Math.sqrt(i) * 1.7; if (i > 25 * (s.fish / 500) + 2) break; const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r; this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, Math.max(env.wave(x, z), w.map.h(x, z)) + 0.2, z), this.q.setFromEuler(new THREE.Euler(i, i * 2 + t * 0.15, Math.sin(t + i) * 0.3)), this.s.setScalar(0.75 + (i % 4) * 0.28))); } this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
+    this.lumps.count = 0;
+    for (const s of w.shoals) if (s.kind === 'amber' && s.fish > 0 && w.known(1,s)) {
+      const count = Math.min(this.lumps.instanceMatrix.count - this.lumps.count, 32 + Math.ceil(224 * Math.min(1,s.fish / 500)));
+      for (let i = 0; i < count; i++) {
+        const q = i * 2.4, r = Math.sqrt(i) * 0.53 * (0.82 + 0.17 * Math.sin(i * 4));
+        const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r, y = w.map.h(x,z);
+        if (y < 0) continue;
+        const glint = Math.max(0, Math.cos(t * 2.2 + i * 7)) ** 18;
+        const size = 0.13 + (i % 4) * 0.038 + 0.11 * glint;
+        this.lumps.setMatrixAt(this.lumps.count++, this.m.compose(this.p.set(x, y + 0.06, z), this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, q), this.s.set(size, 0.06 + glint * 0.06, size * 0.8)));
+      }
+    }
+    this.lumps.instanceMatrix.needsUpdate = true; this.s.set(1, 1, 1);
     this.s.set(1, 1, 1); this.gulls.count = n; this.gulls.instanceMatrix.needsUpdate = true;
   }
   private stepRings() {

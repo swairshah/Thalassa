@@ -48,6 +48,7 @@ quill: (c) => line('M-11 13L-6 7M-6 7C-7 -3 1 -11 13 -13 12 -2 5 7 -6 7L6 -6M-1 
 // ---------- ships, seen from the side and inked from stern to prow by condition
 interface Rig { a: number; b: number; m: number[]; o: number; s?: number; deep?: number; ram?: number; x?: 'spears' | 'cat' | 'siphon' | 'round' | 'tower' }
 const RIGS: Record<Role, Rig> = {
+  siege: { a: 3, b: 57, m: [21], o: 9, x: 'cat', deep: 3 },
   scout: { a: 11, b: 51, m: [32], o: 5, s: 0.85 }, boarder: { a: 7, b: 55, m: [28], o: 7, x: 'spears' }, ram: { a: 4, b: 57, m: [27], o: 10, ram: 6 }, bomber: { a: 9, b: 53, m: [], o: 4, x: 'cat', deep: 2 },
   fire: { a: 7, b: 54, m: [20], o: 6, s: 0.85, x: 'siphon' }, boat: { a: 16, b: 46, m: [31], o: 3, s: 0.7 }, trader: { a: 10, b: 53, m: [31], o: 0, s: 1.2, deep: 3, x: 'round' }, flagship: { a: 2, b: 59, m: [22, 43], o: 12, ram: 5, x: 'tower' }, monster: { a: 7, b: 55, m: [], o: 0 },
 };

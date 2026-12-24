@@ -9,6 +9,7 @@ type V3 = THREE.Vector3Tuple;
 interface Model { hull: THREE.BufferGeometry; metal: THREE.BufferGeometry | null; masts: { at: V3; w: number; h: number; top: number }[]; oars: { x: number; y: number; z: number; side: number; len: number }[]; crew: V3[]; arms: V3[]; beam: number }
 
 const SPEC: Record<Exclude<Role, 'monster'>, { beam: number; free: number; masts: number; oars: number; rows: number; crew: number }> = {
+  siege: { beam: 3.6, free: 2.6, masts: 1, oars: 15, rows: 2, crew: 16 },
   scout: { beam: 1.25, free: 1.3, masts: 1, oars: 11, rows: 1, crew: 8 },
   boarder: { beam: 2.3, free: 2, masts: 1, oars: 13, rows: 1, crew: 30 },
   ram: { beam: 1.75, free: 2.1, masts: 1, oars: 16, rows: 2, crew: 14 },
@@ -45,8 +46,22 @@ function model(role: Exclude<Role, 'monster'>, faction: FactionId, L: number): M
     let i = 0; const flat = cols; k.add(g, () => { const o = i++ * 3; return new THREE.Color(flat[o], flat[o + 1], flat[o + 2]); });
     k.tube(Array.from({ length: 12 }, (_, q) => { const t = q / 11; return [side * (half(t) + 0.04), top(t), Z(t)] as V3; }), 0.11, 0x4a3422, 22);
   }
-  // Deck.
-  const deckY = (t: number) => top(t) - 0.62;
+  // Close both transoms along the same cross sections as the planking.
+  for (const t of [0, 1]) {
+    const edge = (j: number, side: number): V3 => [
+      side * half(t) * Math.pow(j / M, 0.42),
+      keel(t) + (top(t) - keel(t)) * (j / M), Z(t),
+    ];
+    for (let j = 0; j < M; j++) {
+      const a = edge(j,-1), b = edge(j,1), c = edge(j+1,-1), d = edge(j+1,1);
+      const strip = new THREE.BufferGeometry();
+      const verts = t ? [a,b,c,c,b,d] : [a,c,b,c,d,b];
+      strip.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
+      strip.computeVertexNormals();
+      k.add(strip, j === M-1 ? f.secondary : j === M-2 ? f.primary : j < 3 ? 0x17120e : f.hull);
+    }
+  }
+  const deckY = (t: number) => top(t) - Math.min(0.62, s.free * 0.38);
   for (let i = 0; i < N; i++) {
     const a = i / N, b = (i + 1) / N, p: number[] = [], x1 = half(a) * 0.95, x2 = half(b) * 0.95;
     p.push(-x1, deckY(a), Z(a), -x2, deckY(b), Z(b), x1, deckY(a), Z(a), x1, deckY(a), Z(a), -x2, deckY(b), Z(b), x2, deckY(b), Z(b));
@@ -78,6 +93,7 @@ function model(role: Exclude<Role, 'monster'>, faction: FactionId, L: number): M
   // Role furniture.
   const arms: V3[] = [];
   const engine = (t: number) => { const z = Z(t), y = deckY(t); k.box(2.2, 0.3, 3.2, 0x5b412a, [0, y + 0.4, z]); for (const e of [-1, 1]) { k.box(0.25, 1.7, 0.4, 0x6b4c30, [e * 0.85, y + 1.2, z + 0.4]); k.rod([e * 0.85, y + 0.5, z - 1.4], [e * 0.85, y + 2, z + 0.4], 0.1, 0x6b4c30); } k.box(2, 0.25, 0.3, 0x3c2c1e, [0, y + 2.1, z + 0.5]); arms.push([0, y + 0.8, z + 0.3]); };
+  if (role === 'siege') { engine(-5); engine(5); }
   if (role === 'bomber') { engine(0.7); for (let i = 0; i < 9; i++) k.add(new THREE.IcosahedronGeometry(0.34, 0), 0x8b8577, [-1.2 + (i % 3) * 0.5, deckY(0.45) + 0.3 + (i > 5 ? 0.4 : 0), Z(0.44) + ((i / 3) | 0) * 0.45]); }
   if (role === 'flagship') { engine(0.78); engine(0.27); k.box(2.6, 2.4, 2.8, 0x7d5c3a, [0, deckY(0.62) + 1.2, Z(0.62)]); k.box(3, 0.3, 3.2, f.secondary, [0, deckY(0.62) + 2.5, Z(0.62)]); }
   if (role === 'fire') { m.tube([[0, deckY(0.8), Z(0.72)], [0, deckY(0.8) + 1.2, Z(0.8)], [0, deckY(0.9) + 1.2, Z(0.95)], [0, top(1) + 0.6, Z(1) + 1.6]], 0.24, 0xc98a3a, 14); m.add(new THREE.SphereGeometry(0.85, 12, 9), 0xc98a3a, [0, deckY(0.6) + 0.7, Z(0.62)]); m.add(new THREE.ConeGeometry(0.55, 0.9, 10, 1, true).rotateX(-Math.PI / 2), 0xe0a548, [0, top(1) + 0.65, Z(1) + 1.8]); }
@@ -211,14 +227,14 @@ export class Crowd {
     });
     const n = Math.ceil(m.crew.length * alive), f = s.faction;
     for (let i = 0; i < n && this.c < CREW; i++) {
-      const c = m.crew[i], rush = foe ? 0.75 : 0, hop = foe ? Math.abs(Math.sin(t * 7 + i * 2.3)) * 0.45 : 0;
-      this.e.set(0, foe ? foe * 1.57 : i * 2.4 + Math.sin(t * 0.3 + i) * 0.7, 0);
-      this.l.compose(this.p.set(c[0] * (1 - rush) + foe * rush * m.beam * (0.4 + (i % 4) * 0.22), c[1] + hop, c[2] * (foe ? 0.75 : 1)), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
+      const c = m.crew[i], rush = foe ? 0.58 * Math.min(1, s.boardProgress * 4) : 0, lean = foe ? Math.sin(t * 3 + i * 2.3) * 0.08 : 0;
+      this.e.set(lean, foe ? foe * 1.57 : i * 2.4 + Math.sin(t * 0.3 + i) * 0.16, 0);
+      this.l.compose(this.p.set(c[0] * (1 - rush) + foe * rush * m.beam * (0.4 + (i % 4) * 0.22), c[1], c[2] * (foe ? 0.75 : 1)), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
       this.crew.setMatrixAt(this.c, this.m.multiplyMatrices(W, this.l));
       this.crew.setColorAt(this.c++, this.col.setHex(i % 3 ? FACTIONS[f].primary : FACTIONS[f].secondary));
     }
   }
   /** One person on their own feet, away from any deck. */
-  man(x: number, y: number, z: number, h: number, colour: number) { if (this.c >= CREW) return; this.e.set(0, h, 0); this.crew.setMatrixAt(this.c, this.l.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(1.25, 1.25, 1.25))); this.crew.setColorAt(this.c++, this.col.setHex(colour)); this.s.set(1, 1, 1); }
+  man(x: number, y: number, z: number, h: number, colour: number) { if (this.c >= CREW) return; this.e.set(0, h, 0); this.crew.setMatrixAt(this.c, this.l.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), this.s.setScalar(1.04))); this.crew.setColorAt(this.c++, this.col.setHex(colour)); this.s.set(1, 1, 1); }
   end() { this.oars.count = this.o; this.crew.count = this.c; this.oars.instanceMatrix.needsUpdate = this.crew.instanceMatrix.needsUpdate = true; if (this.crew.instanceColor) this.crew.instanceColor.needsUpdate = true; }
 }

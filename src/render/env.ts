@@ -151,7 +151,7 @@ uniform vec3 uSun, uSunCol, uZenith, uHorizon, uAmb, uDeep, uShallow, uCloud, uC
 uniform vec2 uWind;
 uniform sampler2D uNoise, uRipple, uHeight, uFog;
 uniform vec4 uFires[${FIRES}];
-float ground(vec2 p){ return texture2D(uHeight, (p + ${WORLD / 2}.) / ${HCELL.toFixed(1)} / ${HN}. + .5 / ${HN}.).r; }
+float ground(vec2 p){ return texture2D(uHeight, (clamp(p, vec2(-500.), vec2(500.)) + ${WORLD / 2}.) / ${HCELL.toFixed(1)} / ${HN}. + .5 / ${HN}.).r; }
 vec2 fow(vec2 p){
   vec2 q = p + (texture2D(uNoise, p * .011).rg - .5) * 26.;
   vec2 uv = (q + ${WORLD / 2}.) / ${WORLD}.;

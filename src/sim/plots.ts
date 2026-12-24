@@ -1,4 +1,5 @@
 import { ROADS, type GameMap } from './map';
+import { quayWidth } from './berths';
 import { BUILDINGS, SETTLE } from './defs';
 import { dist, type Building, type Harbour, type Plot, type Vec } from './types';
 
@@ -21,6 +22,9 @@ export function survey(m: GameMap, all: Harbour[], h: Harbour, what: Building, p
   if (all.some((o) => o.plots.some((q) => dist(p, q) < (R + ROOM[q.what]) * 0.92))) return { no: 'Too close to another building' };
   if (h.big && dist(p, { x: h.x + Math.cos(h.dir) * 22.5 + Math.sin(h.dir) * 7, z: h.z - Math.sin(h.dir) * 22.5 + Math.cos(h.dir) * 7 }) < R + 6) return { no: 'The lighthouse is in the way' };
   if (SHORE.has(what)) {
+    const along = (p.x - h.x) * Math.cos(h.dir) - (p.z - h.z) * Math.sin(h.dir);
+    const out = (p.x - h.x) * Math.sin(h.dir) + (p.z - h.z) * Math.cos(h.dir);
+    if (Math.abs(along) < quayWidth(h) / 2 + R && out > -R - 4 && out < 32) return { no: 'Keep the quay and its approaches clear' };
     if (lo > -0.8 || hi < 0.8 || here > 2.6 || here < -3.5) return { no: 'Needs the water’s edge' };
     if (hi > 9) return { no: 'Too steep' };
     return { r: seaward(m, p) };

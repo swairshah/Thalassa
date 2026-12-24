@@ -17,7 +17,7 @@ describe('jobs given by hand', () => {
   });
   test('a hold empties bit by bit and nothing is lost', () => {
     const { w, me, home } = start(), s = w.fleet(1).find((q) => q.role === 'boat')!; for (const q of w.fleet(1)) if (q !== s) q.alive = false;
-    s.x = home.dock.x; s.z = home.dock.z; s.cargo = { kind: 'amber', amount: 24 }; s.orders = []; const before = me.amber, seen = new Set<number>();
+    s.x = home.dock.x; s.z = home.dock.z; s.cargo = { kind: 'amber', amount: 24 }; s.orders = [{ k: 'repair', harbour: home.id }]; const before = me.amber, seen = new Set<number>();
     let done = false; for (let i = 0; i < 60 * 20 && !done; i++) { w.step(); if (s.cargo) seen.add(Math.round(s.cargo.amount)); done = w.events.splice(0).some((e) => e.k === 'delivered' && e.ship === s.id); }
     expect(done).toBe(true); expect(seen.size).toBeGreaterThan(10); expect(me.amber - before).toBeCloseTo(24, 5); expect(s.cargo).toBeNull();
   });
@@ -36,6 +36,7 @@ test('raids keep pace with the fleet and stop once Gull Rock falls', () => {
   const r = new Runtime(), w = startMission(MISSIONS.find((q) => q.id === 'cyclades')!, r, 5), h = found(w), raids = () => w.ships.filter((s) => s.faction === 3).length;
   const alarms: string[] = [], run = (t: number) => { for (let i = 0; i < t * 20; i++) { w.step(); for (const e of w.events.splice(0)) if (e.k === 'alarm') alarms.push(e.text); } };
   for (let i = 0; i < 9; i++) { const q = w.spawn(i % 3 ? 'ram' : 'boarder', 1, w.map.nearestOpen({ x: h.dock.x + i * 14 - 50, z: h.dock.z + 30 }), 0); q.maxHull *= 4; q.hull = q.maxHull; }
+  r.assign('standard-orders');
   run(760); expect(raids()).toBeGreaterThan(0); expect(alarms.filter((t) => /Gull Rock/.test(t)).length).toBeGreaterThan(0);
   w.harbours[1].faction = 1; run(100); const n = alarms.length; run(200); expect(alarms.length).toBe(n);
 });

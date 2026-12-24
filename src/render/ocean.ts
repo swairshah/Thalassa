@@ -71,12 +71,16 @@ export function makeOcean(env: Env, wake: Wake) {
     fragmentShader: /* glsl */ `
       ${LEAN}
       uniform sampler2D uWake; varying vec3 vP; varying float vH;
-      void main(){ vec2 p = vP.xz; vec3 V = normalize(cameraPosition - vP); bool sea = max(abs(p.x), abs(p.y)) > 498.; float depth = sea ? 20. : max(0., vP.y - ground(p)), wk = sea ? 0. : clamp(texture2D(uWake, p / 1000. + .5).r, 0., 1.4);
-        vec3 r = texture2D(uRipple, p * .024 - uWind * uTime * .03).rgb; float lace = texture2D(uNoise, p * .07 + uWind * uTime * .012).g; vec3 N = normalize(vec3((r.x - .5) * .5, 1., (r.y - .5) * .5));
+      void main(){ vec2 p = vP.xz; vec3 V = normalize(cameraPosition - vP); float depth = max(0., vP.y - ground(p)), wk = clamp(texture2D(uWake, p / 1000. + .5).r, 0., 1.4) * (1. - smoothstep(480., 499., max(abs(p.x), abs(p.y))));
+        float detail = 1. - smoothstep(100., 335., length(cameraPosition - vP));
+        vec3 r = mix(vec3(.5), texture2D(uRipple, p * .024 - uWind * uTime * .03).rgb, mix(.28, 1., detail));
+        float lace = texture2D(uNoise, p * .07 + uWind * uTime * .012).g; vec3 N = normalize(vec3((r.x - .5) * .5, 1., (r.y - .5) * .5));
         vec3 light = uSunCol * max(uSun.y, .12) * .3 + uAmb * .55, c = mix(mix(uDeep, uShallow, exp(-depth * .16)), vec3(.62, .53, .36), exp(-depth * .7) * .6) * light * .8;
-        c += uShallow * light * (max(0., vH) * .14 + (r.b - .5) * .16);
-        float F = pow(1. - max(dot(N, V), 0.), 4.); c = mix(c, min(mix(uHorizon, uZenith, .45), vec3(1.)), .03 + F * .7); c += uSunCol * pow(max(dot(N, normalize(V + uSun)), 0.), 90.) * .12;
-        float foam = smoothstep(.45, .7, lace + (1. - smoothstep(0., 3.2, depth)) * (.42 + .14 * sin(depth * 2.1 + uTime * 1.15)) - .12) * step(depth, 4.); foam = max(foam, smoothstep(.95 - wk * .85, 1.12 - wk * .55, lace + .25) * min(1., wk * 1.6));
+        c += uShallow * light * (max(0., vH) * mix(.06, .14, detail) + (r.b - .5) * .16);
+        float F = pow(1. - max(dot(N, V), 0.), 4.); c = mix(c, min(mix(uHorizon, uZenith, .45), vec3(1.)), .03 + F * .7); c += uSunCol * pow(max(dot(N, normalize(V + uSun)), 0.), 90.) * mix(.008, .12, detail);
+        float surf = smoothstep(.45, .7, lace + (1. - smoothstep(0., 3.2, depth)) * (.42 + .14 * sin(depth * 2.1 + uTime * 1.15)) - .12) * step(depth, 4.);
+        float foam = mix(.16 * (1. - smoothstep(0., 2., depth)), surf, detail);
+        foam = max(foam, smoothstep(.95 - wk * .85, 1.12 - wk * .55, lace + .25) * min(1., wk * 1.6));
         c = mix(c, uShallow * light * 1.3, min(wk, 1.) * .28); c = mix(c, light * .95, clamp(foam, 0., 1.) * .8);
         gl_FragColor = vec4(haze(shroud(c, p), vP, cameraPosition), 1.);
         #include <tonemapping_fragment>
@@ -114,17 +118,18 @@ export function makeOcean(env: Env, wake: Wake) {
         for (int i = 0; i < 6; i++) { vec4 w = uWaves[i]; float a = dot(w.xy, p) - w.z * uTime; slope += w.w * 2. * (.5 + .5 * sin(a)) * cos(a) * w.xy; }
         float gust = texture2D(uNoise, p * .0021 - uWind * uTime * .006).r;
         float lod = exp(-dist * .0021);
+        float detail = 1. - smoothstep(100., 335., dist);
         mat2 rot = mat2(uWind.y, uWind.x, -uWind.x, uWind.y);
         vec2 q = p * rot;
         vec3 r1 = texture2D(uRipple, q * .021 - vec2(0., uTime * .035)).rgb, r2 = texture2D(uRipple, q.yx * .009 + vec2(uTime * .012, -uTime * .017)).rgb, r3 = texture2D(uRipple, q * .063 - vec2(uTime * .02, uTime * .07)).rgb;
         vec2 rip = (r1.xy - .502) * .55 + (r2.xy - .502) * .4 + (r3.xy - .502) * .32;
-        slope += rip * rot * (.24 + gust * .5) * (.35 + .65 * lod) * (.55 + uSea * .4);
+        slope += rip * rot * (.24 + gust * .5) * (.35 + .65 * lod) * (.55 + uSea * .4) * mix(.28, 1., detail);
         float wk = texture2D(uWake, vec2(p.x + 500., p.y + 500.) / 1000.).r;
-        if (max(abs(p.x), abs(p.y)) > 498.) wk = 0.;
+        wk *= 1. - smoothstep(480., 499., max(abs(p.x), abs(p.y)));
         slope *= 1. - .5 * clamp(wk, 0., 1.);
         vec3 N = normalize(vec3(-slope.x, 1., -slope.y));
 
-        float bed = max(abs(p.x), abs(p.y)) < 499. ? ground(p) : -20.;
+        float bed = ground(p);
         float depth = max(0., vP.y - bed);
         // Water scatters light into its own shade, so shadows on it stay faint.
         float sh = mix(.5, 1., getShadowMask()) * cloudShadow(p);
@@ -132,14 +137,17 @@ export function makeOcean(env: Env, wake: Wake) {
         vec3 light = uSunCol * sunUp * mix(.35, 1., sh) * .3 + uAmb * .55;
         // Light falls through the water, picks up the sand, and is absorbed on the way back.
         float caust = pow(1. - abs(texture2D(uRipple, p * .035 + uTime * .02).b - texture2D(uRipple, p.yx * .041 - uTime * .017).b), 9.);
-        vec3 sand = mix(vec3(.62, .53, .36), vec3(.16, .2, .13), smoothstep(.5, .66, texture2D(uNoise, p * .02).g)) * (.75 + caust * .7);
+        // Keep the shallow channel readable without the moving lattice and dark seabed flecks.
+        float patches = smoothstep(.5, .66, texture2D(uNoise, p * .02).g);
+        vec3 sand = mix(vec3(.62, .53, .36), vec3(.16, .2, .13), mix(.3, patches, mix(.2, 1., detail)))
+                    * (.75 + mix(.24, caust, mix(.12, 1., detail)) * .7);
         vec3 absorb = exp(-depth * vec3(.62, .17, .13));
         vec3 body = mix(uDeep, uShallow, exp(-depth * .16)) * .75;
         vec3 water = (sand * absorb * .8 + body * (1. - absorb.g * .7)) * light;
         // Sun shining through thin crests.
         float thin = clamp(vH / (uSea * 1.4) * .6 + .3, 0., 1.) * pow(max(0., dot(V, -normalize(vec3(uSun.x, -.15, uSun.z)))), 2.);
-        water += uShallow * uSunCol * thin * .16 * sh * (.4 + r1.b);
-        water += uShallow * light * max(0., vH) * .12;
+        water += uShallow * uSunCol * thin * .16 * sh * mix(.9, .4 + r1.b, detail);
+        water += uShallow * light * max(0., vH) * mix(.05, .12, detail);
 
         float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
         F *= mix(.62, 1., lod);
@@ -149,7 +157,7 @@ export function makeOcean(env: Env, wake: Wake) {
         vec3 H = normalize(V + uSun); float nh = max(dot(N, H), 0.);
         float high = smoothstep(.2, .5, uSun.y);
         vec3 glint = uSunCol * (pow(nh, 340.) * mix(7., 1.6, high) + pow(nh, 60.) * mix(.22, .012, high)) * sh * (.25 + F * 3.);
-        c += glint / (1. + dot(glint, vec3(.33)) * mix(.1, 1.3, high));
+        c += glint * mix(.22, 1., detail) / (1. + dot(glint, vec3(.33)) * mix(.1, 1.3, high));
 
         // Burning ships light the water around them.
         for (int i = 0; i < ${FIRES}; i++) { vec4 f = uFires[i]; if (f.w <= 0.) continue; vec3 L = f.xyz - vP; float d2 = dot(L, L); L /= sqrt(d2);
@@ -162,7 +170,7 @@ export function makeOcean(env: Env, wake: Wake) {
         float shore = (1. - smoothstep(.1, 3.2 + n3 * 2.5, depth)) * (.35 + .65 * surf) + (1. - smoothstep(0., .8, depth)) * .8;
         float cap = smoothstep(.95, 2.1, vH / uSea + gust * .95 + (n3 - .5) * .6) * smoothstep(.45, 1.7, uSea);
         float foam = smoothstep(1. - clamp(shore, 0., 1.) * .75, 1.08 - clamp(shore, 0., 1.) * .5, lace + .22) * smoothstep(0.02, .3, shore);
-        foam = max(foam, smoothstep(.62, .8, lace + cap * .3) * cap * .9);
+        foam = max(foam, smoothstep(.62, .8, lace + cap * .3) * cap * mix(.23, .9, detail));
         float w = clamp(wk, 0., 1.4);
         foam = max(foam, smoothstep(.95 - w * .85, 1.12 - w * .55, lace + .25) * min(1., w * 1.6));
         vec3 foamCol = (uSunCol * sunUp * mix(.3, 1., sh) * .32 + uAmb * .62) * .95;

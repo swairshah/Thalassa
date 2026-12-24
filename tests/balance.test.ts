@@ -10,10 +10,11 @@ const PLANS: Record<string, [string, string[]?][]> = {
 };
 test('balance', () => {
   const rows: string[] = [];
-  for (const m of MISSIONS.filter((q) => q.id !== 'lessons' && q.id !== 'proving').filter((q) => !process.env.ONLY || q.id === process.env.ONLY)) for (const [n, plan] of Object.entries(PLANS)) {
+  for (const m of MISSIONS.filter((q) => q.id !== 'passage' && q.id !== 'lessons' && q.id !== 'proving').filter((q) => !process.env.ONLY || q.id === process.env.ONLY)) for (const [n, plan] of Object.entries(PLANS)) {
     let win = 0, lost = 0, t = 0, left = 0, foe = 0; const N = Number(process.env.GAMES ?? 6);
     for (let s = 1; s <= N; s++) {
       const r = new Runtime(), w = startMission(m, r, s * 101);
+      if (n !== 'nothing') { r.assign('merchant-routine'); r.assign('standard-orders'); }
       if (m.id !== 'strait' && n !== 'nothing') r.assign('quartermaster');
       if (m.id === 'cyclades' && n !== 'nothing') r.assign('persian-admiral', { priority: 40 });
       for (const [id, roles] of plan) r.assign(id, roles ? { ships: { *[Symbol.iterator]() { for (const q of w.ships) if (roles.includes(q.role)) yield q.id; } } as Iterable<number> } : {});
