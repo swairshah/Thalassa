@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 
 const PORT = Number(process.env.PORT || 8787);
+const MAX_FRAME_BYTES = 64 * 1024;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function makeCode() {
@@ -108,6 +109,7 @@ export function createSignalingServer() {
     const handleMessage = (raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
+      if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
 
       if (msg.t === 'create') {
         cleanup();
@@ -143,6 +145,11 @@ export function createSignalingServer() {
     };
 
     socket.on('data', (chunk) => {
+      if (buf.length + chunk.length > MAX_FRAME_BYTES * 2) {
+        cleanup();
+        socket.destroy();
+        return;
+      }
       buf = Buffer.concat([buf, chunk]);
       while (buf.length >= 2) {
         const b0 = buf[0];
@@ -157,8 +164,19 @@ export function createSignalingServer() {
           offset = 4;
         } else if (len === 127) {
           if (buf.length < 10) return;
-          len = Number(buf.readBigUInt64BE(2));
+          const bigLen = buf.readBigUInt64BE(2);
+          if (bigLen > BigInt(MAX_FRAME_BYTES)) {
+            cleanup();
+            socket.destroy();
+            return;
+          }
+          len = Number(bigLen);
           offset = 10;
+        }
+        if (len > MAX_FRAME_BYTES) {
+          cleanup();
+          socket.destroy();
+          return;
         }
         const need = offset + (masked ? 4 : 0) + len;
         if (buf.length < need) return;
