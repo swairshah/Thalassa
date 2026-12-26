@@ -9,6 +9,7 @@ export type NetCommand =
   | { k: 'order'; ships: number[]; order: Order; queue?: boolean }
   | { k: 'formation'; ships: number[]; at: Vec; face: number; width?: number; shape: Formation; queue?: boolean; attack?: boolean }
   | { k: 'stop'; ships: number[] }
+  | { k: 'clearOrders'; ships: number[] }
   | { k: 'ammo'; ships: number[]; ammo: Ammo }
   | { k: 'firePolicy'; ships: number[]; policy: 'guard' | 'return' | 'silent' }
   | { k: 'aimCrew'; ships: number[]; aimCrew: boolean }

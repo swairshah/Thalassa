@@ -89,6 +89,16 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
       }
       return true;
     }
+    case 'clearOrders': {
+      const ships = ownShips(cmd.ships);
+      if (!ships.length) return false;
+      for (const s of ships) {
+        w.passage?.escorts.delete(s.id);
+        s.orders = [];
+        s.ramRun = 0;
+      }
+      return true;
+    }
     case 'ammo': {
       if (cmd.ammo !== 'stone' && cmd.ammo !== 'fire' && cmd.ammo !== 'lime') return false;
       const ships = ownShips(cmd.ships);
