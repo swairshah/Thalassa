@@ -70,7 +70,7 @@ export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
   }).join('');
   const deliveries = w.fleet(1).filter(s => s.machines?.length && dockedAt(w,s) === h).flatMap(s =>
     [...new Set(s.machines)].map(m => `<button class="deal" data-act="install" data-id="${s.id}" data-v="${m}">Install ${A.machines[m][0]} · ${s.name}</button>`)).join('');
-  const stored = available(h).map(m => `<button class="deal" data-act="fortFit" data-v="${m}">Install ${A.machines[m][0]} · ${h.arsenal![m]} in store</button>`).join('');
+  const stored = available(h).map(m => `<button class="deal" data-act="fortFit" data-v="${m}" data-source="stock">Install ${A.machines[m][0]} · ${h.arsenal![m]} in store</button>`).join('');
   const expand = b.size < 2 ? `<button class="deal" data-act="expand" data-tip="${A.allowance(w,h)}/15 fort points used. Expansion costs one more.">Grow to ${A.sizes[b.size+1].name} · ${A.sizes[b.size+1].spaces} spaces <small>${A.expansionPrice(b)} ${A.currency(w)}</small></button>` : '';
   return `<p class="kind">${size.name} · ${A.free(b)}/${size.spaces} spaces free<br>Walls ${Math.ceil(h.hp)}/${h.maxHp} · ${Math.floor(h.garrison)} guards</p>
     <p data-tip="Maximum hull damage in one volley with available shots. All forts here share the magazine.">Firepower ${power} / volley<br><span class="${lowStock(h) ? 'short' : ''}">${stock}/${capacity} shots${lowStock(h) ? ' · Low' : ''}</span></p>

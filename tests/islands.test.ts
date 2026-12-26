@@ -271,13 +271,31 @@ test('city stock arms a loaded merchant founding a fort on another island', () =
   expect(dockedAt(w,s)?.id).toBe(fort.id);
   const p = A.forts(fort)[0];
   expect(A.unload(w,s,'ballista')).toBeUndefined();
-  expect(A.fit(w,fort,p,'ballista')).toBeUndefined();
+  expect(A.fit(w,fort,p,'ballista','stock')).toBeUndefined();
   expect(A.fit(w,fort,p,'bow',s)).toBeUndefined();
   expect(A.free(A.battery(p))).toBe(0);
   expect(transfer(w,s,fort,'shot',false,12)).toBe(12);
   expect(s.machines).toEqual([]);
   expect(fort.shot).toBe(12);
   expect(w.realms[1].amber).toBe(funds-120-60-600);
+});
+
+test('paid weapon orders leave stored weapons untouched', () => {
+  const w = game(), h = w.harbours[0], s = w.fleet(1)[0];
+  h.workshop = 1;
+  w.upgrade(1,h,'tower');
+  run(w,40,()=>!h.works);
+  dock(w,s,h);
+  const p = A.forts(h)[0];
+  expect(A.produce(w,h,'bow')).toBeUndefined();
+  const funds = w.realms[1].amber;
+  expect(A.pack(w,s,'bow')).toBeUndefined();
+  expect(A.fit(w,h,p,'bow')).toBeUndefined();
+  expect(h.arsenal?.bow).toBe(1);
+  expect(w.realms[1].amber).toBe(funds-100);
+  expect(A.fit(w,h,p,'bow','stock')).toBeUndefined();
+  expect(A.fit(w,h,p,'bow','stock')).toBeTruthy();
+  expect(w.realms[1].amber).toBe(funds-100);
 });
 
 test('a delivered ballista takes two spaces, cannot be duplicated, and shares the home allowance', () => {

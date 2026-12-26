@@ -127,12 +127,14 @@ export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
   const h = dockedAt(w,s);
   if (!h || s.faction !== 1 || !models.includes(m) || s.grain) return 'Dock at a friendly port';
   if ((s.machines?.length ?? 0) >= racks(s)) return 'No empty weapon racks';
-  if (!h.arsenal?.[m]) {
-    if (fromStock) return 'Not in stock here';
-    const no = produce(w,h,m);
+  if (fromStock) {
+    if (!h.arsenal?.[m]) return 'Not in stock here';
+    h.arsenal[m]!--;
+  } else {
+    if (!h.workshop) return 'Needs a Workshop';
+    const no = spend(w,h,price(m));
     if (no) return no;
   }
-  h.arsenal![m]!--;
   (s.machines ??= []).push(m);
 }
 export function unload(w: World, s: Ship, m: Machine) {
@@ -142,16 +144,17 @@ export function unload(w: World, s: Ship, m: Machine) {
   const stock = h.arsenal ??= {};
   stock[m] = (stock[m] ?? 0) + 1;
 }
-export function fit(w: World, h: Harbour, p: Plot, m: Machine, ship?: Ship) {
+export function fit(w: World, h: Harbour, p: Plot, m: Machine, source?: Ship|'stock') {
   if (h.faction !== 1 || !forts(h).includes(p) || !models.includes(m)) return 'Select a finished fort';
   const b = battery(p);
   if (free(b) < machines[m][1]) return 'Remove a weapon to free space';
-  if (ship) {
-    const i = ship.machines?.indexOf(m) ?? -1;
-    if (i < 0 || dockedAt(w,ship) !== h) return 'Dock the delivery ship here';
-    ship.machines!.splice(i,1);
-  } else if (h.arsenal?.[m]) {
+  if (source === 'stock') {
+    if (!h.arsenal?.[m]) return 'Not in stock here';
     h.arsenal[m]!--;
+  } else if (source) {
+    const i = source.machines?.indexOf(m) ?? -1;
+    if (i < 0 || dockedAt(w,source) !== h) return 'Dock the delivery ship here';
+    source.machines!.splice(i,1);
   } else {
     if (h.outpost || !h.workshop) return 'Deliver a machine from a Workshop town';
     const no = spend(w,h,price(m));

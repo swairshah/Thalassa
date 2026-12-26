@@ -743,7 +743,7 @@ export class Game {
         if (a === 'unfocus') delete b.focus;
         if (a === 'scrap') b.mounts.splice(Number(d.v),1);
         if (a === 'expand') no = artillery.expand(this.w,h,p);
-        if (a === 'fortFit') no = artillery.fit(this.w,h,p,d.v as artillery.Machine);
+        if (a === 'fortFit') no = artillery.fit(this.w,h,p,d.v as artillery.Machine,d.source === 'stock' ? 'stock' : undefined);
         if (a === 'install') {
           const ship = this.w.get(Number(d.id));
           if (ship) no = artillery.fit(this.w,h,p,d.v as artillery.Machine,ship);
