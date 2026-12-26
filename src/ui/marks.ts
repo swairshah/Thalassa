@@ -1,26 +1,34 @@
+import { Vector3, type Object3D } from 'three';
 import type { View } from '../render/view';
 import { clamp, type Ship } from '../sim/types';
+
+const point = new Vector3();
 
 /** Follow the interpolated hull (including the launch slide), not the next simulation tick. */
 export function markShip(g: CanvasRenderingContext2D, view: View, ship: Ship) {
   const v = view.ships.get(ship.id);
   if (!v?.root.visible || !v.model) return;
-  const { x, y, z } = v.root.position, h = v.root.rotation.y;
-  const dx = Math.sin(h), dz = Math.cos(h), L = ship.cls.length;
+  const { x, y, z } = v.root.position;
   const p = view.project(x, y+2, z);
   if (!p.on) return;
   let left = p.x-10, right = p.x+10, top = p.y-10, bottom = p.y+10;
-  const include = (side: number, up: number, fore: number) => {
-    const q = view.project(x + dx*fore + dz*side, y + up, z + dz*fore - dx*side);
+  const include = (object: Object3D, local: Vector3) => {
+    point.copy(local).applyMatrix4(object.matrixWorld);
+    const q = view.project(point.x,point.y,point.z);
     left = Math.min(left,q.x); right = Math.max(right,q.x);
     top = Math.min(top,q.y); bottom = Math.max(bottom,q.y);
   };
-  include(0, 0, L/2 + (ship.role === 'ram' ? 3 : 0));
-  include(0, 0, -L/2);
-  include(0, 5, -L/2);
+  const { outline, form, masts } = v.model;
+  for (const vertex of outline) include(v.body,vertex);
+  for (const arm of v.arms) include(arm,point.set(0,2.45,-3.4));
+  if (v.flame?.visible) include(v.flame,point.set(0,2.8,0));
   for (const sign of [-1, 1]) {
-    include(sign * (v.model.beam + 2) * v.body.scale.x, 0, 0);
-    for (const m of v.model.masts) include(sign * m.w/2 * v.body.scale.x, m.at[1] * v.body.scale.y, m.at[2]);
+    include(v.body,point.set(sign*(form.beam+2),0,0));
+    v.sails.forEach((sail,i) => {
+      const m = masts[i];
+      include(sail,point.set(sign*m.w*.54,0,0));
+      include(sail,point.set(sign*m.w*.5,-m.h,0));
+    });
   }
   left = Math.round(left)-4; right = Math.round(right)+4;
   top = Math.round(top)-4; bottom = Math.round(bottom)+4;

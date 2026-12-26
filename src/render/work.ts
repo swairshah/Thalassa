@@ -11,7 +11,7 @@ import { ShipView, type Crowd } from './ships';
 const LOAD = { fish: 0x9fc4cc, amber: 0xff9a1c, gold: 0xb58a4a, plank: 0x8d6f4c };
 const MEN = [0xd8432a, 0xf6ead2, 0x7a94a8];
 
-interface Site { job: object; ship: ShipView; frame: THREE.Mesh; props: THREE.Mesh; at: ReturnType<typeof slipway>; y: number; land: boolean; L: number; beam: number }
+interface Site { job: object; ship: ShipView; frame: THREE.Mesh; props: THREE.Mesh; at: ReturnType<typeof slipway>; y: number; land: boolean; L: number; staging: number }
 interface Pier { a: THREE.Vector2; b: THREE.Vector2; c: THREE.Vector2 }
 
 /** People at work: shipwrights on the slip, and porters between a moored ship and the quay. */
@@ -37,19 +37,31 @@ export class Work {
     v.frame.visible = u < 0.6; v.frame.geometry.setDrawRange(0, Math.ceil((v.frame.geometry.attributes.position.count / 3) * clamp(0.12 + u / 0.2, 0, 1)) * 3);
     for (const g of v.ship.sails) { g.visible = u > 0.8; g.scale.y = clamp((u - 0.8) / 0.15, 0.05, 1); } for (const g of v.ship.arms) g.visible = u > 0.75;
     const men = job.cls === 'boat' ? 3 : 6, cs = Math.cos(at.r), sn = Math.sin(at.r);
-    for (let i = 0; i < men; i++) { const side = i % 2 ? 1 : -1, a = side * (v.beam * 0.5 + 1.7), d = (Math.floor(i / 2) - (Math.ceil(men / 2) - 1) / 2) * L * 0.24 + Math.sin(t * 0.35 + i) * 0.95, x = at.x + a * cs + d * sn, z = at.z - a * sn + d * cs, y = v.land ? Math.max(0.3, w.map.h(x, z)) : 1.1, hit = Math.max(0, Math.sin(t * 6 + i * 2)); this.crowd.man(x, y + hit * 0.022, z, at.r - side * 1.57 + Math.sin(t * 6 + i * 2) * 0.075, MEN[i % 3]); if (hit > 0.98 && Math.random() < 0.3) chips(x - side * cs * 0.8, y + 1.2, z + side * sn * 0.8); }
+    for (let i = 0; i < men; i++) { const side = i % 2 ? 1 : -1, a = side * v.staging, d = (Math.floor(i / 2) - (Math.ceil(men / 2) - 1) / 2) * L * 0.24 + Math.sin(t * 0.35 + i) * 0.95, x = at.x + a * cs + d * sn, z = at.z - a * sn + d * cs, y = v.land ? Math.max(0.3, w.map.h(x, z)) : 1.1, hit = Math.max(0, Math.sin(t * 6 + i * 2)); this.crowd.man(x, y + hit * 0.022, z, at.r - side * 1.57 + Math.sin(t * 6 + i * 2) * 0.075, MEN[i % 3]); if (hit > 0.98 && Math.random() < 0.3) chips(x - side * cs * 0.8, y + 1.2, z + side * sn * 0.8); }
   }
   private lay(w: World, h: Harbour, role: Role): Site {
     const L = CLASSES[role].length, at = slipway(h, role, L), land = role === 'boat' || !h.plots.some((q) => q.what === 'yard'), y = land ? Math.max(0.4, w.map.h(at.x, at.z)) + 0.55 : 1.5;
-    const ship = new ShipView(this.env, { role, faction: h.faction, cls: CLASSES[role], id: 0 } as Ship), B = ship.model!.beam; ship.root.position.set(at.x, y, at.z); ship.root.rotation.y = at.r; this.scene.add(ship.root);
-    const k = new Kit(); k.rod([0, -0.75, -L * 0.42], [0, -0.75, L * 0.42], 0.17, 0x7a5836); k.rod([0, -0.75, L * 0.42], [0, 1.9, L * 0.5], 0.15, 0x7a5836); k.rod([0, -0.75, -L * 0.42], [0, 2, -L * 0.5], 0.15, 0x7a5836);
-    const n = Math.round(L * 0.75); for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, z = (u - 0.5) * L * 0.84, W = B * 0.5 * Math.pow(Math.sin(Math.PI * (0.06 + u * 0.88)), 0.6); for (const e of [-1, 1]) { k.rod([0, -0.75, z], [e * W * 0.7, -0.35, z], 0.1, 0xb58a58); k.rod([e * W * 0.7, -0.35, z], [e * W, 1.35, z], 0.1, 0xb58a58, 0.07); } }
+    const ship = new ShipView(this.env, { role, faction: h.faction, cls: CLASSES[role], id: 0 } as Ship);
+    const { beam: B, keels, Z, half, top } = ship.model!.form;
+    ship.root.position.set(at.x, y, at.z); ship.root.rotation.y = at.r; this.scene.add(ship.root);
+    const k = new Kit(), n = Math.round(L*.75);
+    for (const x of keels) {
+      k.rod([x,-.75,Z(.08)],[x,-.75,Z(.92)],.17,0x7a5836);
+      for (const t of [0,1]) k.rod([x,-.75,Z(t ? .92 : .08)],[x,top(t),Z(t)],.15,0x7a5836);
+      for (let i=0; i<n; i++) {
+        const t = .08+(i+.5)/n*.84, z = Z(t), width = half(t)-Math.abs(x);
+        for (const e of [-1,1]) {
+          k.rod([x,-.75,z],[x+e*width*.7,-.35,z],.1,0xb58a58);
+          k.rod([x+e*width*.7,-.35,z],[x+e*width,top(t),z],.1,0xb58a58,.07);
+        }
+      }
+    }
     const f = new THREE.Mesh(k.build(), this.wood); f.position.set(at.x, y, at.z); f.rotation.y = at.r; f.castShadow = true;
     // Shores and a staging of planks hold the hull up while it is worked on.
-    const c = new Kit(), D = B * 0.5 + 1.7, base = land ? -1.4 : -4.5; if (!land) { c.box(D * 2 + 1.6, 0.22, L * 0.9, 0x8d6f4c, [0, -0.5, -L * 0.04]); for (let i = 0; i < 5; i++) for (const e of [-1, 1]) c.rod([e * D, base, (i / 4 - 0.5) * L * 0.82], [e * D, -0.5, (i / 4 - 0.5) * L * 0.82], 0.2, 0x5a4632); }
+    const c = new Kit(), D = B + .95, base = land ? -1.4 : -4.5; if (!land) { c.box(D * 2 + 1.6, 0.22, L * 0.9, 0x8d6f4c, [0, -0.5, -L * 0.04]); for (let i = 0; i < 5; i++) for (const e of [-1, 1]) c.rod([e * D, base, (i / 4 - 0.5) * L * 0.82], [e * D, -0.5, (i / 4 - 0.5) * L * 0.82], 0.2, 0x5a4632); }
     for (let i = 0; i < 4; i++) for (const e of [-1, 1]) c.rod([e * (D - 0.2), -0.5, (i / 3 - 0.5) * L * 0.6], [e * B * 0.44, 0.7, (i / 3 - 0.5) * L * 0.6], 0.09, 0x94714a); for (let i = 0; i < 5; i++) c.box(0.3, 0.2, L * 0.3, 0xb58a58, [D + 0.5 - i * 0.02, -0.3 + (i % 3) * 0.22, -L * 0.2 + (i > 2 ? 0.4 : 0)]);
     const p = new THREE.Mesh(c.build(), this.wood); p.position.copy(f.position); p.rotation.y = at.r; p.castShadow = p.receiveShadow = true; this.scene.add(f, p);
-    return { job: {}, ship, frame: f, props: p, at, y, land, L, beam: B };
+    return { job: {}, ship, frame: f, props: p, at, y, land, L, staging: D };
   }
 
   /** The way from a berth onto its pier and along to the quay. */

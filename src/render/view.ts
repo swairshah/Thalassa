@@ -150,7 +150,7 @@ export class View {
     return h.plots.map((q) => [q.what, { x: q.x, y: Math.max(1, this.w.map.h(q.x, q.z)), z: q.z }]);
   }
   /** Half-width of a ship including its oars' inner sweep, for waterline marks. */
-  beamOf(id: number) { return this.ships.get(id)?.model?.beam ?? 6; }
+  beamOf(id: number) { return this.ships.get(id)?.model?.form.beam ?? 6; }
   heightOf(id: number) { return this.ships.get(id)?.root.position.y ?? 0; }
 
   event(e: SimEvent) {
@@ -252,7 +252,7 @@ export class View {
         if (R() < dt * p * p * 26 && at.d < 330) for (const e of [-1, 1]) fx.add(x + sx * L * 0.48, y + 0.4, z + sz * L * 0.48, { vx: sx * s.speed * 0.6 + sz * e * (2 + R() * 3), vy: 2 + R() * 3.5 * p, vz: sz * s.speed * 0.6 - sx * e * (2 + R() * 3), life: 0.7 + R() * 0.5, s0: 0.7, s1: 2.4, r: 1.5, g: 1.6, b: 1.65, a: 0.4, grav: 9 });
       }
       const distant = clamp((at.d - 165) / 350, 0, 1);
-      v.body.scale.set(1 + .34 * distant, 1 + .18 * distant, 1);
+      v.body.scale.set(s.docked ? 1 : 1 + .34 * distant, 1 + .18 * distant, 1);
       if (v.plates) v.plates.visible = w.realms[s.faction].craft.armour > 0;
       if (v.flame) {
         v.flame.visible = s.alive;
