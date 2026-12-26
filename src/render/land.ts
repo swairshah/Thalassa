@@ -1,5 +1,6 @@
 import { pierX, quayWidth } from '../sim/berths';
-import { civic, PLOT, scaffold } from './civic';
+import { lowStock } from '../sim/supplies';
+import { civic, fortress, PLOT, scaffold } from './civic';
 import { ROOM, SHORE } from '../sim/plots';
 import * as THREE from 'three';
 import { fbm, Rng } from '../sim/rng';
@@ -181,7 +182,7 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   // Cargo on the quay.
   for (let i = 0; i < (h.hq ? 22 : 13); i++) { const x = rng.range(-qw / 2 + 2, qw / 2 - 2), z = rng.range(-3.4, 2.6); if (rng.next() < 0.45) as(4).box(0.95, 0.85, 0.95, [0x9a7a50, 0x86683f, 0xa88a5c][i % 3], [x, 2.75, z], [0, rng.next() * 3, 0]); else { k.surface = 0; for (let q = 0; q < 3; q++) k.add(new THREE.LatheGeometry([[0, 0], [0.12, 0], [0.31, 0.5], [0.28, 0.78], [0.12, 0.95], [0.17, 1.1]].map(([a, b]) => new THREE.Vector2(a, b)), 8), [0xb8663e, 0xa8583a, 0xc98a5c][q], [x + q * 0.55, 2.3, z + (q % 2) * 0.45]); } }
   // Every building stands on the plot the player chose for it.
-  const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
+  const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, battery: q.battery, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
   for (const l of lots) {
     const [w, d] = PLOT[l.what] ?? [8, 8]; if (!SHORE.has(l.what)) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
     if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary, h.yard > 1);
@@ -199,19 +200,11 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
     if (!lots.some((l) => Math.hypot(x - l.x, z - l.z) < ROOM[l.what] + 3.7))
       house(x, z, -A * 0.75 + rng.range(-0.12, 0.12)); } }
 
-  // Tapered towers with a fighting platform, joined by a curtain wall.
-  const tops: THREE.Vector3[] = [], forts = lots.filter((l) => l.what === 'tower' && !l.busy);
-  for (const { x, z } of forts) {
-    const y = Math.max(0, gy(x, z)) - 2, t = ruined ? 7 : 14, g = new THREE.CylinderGeometry(4.15, 4.9, t, 4, 1).rotateY(Math.PI / 4);
-    as(3).add(g.toNonIndexed(), STONE, [x, y + t / 2, z]); k.box(7.4, 1.6, 7.4, DARK, [x, y + 1.6, z]); pads.push({ x, z, w: 7.4, d: 7.4, r: 0 });
-    if (!ruined) {
-      as(4); for (let a = 0; a < 5; a++) for (const e of [-1, 1]) { k.box(0.28, 0.34, 7.6, 0x6b4e33, [x + (a - 2) * 1.5, y + t - 0.35, z]); void e; } as(3).box(7.3, 0.55, 7.3, 0xd3c8b0, [x, y + t + 0.05, z]);
-      for (let a = 0; a < 4; a++) for (let b = -1; b <= 1; b++) { const u = b * 2.65, v = 3.3, S = a % 2; k.box(S ? 0.65 : 1.45, 1.35, S ? 1.45 : 0.65, STONE, [x + (S ? (a > 1 ? v : -v) : u), y + t + 0.95, z + (S ? u : a > 1 ? v : -v)]); }
-      k.surface = 0; for (const b of [0.42, 0.68]) for (const e of [-1, 0, 1]) { k.box(0.22, 1.1, 0.1, 0x1a1612, [x + e * 1.8, y + t * b, z + 3.62 - b * 0.55 + 0.12]); }
-      as(4); k.box(1.5, 0.5, 1.8, 0x5b412a, [x, y + t + 0.6, z]); k.rod([x, y + t + 0.8, z - 0.8], [x, y + t + 2.4, z + 1.3], 0.15, 0x7a5836);
-      k.surface = 0; for (const e of [-1, 1]) k.box(0.08, 5.4, 1.9, f.primary, [x + e * 3.42, y + t - 4.2, z], [0, 0, e * 0.035]); k.box(1.9, 5.4, 0.08, f.primary, [x, y + t - 4.2, z + 3.42], [-0.035, 0, 0]); k.box(1.9, 0.22, 0.1, 0xe2b254, [x, y + t - 6.9, z + 3.53]); k.box(0.95, 0.95, 0.1, f.secondary, [x, y + t - 3.8, z + 3.46], [0, 0, 0.785]);
-    } else for (let a = 0; a < 16; a++) as(3).box(rng.range(0.6, 1.9), rng.range(0.5, 1.8), rng.range(0.6, 1.9), a % 2 ? DARK : STONE, [x + rng.range(-4.5, 4.5), a < 8 ? y + t + rng.range(-1, 0.6) : y + 2.2, z + rng.range(-4.5, 4.5)], [rng.next(), rng.next() * 3, rng.next()]);
-    tops.push(new THREE.Vector3(x, y + t, z));
+  const tops: THREE.Vector3[] = [];
+  for (const l of lots) if (l.what === 'tower' && !l.busy) {
+    const height = fortress(k,l,f.primary,l.battery?.size ?? 0,lowStock(h) || h.hp < h.maxHp*.5,ruined,
+      !!(l.battery?.mounts.length ?? 1));
+    tops.push(new THREE.Vector3(l.x,l.y+height,l.z));
   }
   const g = new THREE.Group(); g.position.set(h.x, 0, h.z); g.rotation.y = h.dir;
   // Lighthouse at the end of the mole.

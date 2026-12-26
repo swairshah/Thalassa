@@ -1,5 +1,5 @@
 import { dist, type Harbour, type Plot, type Realm, type Ship, type WeaponDef } from './types';
-import { dockedAt } from './supplies';
+import { BATCH, dockedAt, magazine } from './supplies';
 import type { World } from './world';
 
 export const machines = {
@@ -83,25 +83,78 @@ export function expand(w: World, h: Harbour, p: Plot) {
   if (b.size >= 2 || allowance(w,h) >= 15) return 'Fort limit reached';
   const no = spend(w,h,expansionPrice(b));
   if (no) return no;
+  grow(h,b);
+}
+function grow(h: Harbour, b: Battery) {
   const gain = sizes[b.size+1].hp - sizes[b.size].hp;
   b.size++;
   h.hp += gain; h.maxHp += gain;
+  h.maxGarrison += 10;
 }
-export function pack(w: World, s: Ship, m: Machine) {
-  const h = dockedAt(w,s);
-  if (!h || s.faction !== 1 || !h.workshop || s.grain || !models.includes(m)) return 'Dock at a Workshop town';
-  if (s.machine) return 'Already carrying a machine';
+export function townForts(w: World, h: Harbour) {
+  if (!h.hall || h.outpost) return;
+  for (const p of forts(h)) {
+    if (allowance(w,h) >= 15) break;
+    const b = battery(p);
+    if (!b.size) grow(h,b);
+  }
+}
+export function serviceQuote(w: World, h: Harbour) {
+  const rounds = Math.min(BATCH, magazine(h) - (h.shot ?? 0));
+  const repair = Math.ceil((h.maxHp - h.hp) * (w.passage ? .4 : .14));
+  const replenish = rounds * (w.passage ? 5 : 2) * (h.outpost ? 3 : 1);
+  return { repair, replenish, rounds };
+}
+export function service(w: World, h: Harbour, action: 'repair'|'replenish') {
+  if (h.faction !== 1 || !forts(h).length) return 'Select a finished fortress';
+  if (action === 'replenish' && h.outpost && !h.supplied) return 'Deliver the first ammunition by ship';
+  const quote = serviceQuote(w,h), cost = quote[action];
+  if (!(cost > 0)) return 'Already full';
+  const no = spend(w,h,cost);
+  if (no) return no;
+  if (action === 'repair') h.hp = h.maxHp;
+  else h.shot = (h.shot ?? 0) + quote.rounds;
+}
+export function produce(w: World, h: Harbour, m: Machine) {
+  if (h.faction !== 1 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';
   const no = spend(w,h,price(m));
   if (no) return no;
-  s.machine = m;
+  const stock = h.arsenal ??= {};
+  stock[m] = (stock[m] ?? 0) + 1;
 }
-export function fit(w: World, h: Harbour, p: Plot, m: Machine, ship?: Ship) {
+export const racks = (s: Ship) => s.grain || s.role === 'monster' ? 0 : s.role === 'trader' ? 4 : 1;
+export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
+  const h = dockedAt(w,s);
+  if (!h || s.faction !== 1 || !models.includes(m) || s.grain) return 'Dock at a friendly port';
+  if ((s.machines?.length ?? 0) >= racks(s)) return 'No empty weapon racks';
+  if (fromStock) {
+    if (!h.arsenal?.[m]) return 'Not in stock here';
+    h.arsenal[m]!--;
+  } else {
+    if (!h.workshop) return 'Needs a Workshop';
+    const no = spend(w,h,price(m));
+    if (no) return no;
+  }
+  (s.machines ??= []).push(m);
+}
+export function unload(w: World, s: Ship, m: Machine) {
+  const h = dockedAt(w,s), i = s.machines?.indexOf(m) ?? -1;
+  if (!h || s.faction !== 1 || i < 0) return 'Dock the delivery ship here';
+  s.machines!.splice(i,1);
+  const stock = h.arsenal ??= {};
+  stock[m] = (stock[m] ?? 0) + 1;
+}
+export function fit(w: World, h: Harbour, p: Plot, m: Machine, source?: Ship|'stock') {
   if (h.faction !== 1 || !forts(h).includes(p) || !models.includes(m)) return 'Select a finished fort';
   const b = battery(p);
   if (free(b) < machines[m][1]) return 'Remove a weapon to free space';
-  if (ship) {
-    if (ship.machine !== m || dockedAt(w,ship) !== h) return 'Dock the delivery ship here';
-    delete ship.machine;
+  if (source === 'stock') {
+    if (!h.arsenal?.[m]) return 'Not in stock here';
+    h.arsenal[m]!--;
+  } else if (source) {
+    const i = source.machines?.indexOf(m) ?? -1;
+    if (i < 0 || dockedAt(w,source) !== h) return 'Dock the delivery ship here';
+    source.machines!.splice(i,1);
   } else {
     if (h.outpost || !h.workshop) return 'Deliver a machine from a Workshop town';
     const no = spend(w,h,price(m));

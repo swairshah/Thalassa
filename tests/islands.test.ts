@@ -4,7 +4,7 @@ import { MISSIONS, startMission } from '../src/sim/missions';
 import { found } from './settle';
 import { passage } from '../src/sim/passage';
 import { dist, type Ship, type Harbour } from '../src/sim/types';
-import { BATCH, dockedAt, makeShot, transfer } from '../src/sim/supplies';
+import { BATCH, dockedAt, lowStock, magazine, makeShot, transfer } from '../src/sim/supplies';
 import { DT, type World } from '../src/sim/world';
 import * as A from '../src/sim/artillery';
 
@@ -168,6 +168,7 @@ test('an isolated fort only fires delivered rounds, and the same boat can reload
   expect(w.fleetCap(1)).toBe(cap);
   expect(w.canBuild(1,fort,'boat')).toMatch(/fort/i);
   expect(makeShot(w,fort)).toBe(false);
+  expect(A.service(w,fort,'replenish')).toMatch(/ship/);
   dock(w,ship,home);
   expect(transfer(w,ship,home,'shot',true,12)).toBe(0);
   const amber = w.realms[1].amber;
@@ -193,6 +194,36 @@ test('an isolated fort only fires delivered rounds, and the same boat can reload
   dock(w,ship,home);
   expect(transfer(w,ship,home,'shot',true,BATCH)).toBe(BATCH - 2);
   expect(home.shot).toBe(0);
+  expect(A.service(w,fort,'replenish')).toBeUndefined();
+  expect(fort.shot).toBe(BATCH);
+});
+
+test.each([true,false])('town strengthens local forts, town first=%s', townFirst => {
+  const w = game(), h = w.harbours[0];
+  const raise = (b: 'tower'|'hall') => {
+    expect(w.upgrade(1,h,b)).toBe(true);
+    run(w,40,()=>!h.works);
+  };
+  raise(townFirst ? 'hall' : 'tower');
+  const hp = h.maxHp;
+  raise(townFirst ? 'tower' : 'hall');
+  const p = A.forts(h)[0];
+  expect(A.battery(p).size).toBe(1);
+  expect(h.maxHp-hp).toBe(townFirst ? 1500 : 600);
+  expect(magazine(h)).toBe(36);
+  h.shot = 9;
+  h.hp -= 400;
+  expect(lowStock(h)).toBe(true);
+  const funds = w.realms[1].amber;
+  expect(A.service(w,h,'repair')).toBeUndefined();
+  expect(h.hp).toBe(h.maxHp);
+  expect(A.service(w,h,'repair')).toBeTruthy();
+  expect(A.service(w,h,'replenish')).toBeUndefined();
+  expect(w.realms[1].amber).toBe(funds-160-60);
+  expect(lowStock(h)).toBe(false);
+  w.realms[1].amber = 0;
+  expect(A.service(w,h,'replenish')).toBeTruthy();
+  expect(h.shot).toBe(21);
 });
 
 test('Workshop upgrades existing weapons by class, independently of other factions', () => {
@@ -212,6 +243,59 @@ test('Workshop upgrades existing weapons by class, independently of other factio
   r.amber = 0;
   expect(A.research(w,h,'heavy','range')).toBeTruthy();
   expect(A.weapon(w,'ballista')).toEqual(heavy);
+});
+
+test('city stock arms a loaded merchant founding a fort on another island', () => {
+  const w = game(), h = w.harbours[0];
+  w.treasures.length = 0;
+  for (const e of w.ships) if (e.faction !== 1) e.alive = false;
+  const s = w.spawn('trader',1,h.dock);
+  h.yard = 0;
+  expect(w.canSettle(1,s,west,true)).toBeNull();
+  h.workshop = h.yard = 1;
+  const funds = w.realms[1].amber;
+  for (const m of ['ballista','bow'] as const) expect(A.produce(w,h,m)).toBeUndefined();
+  expect(h.arsenal).toEqual({ballista:1,bow:1});
+  expect(A.pack(w,s,'ballista',true)).toBeTruthy();
+  dock(w,s,h);
+  for (const m of ['ballista','bow'] as const) expect(A.pack(w,s,m,true)).toBeUndefined();
+  expect(A.pack(w,s,'bow',true)).toBeTruthy();
+  expect(w.realms[1].amber).toBe(funds-120);
+  expect(makeShot(w,h)).toBe(true);
+  expect(transfer(w,s,h,'shot',true,12)).toBe(12);
+  w.order([s.id], () => ({ k:'settle', ...west, fort:true }));
+  run(w,120,() => w.harbours.length > 3);
+  const fort = w.harbours[3];
+  expect(fort?.outpost).toBe(true);
+  run(w,1);
+  expect(dockedAt(w,s)?.id).toBe(fort.id);
+  const p = A.forts(fort)[0];
+  expect(A.unload(w,s,'ballista')).toBeUndefined();
+  expect(A.fit(w,fort,p,'ballista','stock')).toBeUndefined();
+  expect(A.fit(w,fort,p,'bow',s)).toBeUndefined();
+  expect(A.free(A.battery(p))).toBe(0);
+  expect(transfer(w,s,fort,'shot',false,12)).toBe(12);
+  expect(s.machines).toEqual([]);
+  expect(fort.shot).toBe(12);
+  expect(w.realms[1].amber).toBe(funds-120-60-600);
+});
+
+test('paid weapon orders leave stored weapons untouched', () => {
+  const w = game(), h = w.harbours[0], s = w.fleet(1)[0];
+  h.workshop = 1;
+  w.upgrade(1,h,'tower');
+  run(w,40,()=>!h.works);
+  dock(w,s,h);
+  const p = A.forts(h)[0];
+  expect(A.produce(w,h,'bow')).toBeUndefined();
+  const funds = w.realms[1].amber;
+  expect(A.pack(w,s,'bow')).toBeUndefined();
+  expect(A.fit(w,h,p,'bow')).toBeUndefined();
+  expect(h.arsenal?.bow).toBe(1);
+  expect(w.realms[1].amber).toBe(funds-100);
+  expect(A.fit(w,h,p,'bow','stock')).toBeUndefined();
+  expect(A.fit(w,h,p,'bow','stock')).toBeTruthy();
+  expect(w.realms[1].amber).toBe(funds-100);
 });
 
 test('a delivered ballista takes two spaces, cannot be duplicated, and shares the home allowance', () => {

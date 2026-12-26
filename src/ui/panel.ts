@@ -31,7 +31,7 @@ export function purpose(ship: Ship, passage: boolean) {
   if (ship.grain) return 'Deliver sealed grain to Naxos';
   return {
     boat: 'Gather fish and amber',
-    trader: 'Haul cargo and found settlements',
+    trader: 'Haul goods and supply forts',
     scout: passage ? 'Scout and thin enemy crews' : 'Scout ahead and screen boats',
     boarder: 'Board ships and storm harbours',
     ram: 'Ram exposed flanks',

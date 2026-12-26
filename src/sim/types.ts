@@ -79,7 +79,7 @@ export type Order =
   | { k: 'hold' };
 
 export interface Ship {
-  machine?: import('./artillery').Machine;
+  machines?: import('./artillery').Machine[];
   id: number;
   cls: ShipClass;
   role: Role;
@@ -88,6 +88,8 @@ export interface Ship {
   x: number; z: number; h: number; speed: number;
   px: number; pz: number; ph: number;
   throttle: number;
+  turnRate?: number;
+  landing?: Vec & { bed: number };
   hull: number; maxHull: number;
   crew: number; maxCrew: number;
   stamina: number;
@@ -146,6 +148,8 @@ export interface Harbour extends Record<Building, number> {
   outpost?: boolean;
   stores?: Record<Good, number>;
   shot?: number;
+  supplied?: boolean;
+  arsenal?: Partial<Record<import('./artillery').Machine, number>>;
   id: number;
   name: string;
   faction: FactionId;
@@ -182,7 +186,16 @@ export interface Projectile {
 
 export interface Treasure extends Vec { id: number; amount: number; until: number; chest: boolean }
 /** A place to gather: a fishing ground or an amber bed. `fish` is what is left, whatever the kind. */
-export interface Shoal { id: number; kind: 'fish' | 'amber'; x: number; z: number; r: number; fish: number }
+export interface Shoal extends Vec {
+  id: number;
+  kind: 'fish' | 'amber';
+  r: number;
+  fish: number;
+  capacity: number;
+  origin: Vec;
+  destination?: Vec;
+  returnsAt?: number;
+}
 export interface Region { name: string; x: number; z: number; r: number }
 
 export interface Realm {
@@ -213,7 +226,7 @@ export type SimEvent =
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
-  | { k: 'alarm'; text: string; x: number; z: number; interception?: boolean; ship?: number }
+  | { k: 'alarm'; text: string; x: number; z: number; interception?: boolean; ship?: number; fort?: number }
   | { k: 'moored'; ship: number; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }

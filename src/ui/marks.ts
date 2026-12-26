@@ -60,7 +60,7 @@ export function shimmer(g: CanvasRenderingContext2D, view: View) {
     const p = view.project(b.x, w.map.h(b.x,b.z) + .3, b.z);
     if (!p.on) continue;
     const far = clamp((view.at.d - 120)/270, 0, 1);
-    const count = 18 + Math.ceil(Math.min(1, b.fish/500)*32);
+    const count = 2 + Math.ceil(Math.min(1, b.fish/b.capacity)*48);
     for (let i=0; i<count; i++) {
       const a = 2.4*i + b.id, r = .88*Math.sqrt(i);
       const x = b.x + Math.sin(a)*r, z = b.z + Math.cos(a)*r, y = w.map.h(x,z);

@@ -42,7 +42,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   },
   trader: {
     role: 'trader', name: 'Merchantman', plural: 'Traders', blurb: 'Fishes shoals and runs cargo between harbours.',
-    hull: 120, crew: 8, speed: 11.4, turn: 0.75, accel: 3, length: 14, vision: 90, ram: 0, boarding: 0.4,
+    hull: 120, crew: 8, speed: 11.4, turn: 0.75, accel: 3, length: 11, vision: 90, ram: 0, boarding: 0.4,
     weapons: [], gold: 140, fish: 0, time: 12, yard: 0,
   },
   boat: {
@@ -90,7 +90,7 @@ export const BUILDINGS: Record<Building, BuildingDef> = {
   sea: { name: 'Temple of the Sea', max: 1, cost: [G(320, 90)], time: 30, needs: ['hall', 'workshop'], blurb: 'Priests who keep the secret of sea fire.', gives: 'Fire pots, quicklime and fire siphons.' },
   war: { name: 'Temple of War', max: 1, cost: [G(320, 110)], time: 30, needs: ['hall', 'smithy'], blurb: 'Offerings in amber, answered in battle.', gives: 'Four powers you can call on at sea.' },
   school: { name: 'Sage School', max: 1, cost: [G(240, 50)], time: 24, needs: ['hall'], blurb: 'Star charts, tides and arguments.', gives: 'Ships see further, and every upgrade costs a quarter less.' },
-  hall: { name: 'Town', max: 1, cost: [G(200, 15)], time: 18, blurb: 'A settlement becomes a town.', gives: 'Unlocks temples, the Sage School and merchant ships.' },
+  hall: { name: 'Town', max: 1, cost: [G(200, 15)], time: 18, blurb: 'A settlement becomes a town.', gives: 'Local forts grow to Medium within the fort limit. Unlocks temples, the Sage School and merchant ships.' },
 };
 /** Buildings that stand on a plot. Becoming a town is not one of them. */
 export const BUILDING_LIST = (Object.keys(BUILDINGS) as Building[]).filter((b) => b !== 'hall');

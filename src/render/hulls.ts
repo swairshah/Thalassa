@@ -10,7 +10,7 @@ type Station = [along: number, halfWidth: number, railHeight: number];
 // From stern to bow. Offsets are measured from the keel of each individual hull.
 const lines: Record<Hull, Station[]> = {
   boat: [[0,1.08,1.05],[.18,1.38,1],[.45,1.52,.96],[.7,1.32,1],[.88,.85,1.18],[1,.08,1.65]],
-  trader: [[0,.32,4.1],[.05,1.8,3.65],[.16,2.96,2.96],[.32,3.55,2.62],[.56,3.72,2.57],[.73,3.4,2.74],[.88,2.6,3.12],[.97,1.34,3.75],[1,.19,4.36]],
+  trader: [[0,.25,3.1],[.05,1.34,2.75],[.16,2.2,2.3],[.32,2.65,2.02],[.56,2.76,2],[.73,2.54,2.11],[.88,1.94,2.4],[.97,1,2.85],[1,.15,3.3]],
   scout: [[0,.08,3],[.1,.48,1.85],[.28,.89,1.22],[.56,1,1.15],[.76,.8,1.32],[.91,.45,1.93],[1,.06,2.86]],
   boarder: [[0,.38,3.8],[.04,1.84,3.47],[.11,2.94,3.15],[.21,3.61,2.98],[.33,3.78,2.93],[.67,3.78,2.93],[.79,3.61,2.98],[.89,2.94,3.15],[.96,1.84,3.47],[1,.38,3.8]],
   ram: [[0,.19,4.7],[.09,1.49,3.35],[.21,2.1,2.52],[.38,2.15,2.17],[.66,1.76,1.91],[.86,1.02,1.6],[1,.2,.95]],
@@ -138,21 +138,21 @@ export function fitDeck(k: Kit, role: Hull, faction: FactionId, form: Form) {
     case 'trader': {
       // Roundship, hooped canvas hold and vented ends.
       const z = Z(.34);
-      k.box(4.66,1.96,5.1,oak,[0,3,z]);
-      k.add(new THREE.CylinderGeometry(2.44,2.44,5.2,16,1,false,-Math.PI/2,Math.PI),
-        0xe2bc86,[0,3.85,z],[-Math.PI/2,0,0],[1,1,.72]);
+      k.box(3.4,1.52,4,oak,[0,2.25,z]);
+      k.add(new THREE.CylinderGeometry(1.8,1.8,4,16,1,false,-Math.PI/2,Math.PI),
+        0xe2bc86,[0,2.94,z],[-Math.PI/2,0,0],[1,1,.72]);
       for (let i=0; i<5; i++) {
-        const p = z-2.55+1.275*i;
-        for (const e of sides) k.box(.2,2,.21,cedar,[e*2.4,3.03,p]);
-        k.add(new THREE.TorusGeometry(2.45,.1,5,12,Math.PI),oak,[0,3.85,p],[0,0,0],[1,.72,1]);
+        const p = z-2+i;
+        for (const e of sides) k.box(.15,1.54,.16,cedar,[e*1.75,2.26,p]);
+        k.add(new THREE.TorusGeometry(1.81,.08,5,12,Math.PI),oak,[0,2.94,p],[0,0,0],[1,.72,1]);
       }
       for (const e of sides) {
         for (let i=0; i<3; i++) {
-          const x=e*1.22, p=Z(.66)+i*1.12;
-          k.add(new THREE.SphereGeometry(.62,8,6),0xb26039,[x,3.01,p],[0,0,0],[.9,1.25,.9]);
-          k.rod([x,3.5,p],[x,4,p],.24,0xcb8052,.32);
+          const x=e*.89, p=Z(.66)+i*.88;
+          k.add(new THREE.SphereGeometry(.46,8,6),0xb26039,[x,2.28,p],[0,0,0],[.9,1.25,.9]);
+          k.rod([x,2.63,p],[x,3,p],.18,0xcb8052,.24);
         }
-        k.tube([[e*.64,3.5,Z(.03)],[e*.55,5,Z(0)-.56],[0,5.65,Z(.06)]],.2,cedar);
+        k.tube([[e*.48,2.66,Z(.03)],[e*.42,3.75,Z(0)-.42],[0,4.26,Z(.06)]],.15,cedar);
       }
       break;
     }

@@ -10,6 +10,83 @@ const CREAM = 0xeadfc6, STONE = 0xd3c8b0, DARK = 0xa89a80, TILE = 0xb85c3e, WOOD
 
 const place = (l: Lot) => (a: number, b: number, d: number): P3 => [l.x + a * Math.cos(l.r) + d * Math.sin(l.r), l.y + b, l.z - a * Math.sin(l.r) + d * Math.cos(l.r)];
 
+/** A coastal fighting terrace with one or two covered watch posts. */
+export function fortress(k: Kit, l: Lot, colour: number, tier: number, worn: boolean, ruined: boolean, armed: boolean) {
+  const L = place(l), rot: P3 = [0,l.r,0], w = 7.6 + tier*1.65, d = 6.6 + tier*.85;
+  const top = ruined ? 2 : 4.2 + tier*1.3, stone = worn ? 0x97856e : 0xc9b598;
+  const block = (x:number,y:number,z:number,a:number,b:number,c:number,tint:number, surf=3) => {
+    k.surface = surf; k.box(a,b,c,tint,L(x,y,z),rot);
+  };
+  block(0,-1,0,w+.7,4,d+.7,DARK);
+  block(0,top/2,0,w,top,d,stone);
+  block(0,top-.28,0,w+.3,.48,d+.3,worn ? DARK : CREAM);
+  for (let i=0;i<4;i++) block(0,.2+i*.22,d/2+1.7-i*.42,2.65,.32,.48,STONE);
+  for (let i=0;i<2;i++) block(0,1.18+i*.33,0,w+1-i*.45,.34,d+.62-i*.28,i ? stone : DARK);
+  for (const e of [-1,1]) {
+    for (let i=-1;i<=1;i++) {
+      const x = i*w*.33;
+      if (!ruined && (!worn || i !== e)) block(x,top+.47,e*(d/2-.3),w*.328,1,.62,stone);
+      if (!ruined) block(x,top*.61,e*(d/2+.04),.28,1.2,.14,0x352719,0);
+    }
+    block(e*(w/2-.32),top+.45,0,.63,.9,d-1.3,stone);
+  }
+  block(0,2.04,d/2+.21,1.65,2.44,.26,0x412b1c,4);
+  block(0,3.38,d/2+.21,2.3,.32,.42,DARK);
+  if (worn || ruined) {
+    for (let i=0; i<13; i++) {
+      k.surface = 3;
+      k.box(.6+i%3*.24,.55,.8,i%2 ? DARK : STONE,
+        L(Math.sin(i*4)*w*.45,i%3 ? top+.24 : .3,i%3 ? Math.cos(i*2)*d*.4 : d/2+.7),[i*.5,l.r+i, .25]);
+    }
+    k.surface = 4;
+    k.rod(L(-w*.4,top+.32,1),L(.8,top+1.32,d/2),.16,WOOD);
+  }
+  if (ruined) return top;
+  // Round bronze-rimmed shields, not heraldic banners.
+  if (!worn) for (const e of [-1,1]) {
+    const x = e*w*.32;
+    k.surface = 0;
+    k.rod(L(x,top+.25,d/2),L(x,top+.25,d/2+.15),.75,BRONZE,.75,14);
+    k.rod(L(x,top+.25,d/2+.15),L(x,top+.25,d/2+.36),.63,colour,.36,14);
+    k.rod(L(x,top+.25,d/2+.36),L(x,top+.25,d/2+.45),.17,BRONZE,.1,10);
+    for (let i=0; i<3; i++) {
+      k.add(new THREE.IcosahedronGeometry(.36,1),0x685a4c,L(e*(w/2-1.28),top+.37,.24+i*.78));
+    }
+  }
+  for (const e of [-1,1]) {
+    for (const z of [-d*.3,0,d*.3]) {
+      block(e*w/2,top*.65,z,.14,1.1,.25,0x372515,0);
+      block(e*(w/2+.08),top*.65+.65,z,.26,.24,.7,DARK);
+    }
+    if (tier === 2) for (const z of [-d*.4,d*.4]) {
+      block(e*w*.485,top*.44,z,1.6,top*.91,1.85,stone);
+      block(e*w*.485,top*.91,z,1.84,.38,2.04,CREAM);
+    }
+  }
+  const posts = tier === 0 ? [] : tier === 1 ? [0] : [-3.4,3.4];
+  for (const x of posts) {
+    const z = -d/2+1.7;
+    block(x,top+1.24,z,3.25,2.5,3.2,stone);
+    block(x,top+2.56,z,3.6,.25,3.5,WOOD,4);
+    for (const side of [-1,1]) for (const end of [-1,1]) {
+      k.surface = 4;
+      k.rod(L(x+1.37*side,top+2.6,z+1.32*end),L(x+1.37*side,top+4.6,z+1.32*end),.16,WOOD);
+    }
+    block(x,top+4.63,z,3.65,.27,3.55,WOOD,4);
+    if (!worn || x>0) {
+      k.surface = 2;
+      k.roof(3.8,3.7,1.36,.84,TILE,L(x,top+4.74,z),l.r);
+    }
+  }
+  if (armed) {
+    block(0,top+.65,1,1.3,1.3,1.4,WOOD,4);
+    k.rod(L(0,top+1.25,-.5),L(0,top+2.23,3.7),.19,0x513521);
+    k.rod(L(-2.1,top+1.8,1.5),L(2.1,top+1.8,1.5),.16,BRONZE);
+    for (const e of [-1,1]) k.rod(L(e*2.1,top+1.8,1.5),L(0,top+1.38,-.3),.055,0x352719);
+  }
+  return top + (tier ? 3 : 0);
+}
+
 /** Distinct silhouettes, so each building can be told apart from the game's usual camera height. */
 export function civic(k: Kit, what: Building, l: Lot, colour: number, dock = false) {
   const L = place(l), rot: P3 = [0, l.r, 0], as = (n: number) => { k.surface = n; return k; };
@@ -88,7 +165,7 @@ export function civic(k: Kit, what: Building, l: Lot, colour: number, dock = fal
   } else if (what === 'market') {
     for (let i = 0; i < 3; i++) { const x = (i - 1) * 3.2, z = i % 2 ? 1.2 : -0.8; as(4); for (const a of [-1.2, 1.2]) for (const b of [-1, 1]) k.rod(L(x + a, 0.4, z + b), L(x + a, b > 0 ? 2.6 : 3.2, z + b), 0.09, WOOD); box(4, 2.2, 0.9, 1, WOOD, x, 0.9, z + 0.4); for (let q = 0; q < 6; q++) as(0).box(0.46, 0.08, 2.7, q % 2 ? 0xf4ead6 : i % 2 ? 0x2f6f88 : colour, L(x - 1.15 + q * 0.46, 2.95, z), [0.26, l.r, 0]); for (let q = 0; q < 5; q++) as(0).add(new THREE.SphereGeometry(0.24, 8, 6), [0xd8662a, 0x8aa544, 0xe2b254][q % 3], L(x - 0.8 + q * 0.4, 1.5, z + 0.5)); }
   } else if (what === 'tower') {
-    box(3, 5.6, 9, 5.6, STONE, 0, 4.4, 0); box(3, 6.2, 1.2, 6.2, DARK, 0, 0.6, 0); box(3, 6.4, 0.6, 6.4, CREAM, 0, 9, 0); for (const e of [-1, 1]) for (const a of [-2.5, 0, 2.5]) { box(3, 1.3, 1.2, 0.6, STONE, a, 9.8, e * 2.9); box(3, 0.6, 1.2, 1.3, STONE, e * 2.9, 9.8, a); } box(0, 1.7, 4.4, 0.1, colour, 0, 5.8, 2.86); for (const e of [-1.9, 1.9]) box(0, 0.3, 1.2, 0.1, 0x1a1612, e, 5, 2.84); for (const e of [-1, 1]) box(3, 5, 4.4, 1.6, STONE, e * 5, 1.8, -0.6);
+    fortress(k,l,colour,1,false,false,true);
   }
   k.surface = 0; if (what === 'workshop' || what === 'smithy') k.box(1, 1.7, 0.08, colour, L(what === 'workshop' ? -4.2 : -3.8, 3.1, what === 'workshop' ? 3.8 : 3.48), rot);
 }
