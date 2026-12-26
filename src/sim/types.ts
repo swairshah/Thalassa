@@ -186,7 +186,16 @@ export interface Projectile {
 
 export interface Treasure extends Vec { id: number; amount: number; until: number; chest: boolean }
 /** A place to gather: a fishing ground or an amber bed. `fish` is what is left, whatever the kind. */
-export interface Shoal { id: number; kind: 'fish' | 'amber'; x: number; z: number; r: number; fish: number }
+export interface Shoal extends Vec {
+  id: number;
+  kind: 'fish' | 'amber';
+  r: number;
+  fish: number;
+  capacity: number;
+  origin: Vec;
+  destination?: Vec;
+  returnsAt?: number;
+}
 export interface Region { name: string; x: number; z: number; r: number }
 
 export interface Realm {

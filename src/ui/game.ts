@@ -439,6 +439,12 @@ export class Game {
   private lot() { const q = this.site && this.w.harbours[this.site.h], p = q && q.faction === 1 && this.port === q.id ? q.plots.find((x) => x.id === this.site!.id) : undefined; return q && p ? { h: q, p } : null; }
   /** The fish or amber under the pointer. */
   private bedAt(x: number, y: number) { const g = this.view.land(x, y); let b: World['shoals'][number] | undefined, bd = 1e9; for (const q of this.w.shoals) { if (!this.w.known(1, q)) continue; const p = this.view.project(q.x, 1, q.z), d = dist(q, g); if ((d < q.r + 6 || (p.on && Math.hypot(p.x - x, p.y - y) < 38)) && d < bd) { bd = d; b = q; } } return b; }
+  private volume(b: World['shoals'][number]) {
+    if (b.fish > 0) return `${Math.ceil(b.fish)} / ${b.capacity} left`;
+    if (!b.returnsAt || !this.w.visible(1,b.x,b.z)) return 'Depleted';
+    const remaining = Math.max(0,Math.ceil(b.returnsAt-this.w.time));
+    return `Depleted · returns in ${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}`;
+  }
   /** A town under the pointer, by its houses and quay but not the open water in front. */
   private townAt(x: number, y: number) { const g = this.view.land(x, y), h = this.harbourAt(g); return h && (this.w.map.h(g.x, g.z) > 0.3 || this.pierAt(g) === h) ? h : undefined; }
   /** The harbour whose quay or piers are here. */
@@ -479,10 +485,10 @@ export class Game {
     if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id))) || this.siteAt(x, y)) return null;
     const bed = this.bedAt(x, y); if (bed && !work.length && s.some(q => q.grain)) return { say: 'Sealed grain for Naxos', at: bed, r: 12, run: () => this.say('Use a boat to gather. The grain is sealed.', 'bad') };
     if (bed && work.length) {
-      if (!bed.fish) return { say: 'Depleted', more: 'Choose another site on the chart', at: bed, r: bed.r, run: () => this.say('This site is depleted', 'bad') };
+      if (!bed.fish) return { say: this.volume(bed), more: 'Choose another site on the chart', at: bed, r: bed.r, run: () => this.say('This site is depleted', 'bad') };
       const port = w.port(1, bed), risk = w.passage?.patrolRisk(bed);
       return { say: bed.kind === 'amber' ? 'Dig amber here' : 'Fish here',
-        more: `${Math.ceil(bed.fish)} left · ${port ? `Unload at ${port.name}` : 'No harbour'}${risk ? ` · ${risk}` : ''}`,
+        more: `${this.volume(bed)} · ${port ? `Unload at ${port.name}` : 'No harbour'}${risk ? ` · ${risk}` : ''}`,
         at: bed, r: bed.r, run: queue => {
           this.order(k => work.includes(k) ? { k: 'fish', shoal: bed.id } : null, queue);
           this.ping(bed, '#9be3ea'); this.say(`${many(work)} · ${bed.kind} runs${port ? ` to ${port.name}` : ''}${risk ? ` · ${risk}, send an escort` : ''}`, risk ? 'bad' : 'good');
@@ -834,8 +840,8 @@ export class Game {
     else if (this.bed !== null) {
       const b = this.w.shoals.find(k => k.id === this.bed)!, risk = this.w.passage?.patrolRisk(b);
       const n = this.w.fleet(1).filter(k => k.orders[0]?.k === 'fish' && k.orders[0].shoal === b.id).length;
-      q = `<header><h3>${b.kind === 'amber' ? 'Amber beach' : 'Fishing ground'}</h3></header>` + (!b.fish ? '<p>Depleted · choose another site.</p>' :
-        `<p>${Math.ceil(b.fish)} left · ${n} assigned<br>Unload at ${this.w.port(1,b)?.name ?? 'a new settlement'}</p>
+      q = `<header><h3>${b.kind === 'amber' ? 'Amber beach' : 'Fishing ground'}</h3></header>` + (!b.fish ? `<p>${this.volume(b)}. Try another site.</p>` :
+        `<p>${this.volume(b)} · ${n} assigned<br>Unload at ${this.w.port(1,b)?.name ?? 'a new settlement'}</p>
         ${risk ? `<p class="foe">${risk} · escort advised</p>` : ''}
         <button class="go" data-act="work" data-v="1" data-tip="The nearest idle boat will work here until the site runs out">Send idle boat</button>`);
     }
@@ -1206,6 +1212,13 @@ export class Game {
     const areas = new Set<Vec[]>(); for (const s of this.ships()) for (const o of s.orders) if (o.k === 'scout') areas.add(o.area); for (const A of areas) { poly(A, true); const c = P(this.mid(A)); if (c.on) text('Scouting', c.x, c.y, '#c9f3f6', '700 17px "GFS Neohellenic"'); }
     this.aim = out && !this.drag ? this.intent(this.mouse.x, this.mouse.y) : null; $('gl').style.cursor = this.aim ? (this.aim.foe ? 'crosshair' : 'pointer') : this.hoverSite ? 'pointer' : '';
     shimmer(g, this.view);
+    if (out && !this.drag && !this.mode && !this.hoverSite && !this.aim && !this.under(this.mouse.x,this.mouse.y,()=>true)) {
+      const b = this.bedAt(this.mouse.x,this.mouse.y);
+      if (b) {
+        const name = b.kind === 'fish' ? 'Fish' : 'Amber';
+        text(`${name} · ${this.volume(b)}`,clamp(this.mouse.x,130,W-390),Math.max(28,this.mouse.y-24),'#fff1ce');
+      }
+    }
     if (this.view.at.d > 155 && !this.mode) for (const t of w.treasures) {
       if (!w.visible(1, t.x, t.z) || this.aim?.at === t) continue;
       const p = P(t, 1);

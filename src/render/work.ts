@@ -97,8 +97,9 @@ export class Shoals {
     this.mesh = new THREE.InstancedMesh(k.build(), tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.35 }), { key: 'fish' }), 420); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0;
   }
   update(w: World, t: number, wave: (x: number, z: number) => number, splash: (x: number, z: number) => void) {
-    let n = 0; for (const b of w.shoals) { if (b.kind !== 'fish' || !b.fish || !w.known(1, b)) continue; const all = Math.ceil(34 * clamp(b.fish / 400, 0.15, 1));
+    let n = 0; for (const b of w.shoals) { if (b.kind !== 'fish' || !b.fish || !w.known(1, b)) continue; const all = Math.ceil(34 * clamp(b.fish / b.capacity, 0.1, 1));
       for (let i = 0; i < all && n < 420; i++) { const ring = 3.5 + ((i * 7.3) % 13), dir = i % 9 === 0 ? -1 : 1, a = i * 2.4 + (t * dir * 2.6) / ring, x = b.x + Math.sin(a) * ring, z = b.z + Math.cos(a) * ring, k = (t * 0.22 + i * 0.137) % 1, leap = i % 3 === 0 && k < 0.2 ? Math.sin((k / 0.2) * Math.PI) : 0, tilt = leap ? -Math.cos((k / 0.2) * Math.PI) * 0.9 : 0;
+        if (w.map.h(x,z) >= 0) continue;
         if (leap && (k < 0.012 || k > 0.19) && Math.random() < 0.3) splash(x, z);
         this.e.set(tilt, a + dir * 1.57 + Math.sin(t * 5 + i) * 0.16, 0); this.mesh.setMatrixAt(n++, this.m.compose(this.p.set(x, wave(x, z) + 0.045 + Math.sin(t * 1.3 + i * 2) * 0.07 + leap * 1.1, z), this.q.setFromEuler(this.e), this.s.setScalar(0.31 + (i % 4) * 0.045))); } }
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;

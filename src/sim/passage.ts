@@ -62,7 +62,7 @@ export class Passage {
     const home = w.harbours[0], east = Math.PI / 2;
     w.wind = { dir: east, strength: .6 };
     Object.assign(w.realms[1], { amber: 1800, fish: 600 });
-    for (const b of w.shoals) b.fish = 1600;
+    for (const b of w.shoals) b.fish = b.capacity = 1600;
     const launch = (role: Role, dx: number, dz: number, name?: string) =>
       w.spawn(role, 1, { x: home.dock.x + dx, z: home.dock.z + dz }, east, name);
     launch('boat', 10, 49); launch('boat', 10, -43);

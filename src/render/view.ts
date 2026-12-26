@@ -345,7 +345,7 @@ export class View {
     this.fish.update(w, t, (x, z) => env.wave(x, z), (x, z) => { this.fx.splash(x, z, 0.14); this.wake.stamp(x, z, 0, 2.6, 2.6, 0.45); });
     this.lumps.count = 0;
     for (const s of w.shoals) if (s.kind === 'amber' && s.fish > 0 && w.known(1,s)) {
-      const count = Math.min(this.lumps.instanceMatrix.count - this.lumps.count, 32 + Math.ceil(224 * Math.min(1,s.fish / 500)));
+      const count = Math.min(this.lumps.instanceMatrix.count - this.lumps.count, Math.ceil(256 * Math.min(1,s.fish / s.capacity)));
       for (let i = 0; i < count; i++) {
         const q = i * 2.4, r = Math.sqrt(i) * 0.53 * (0.82 + 0.17 * Math.sin(i * 4));
         const x = s.x + Math.sin(q) * r, z = s.z + Math.cos(q) * r, y = w.map.h(x,z);

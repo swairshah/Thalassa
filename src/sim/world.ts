@@ -37,6 +37,7 @@ const PROVISION_PRICE = 2;
 export class World {
   passage?: Passage;
   rng: Rng;
+  private resources: Rng;
   map: GameMap;
   time = 0;
   tick = 0;
@@ -60,6 +61,7 @@ export class World {
 
   constructor(def: MapDef, seed = def.seed) {
     this.rng = new Rng(seed);
+    this.resources = new Rng(seed ^ 0x27539);
     this.map = new GameMap(def);
     const realm = (faction: FactionId): Realm => ({
       faction, gold: 0, fish: 0, amber: 0, craft: { armour: 0, speed: 0, ram: 0, power: 0, range: 0 }, ready: { wrath: 0, fury: 0, mending: 0, wind: 0 }, until: { wrath: 0, fury: 0, mending: 0, wind: 0 }, explored: new Uint8Array(VIS * VIS), visible: new Uint8Array(VIS * VIS),
@@ -104,7 +106,7 @@ export class World {
 
   addBed(kind: Shoal['kind'], at: Vec, amount = SHOAL[kind]) {
     const p = kind === 'fish' ? this.map.nearestOpen(at) : this.shore(at);
-    const bed = { id: this.nextId++, kind, ...p, r: kind === 'fish' ? 20 : 11, fish: amount };
+    const bed: Shoal = { id: this.nextId++, kind, ...p, origin:p, r: kind === 'fish' ? 20 : 11, fish: amount, capacity:amount };
     this.shoals.push(bed);
     return bed;
   }
@@ -213,7 +215,7 @@ export class World {
     if (!fort && (s.cargo || s.freight || (s.machines?.length && convert))) return 'Unload all cargo before founding';
     if (!this.realms[f].explored[this.cell(p)]) return 'Not explored yet';
     const c = coast(this.map, this.harbours, p, fort); if ('no' in c) return c.no;
-    if (this.shoals.some(b => dist(b, c) < (fort ? 26 : 38))) return 'Too close to fish or amber';
+    if (this.shoals.some(b => dist(b.origin, c) < (fort ? 26 : 38))) return 'Too close to fish or amber';
     return this.map.joined(s, c.dock) ? this.afford(f, this.settleCost(f, fort, convert)) : 'No way there by sea';
   }
   /** Your first settlement is free: the settlers brought what they need. */
@@ -267,7 +269,7 @@ export class World {
     const c = (p.x + 500) / 10, d = (p.z + 500) / 10;
     for (let j = 0; j < VIS; j++) for (let i = 0; i < VIS; i++) if (Math.hypot(i + 0.5 - c, j + 0.5 - d) < r / 10) { const k = j * VIS + i; this.realms[f].explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
   }
-  known(f: FactionId, s: Shoal) { return this.realms[f].explored[this.cell(s)] === 1; }
+  known(f: FactionId, s: Shoal) { return this.realms[f].explored[this.cell(s.origin)] === 1; }
   private cell(p: Vec) { return clamp(((p.z + HALF) / VCELL) | 0, 0, VIS - 1) * VIS + clamp(((p.x + HALF) / VCELL) | 0, 0, VIS - 1); }
   income(f: FactionId) {
     let g = 0;
@@ -1085,9 +1087,32 @@ export class World {
     this.treasures.push({ id: this.nextId++, ...p, amount, until, chest: until === Infinity });
   }
 
+  private stepBed(b: Shoal) {
+    const rng = this.resources;
+    if (b.fish <= 0) {
+      b.returnsAt ??= this.time + (b.kind === 'fish' ? rng.range(150,240) : rng.range(300,540));
+      if (this.time < b.returnsAt) return;
+      b.fish = Math.ceil(b.capacity * rng.range(.4,1));
+      delete b.returnsAt;
+    }
+    if (b.kind !== 'fish') return;
+    if (!b.destination || dist(b,b.destination) < .25 || !this.map.clear(b,b.destination)) {
+      b.destination = undefined;
+      for (let i=0; i<12; i++) {
+        const angle = rng.range(0,2*Math.PI), radius = rng.range(10,24);
+        const p = { x:b.origin.x+Math.cos(angle)*radius, z:b.origin.z+Math.sin(angle)*radius };
+        if (dist(b,p) > 8 && this.map.clear(b,p)) { b.destination = p; break; }
+      }
+    }
+    if (!b.destination) return;
+    const pace = .85 * DT * 4 / dist(b,b.destination);
+    b.x = lerp(b.x,b.destination.x,pace);
+    b.z = lerp(b.z,b.destination.z,pace);
+  }
+
   private stepLoot() {
     if (this.tick % 4) return;
-    if (!this.passage) for (const f of this.shoals) f.fish = Math.min(SHOAL[f.kind], f.fish + (f.kind === 'amber' ? 0.25 : 0.8) * DT * 4);
+    for (const b of this.shoals) this.stepBed(b);
     this.treasures = this.treasures.filter((t) => {
       if (this.time > t.until) return false;
       for (const s of this.ships) if (s.alive && s.role !== 'monster' && dist(s, t) < 15) {
