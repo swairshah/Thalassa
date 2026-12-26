@@ -31,7 +31,7 @@ function validOrder(o: Order): boolean {
     case 'settle':
       return num(o.x) && num(o.z);
     case 'scout':
-      return Array.isArray(o.area) && o.area.length >= 3 && o.area.length <= 16 && o.area.every(vec) && num(o.since) && (o.home === undefined || vec(o.home));
+      return Array.isArray(o.area) && o.area.length >= 1 && o.area.length <= 16 && o.area.every(vec) && num(o.since) && (o.home === undefined || vec(o.home));
     case 'hold':
       return true;
     default:
@@ -186,7 +186,7 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
         case 'expand':
           return !!plot && !artillery.expand(w, h, plot);
         case 'fit':
-          return !!plot && !!cmd.machine && !artillery.fit(w, h, plot, cmd.machine, cmd.source);
+          return !!plot && !!cmd.machine && !artillery.fit(w, h, plot, cmd.machine, cmd.source === 'stock' ? 'stock' : undefined);
         case 'install': {
           const s = cmd.ship !== undefined ? w.get(cmd.ship) : undefined;
           return !!plot && !!cmd.machine && !!s && s.faction === faction && !artillery.fit(w, h, plot, cmd.machine, s);
