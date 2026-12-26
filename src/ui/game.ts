@@ -24,6 +24,7 @@ import { API, makeEditor, TEMPLATE } from './editor';
 import { BONE, GOLD, INK, RED, stamp, VIOLET } from './ink';
 import { DEFS, em, ic, light, portraits, ship as relief, st } from './marble';
 import { guide, type Step } from './guide';
+import { capture, describe, readSlots, restore, SLOT_COUNT, writeSlot, type Save } from './saves';
 
 const $ = (id: string) => document.getElementById(id)!;
 const BATTLE_RATE = .22, MAX_SPEED = 8;
@@ -86,14 +87,23 @@ export class Game {
   private saved(): Record<string, string> { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } }
   private put(id: string, el: string, force = false) { if (this.html.get(id) === el || (this.pressed && !force)) return; const e = $(id), a = document.activeElement; if (a && e.contains(a) && /INPUT|SELECT/.test(a.tagName)) return; this.html.set(id, el); if (id === 'ctx' || id === 'task') updatePanel(e, el); else e.innerHTML = el; }
 
-  start(m: Mission, play = true) {
+  start(m: Mission, play = true, loaded?: ReturnType<typeof restore>) {
+    this.saveList = [];
+    this.drag = this.hoverSite = this.lift = null;
+    this.keys.clear();
+    this.acc = this.ui = 0;
+    delete $('over').dataset.seen;
     this.firstHauls.clear(); this.beforeHelp = null; this.lastThreat = -Infinity;
     this.foundryAt = this.loading = this.refit = undefined;
     this.group = 'light';
     this.armsTab = this.choosingPort = this.shipOrders = undefined;
     this.cargoSize = 0;
     this.convoyDetour = false;
-    this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0; this.m = m; this.w = startMission(m, this.rt); this.alert = null; this.quiet = 0; this.w.step(); this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
+    this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0;
+    this.m = m;
+    if (loaded) { this.rt = loaded.rt; this.w = loaded.w; }
+    else { this.w = startMission(m, this.rt); this.w.step(); }
+    this.alert = null; this.quiet = 0; this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
     if (!play) { this.rt.assign('board-and-bombard'); this.rt.assign('repair-when-hurt'); }
     const f = this.w.fleet(1).filter((s) => !civil(s.role)), c = this.mid(f); this.tab = 'buildings'; this.step = null; this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
     this.chart = this.survey(); light(this.view.env.hour);
@@ -104,17 +114,97 @@ export class Game {
     }
     $('commands').scrollTop = 0;
     this.pupil = { w: this.w, sel: [], at: this.view.at, from: { ...this.view.goal }, mem: {} };
-    if (m.id === 'lessons') {
+    if (loaded) {
+      const c = loaded.commands;
+      this.sel = c.selection; this.groups = c.groups; this.port = c.port; this.site = c.site;
+      this.shape = c.shape; this.speed = c.speed; this.acc = c.acc; this.firstHauls = c.firstHauls;
+      Object.assign(this.pupil, c.pupil);
+      this.view.look(c.camera.x, c.camera.z, c.camera.d, c.camera.yaw, true);
+      this.view.tiltBias = c.tilt; this.view.follow = c.follow;
+      this.paused = true;
+      if (this.w.over) $('over').dataset.seen = '1';
+      this.say('Game loaded · Paused · Space to resume', 'good');
+    } else if (m.id === 'lessons') {
       // Mark a landing place that is allowed, in sight and clear of the ships.
       this.w.step(); let b = 1e9; const f = this.w.fleet(1), who = f.find((q) => q.role === 'trader')!;
       for (let x = -160; x <= 160; x += 5) for (let z = -160; z <= 160; z += 5) { const q = { x: who.x + x, z: who.z + z }, c = coast(this.w.map, this.w.harbours, q); if ('no' in c || this.w.canSettle(1, who, c)) continue; const d = Math.hypot(x, z) + (f.some((k) => dist(k, c) < 26) ? 500 : 0); if (d < b) { b = d; this.pupil.mem.sx = c.x; this.pupil.mem.sz = c.z; } }
     }
     document.body.classList.toggle('playing', play); if (play) $('menu').classList.add('hide');
   }
-  private menu() { this.playing = false; $('menu').classList.remove('hide'); this.closeEditor(); document.body.classList.remove('playing'); $('over').classList.add('hide'); this.put('menu', `<h1>${st('Thalassa', innerWidth < 1200 ? 62 : 78)}</h1><p>Raise a town, build a fleet, and write the doctrine it fights by.</p><div class="ms">${[...MISSIONS].sort((a, b) => rank(a.id) - rank(b.id)).map((m) => `<button class="slab" data-act="play" data-id="${m.id}"><h3>${m.title}</h3><span>${m.kicker}</span><p>${m.brief}</p></button>`).join('')}</div><div class="foot"><button data-act="help">How to play</button><button data-act="mute">${this.soundLabel()}</button></div>${this.gfxPick()}`); }
+  private menu() { this.playing = false; $('menu').classList.remove('hide'); this.closeEditor(); document.body.classList.remove('playing'); $('over').classList.add('hide'); this.put('menu', `<h1>${st('Thalassa', innerWidth < 1200 ? 62 : 78)}</h1><p>Raise a town, build a fleet, and write the doctrine it fights by.</p><div class="ms"><button class="slab" data-act="loadGame"><h3>Load game</h3><span>Saved missions</span></button>${[...MISSIONS].sort((a, b) => rank(a.id) - rank(b.id)).map((m) => `<button class="slab" data-act="play" data-id="${m.id}"><h3>${m.title}</h3><span>${m.kicker}</span><p>${m.brief}</p></button>`).join('')}</div><div class="foot"><button data-act="help">How to play</button><button data-act="mute">${this.soundLabel()}</button></div>${this.gfxPick()}`); }
   private beforeHelp: boolean | null = null;
   private soundLabel() { return this.audio.muted ? 'Sound: off' : 'Sound: on'; }
-  private help() { this.keys.clear(); this.beforeHelp = this.paused; this.paused = true; const o = $('over'); o.classList.remove('hide'); o.innerHTML = `<div class="slab">${this.playing ? `<h2>${this.m.title}</h2>${this.m.objectives(this.w).map((o) => `<p>${o.done ? '✓ ' : ''}${o.text}${o.progress && !o.done ? `, <em>${o.progress.replace('/', ' of ')}</em>` : ''}</p>`).join('')}` : ''}<h2>Shortcuts</h2><table>${[['Left click, drag', 'Select ships. Double-click selects every ship of that type on screen.'], ['Right click', 'Smart order: sail, attack, gather, repair or assault, depending on the target. Drag to set facing and width. Shift queues.'], ['? (Shift + /), Esc', 'Show shortcuts, close or cancel'], ['WASD or arrows, Q E, wheel', 'Move, turn and zoom the camera. Period follows the selection.'], ['F B R', 'Fight toward, board, ram'], ['G T H X K', 'Escort, patrol, guard, repair, stop'], ['V, C', 'Change formation, change what catapults throw'], ['Tab, N', 'Open your town, follow the next step'], ['Shift + Tab', 'Resize the sidebar with left/right arrows. Tab to finish.'], ['U O P', 'Sea: wind, healing, wave'], ['Y J I', 'War: fire, shield, war cry'], ['Z', 'Draw a guard zone. Select warships, then L → Add → Protect Region to defend it.'], ['⌃1 to ⌃9, 1 to 9', 'Save and recall a group'], ['Space, + −', 'Pause and change speed. You can give orders while paused.'], ['Enter, `', 'Type a one-line order, open the code editor']].map(([a, b]) => `<tr><td>${a}<td>${b}`).join('')}</table><p>Ships use the wind and grow tired when they sprint. Rams do the most damage to a flank at speed. Weaken a crew with arrows before you board. Knock down a harbour’s towers, then send marines.</p><p>Ships wait for orders. To start a repeating job, click a boat, then click a patch. Drag a box over the sea to have the selected ships scout it. Click a building in your town to use it.</p><p>Doctrines (L) shows every script steering your ships, strongest first. Drag one to move it. Anything above the red block, which stands for your own orders, can overrule you.</p>${this.gfxPick()}<div class="settings-actions"><button class="main" data-act="resume">${this.playing ? 'Back to mission' : 'Done'}</button><button type="button" data-act="mute">${this.soundLabel()}</button>${this.playing ? '<button data-act="leave">Leave mission…</button>' : ''}</div></div>`; }
+  private help() {
+    this.keys.clear(); this.beforeHelp ??= this.paused; this.paused = true;
+    const o = $('over'); o.classList.remove('hide');
+    o.innerHTML = `<div class="slab">${this.playing ? `<h2>${this.m.title}</h2>
+      <div class="row"><button data-act="saveGame">Save game</button><button data-act="loadGame">Load game</button></div>
+      ${this.m.objectives(this.w).map((o) => `<p>${o.done ? '✓ ' : ''}${o.text}${o.progress && !o.done ? `, <em>${o.progress.replace('/', ' of ')}</em>` : ''}</p>`).join('')}` : ''}<h2>Shortcuts</h2><table>${[['Left click, drag', 'Select ships. Double-click selects every ship of that type on screen.'], ['Right click', 'Smart order: sail, attack, gather, repair or assault, depending on the target. Drag to set facing and width. Shift queues.'], ['? (Shift + /), Esc', 'Show shortcuts, close or cancel'], ['WASD or arrows, Q E, wheel', 'Move, turn and zoom the camera. Period follows the selection.'], ['F B R', 'Fight toward, board, ram'], ['G T H X K', 'Escort, patrol, guard, repair, stop'], ['V, C', 'Change formation, change what catapults throw'], ['Tab, N', 'Open your town, follow the next step'], ['Shift + Tab', 'Resize the sidebar with left/right arrows. Tab to finish.'], ['U O P', 'Sea: wind, healing, wave'], ['Y J I', 'War: fire, shield, war cry'], ['Z', 'Draw a guard zone. Select warships, then L → Add → Protect Region to defend it.'], ['⌃1 to ⌃9, 1 to 9', 'Save and recall a group'], ['Space, + −', 'Pause and change speed. You can give orders while paused.'], ['Enter, `', 'Type a one-line order, open the code editor']].map(([a, b]) => `<tr><td>${a}<td>${b}`).join('')}</table><p>Ships use the wind and grow tired when they sprint. Rams do the most damage to a flank at speed. Weaken a crew with arrows before you board. Knock down a harbour’s towers, then send marines.</p><p>Ships wait for orders. To start a repeating job, click a boat, then click a patch. Drag a box over the sea to have the selected ships scout it. Click a building in your town to use it.</p><p>Doctrines (L) shows every script steering your ships, strongest first. Drag one to move it. Anything above the red block, which stands for your own orders, can overrule you.</p>${this.gfxPick()}<div class="settings-actions"><button class="main" data-act="resume">${this.playing ? 'Back to mission' : 'Done'}</button><button type="button" data-act="mute">${this.soundLabel()}</button>${this.playing ? '<button data-act="leave">Leave mission…</button>' : ''}</div></div>`;
+  }
+
+  private saveList: Save[] = [];
+  private saving = false;
+  private async slotsMenu(write: boolean) {
+    this.beforeHelp ??= this.paused;
+    this.paused = true;
+    this.keys.clear();
+    const o = $('over');
+    o.classList.remove('hide');
+    o.innerHTML = '<div class="slab"><p>Reading saved games…</p></div>';
+    const pending = o.firstChild;
+    const back = `<button data-act="${this.playing ? 'help' : 'resume'}">Back</button>`;
+    try {
+      const saves = await readSlots();
+      if (o.firstChild !== pending || o.classList.contains('hide')) return;
+      this.saveList = saves;
+      const buttons = Array.from({ length: SLOT_COUNT }, (_, i) => {
+        const slot = i + 1, save = saves.find(s => s.slot === slot);
+        return `<button data-act="${write ? 'writeSlot' : 'readSlot'}" data-id="${slot}" ${!write && !save ? 'disabled' : ''}>
+          <b>${slot}</b><span>${save ? describe(save) : 'Empty slot'}</span></button>`;
+      });
+      const hint = write ? 'Choose a slot on this device.' : saves.length ? 'Games load paused. Press Space to resume.' : 'No saved games on this device yet.';
+      o.innerHTML = `<div class="slab"><h2>${write ? 'Save' : 'Load'} game</h2><p>${hint}</p><div class="save-slots">${buttons.join('')}</div>${back}</div>`;
+    } catch {
+      if (o.firstChild === pending) o.innerHTML = `<div class="slab"><p>Could not read local saves. Check storage access and try again.</p>${back}</div>`;
+    }
+  }
+
+  private async chooseSlot(slot: number, write: boolean, confirmed: boolean) {
+    const o = $('over'), save = this.saveList.find(s => s.slot === slot);
+    if (this.saving || (write ? !this.playing : !save)) return;
+    if (!confirmed && save && (write || this.playing)) {
+      o.innerHTML = `<div class="slab"><h2>${write ? 'Replace' : 'Load'} slot ${slot}?</h2>
+        <p>${describe(save)}</p><p>${write ? 'The previous save in this slot will be lost.' : 'Unsaved progress in this mission will be lost.'}</p>
+        <div class="row"><button data-act="${write ? 'saveGame' : 'loadGame'}">Cancel</button>
+        <button class="main" data-act="${write ? 'writeSlot' : 'readSlot'}" data-id="${slot}" data-confirm="yes">${write ? 'Replace' : 'Load game'}</button></div></div>`;
+      return;
+    }
+    if (!write) {
+      let loaded;
+      try { loaded = restore(save!, this.saved()); }
+      catch {
+        o.innerHTML = '<div class="slab"><p>This save is damaged or incompatible with this version.</p><button data-act="loadGame">Back</button></div>';
+        return;
+      }
+      this.closeEditor();
+      this.start(loaded.m, true, loaded);
+      return;
+    }
+    this.saving = true;
+    o.innerHTML = '<div class="slab"><p>Saving…</p></div>';
+    try {
+      await writeSlot(capture(slot, this.m, this.w, this.rt, {
+        camera: this.view.goal, tilt: this.view.tiltBias, follow: this.view.follow,
+        selection: this.sel, groups: this.groups, port: this.port, site: this.site,
+        shape: this.shape, speed: this.speed, acc: this.acc, firstHauls: this.firstHauls,
+        pupil: { from: this.pupil.from, mem: this.pupil.mem },
+      }));
+      this.act('resume', {});
+      this.say(`Game saved in slot ${slot}`, 'good');
+    } catch {
+      o.innerHTML = '<div class="slab"><p>Could not save. Check free space and doctrine memory. Your previous saves are unchanged.</p><button data-act="saveGame">Back</button></div>';
+    } finally { this.saving = false; }
+  }
 
   // ---------- detail
   private gfx = (localStorage.getItem(GFX) ?? 'auto') as Gfx; private slow = 0;
@@ -137,7 +227,7 @@ export class Game {
     requestAnimationFrame(this.loop); const n = performance.now(), real = Math.min(0.1, (n - this.last) / 1000); this.last = n; this.keepUp(real);
     const run = this.advance(real);
     for (const e of this.w.events.splice(0)) this.event(e);
-    if (this.w.over && !this.playing) this.start(MISSIONS[0], false);
+    if (this.w.over && !this.playing && !this.paused) this.start(MISSIONS[0], false);
     for (const id of this.sel) { const s = this.w.get(id); if (!s || s.faction !== 1) this.sel.delete(id); }
     const convoy = this.w.passage;
     if (this.w.cyclades?.convoy?.id === this.view.follow && this.w.cyclades?.convoy?.faction !== 1) this.view.follow = null;
@@ -329,7 +419,12 @@ export class Game {
     window.shell?.onSwipe((d) => this.playing && this.pan(({ left: -1, right: 1 }[d] ?? 0) * innerWidth * 0.4, ({ up: -1, down: 1 }[d] ?? 0) * innerHeight * 0.4));
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('keydown', (e) => this.key(e));
-    ui.addEventListener('click', (e) => { const b = (e.target as Element).closest('[data-act]') as HTMLElement | null; if (b && !(b as HTMLButtonElement).disabled) { this.audio.play('click'); this.act(b.dataset.act!, b.dataset, e); if (b instanceof HTMLButtonElement) b.blur(); } });
+    ui.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('[data-act]');
+      if (!b || (b instanceof HTMLButtonElement && b.disabled) || (!$('over').classList.contains('hide') && !$('over').contains(b))) return;
+      this.audio.play('click'); this.act(b.dataset.act!, b.dataset, e);
+      if (b instanceof HTMLButtonElement) b.blur();
+    });
     ui.addEventListener('pointerdown', (e) => { this.pressed = true; this.grab(e); }, true); addEventListener('pointerup', () => setTimeout(() => (this.pressed = false))); addEventListener('pointercancel', () => (this.pressed = false));
     ui.addEventListener('keydown', (e) => { const g = (e.target as Element).closest?.('[data-slide]') as HTMLElement | null; if (!g || !/Arrow(Left|Right)/.test(e.key)) return; e.preventDefault(); const k = g.dataset.slide!; this.set(k, Number(this.open()?.params[k]) + (e.key === 'ArrowLeft' ? -1 : 1) * Number(g.dataset.step)); ($('sheet').querySelector(`[data-slide="${k}"]`) as HTMLElement | null)?.focus(); e.stopPropagation(); });
     ui.addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.dataset.change === 'open') this.openEditor(t.value); if (t.dataset.change === 'mind') { this.rt.assignments = this.rt.assignments.filter((a) => a.faction !== 2 || a.system); if (t.value) this.rt.assign(t.value, { faction: 2 }); t.blur(); } });
@@ -374,7 +469,7 @@ export class Game {
     if (e.metaKey || e.repeat && !['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE'].includes(e.code)) return;
     const shortcuts = e.key === '?' || (e.shiftKey && e.code === 'Slash');
     if (!$('over').classList.contains('hide')) {
-      if (this.beforeHelp !== null && (shortcuts || e.code === 'Escape')) { e.preventDefault(); this.act('resume', {}); }
+      if (!this.saving && this.beforeHelp !== null && (shortcuts || e.code === 'Escape')) { e.preventDefault(); this.act('resume', {}); }
       return;
     }
     if (shortcuts) { e.preventDefault(); this.help(); return; }
@@ -743,7 +838,10 @@ export class Game {
         else { this.say(`${h.name} received ${words(result)}`,'good'); this.audio.play('coin',.6); }
         break;
       }
-      case 'play': delete $('over').dataset.seen; this.closeEditor(); this.start(MISSIONS.find((m) => m.id === d.id)!); break; case 'menu': delete $('over').dataset.seen; this.start(MISSIONS[0], false); this.menu(); break;
+      case 'saveGame': case 'loadGame': void this.slotsMenu(a === 'saveGame'); break;
+      case 'writeSlot': case 'readSlot': void this.chooseSlot(Number(d.id), a === 'writeSlot', d.confirm === 'yes'); break;
+      case 'play': this.closeEditor(); this.start(MISSIONS.find((m) => m.id === d.id)!); break;
+      case 'menu': this.start(MISSIONS[0], false); this.menu(); break;
       case 'showGate': {
         const p = this.w.cyclades?.gate;
         if (p) { this.view.follow = null; this.view.look(p.x,p.z,220,0); }
@@ -794,8 +892,10 @@ export class Game {
       case 'aimcrew': for (const s of this.ships()) if (!civil(s.role)) s.aimCrew = d.v === 'crew'; break;
       case 'unrally': if (h) h.rally = null; break;
       case 'alert': this.answer(); break;
-      case 'gfx': this.setGfx(d.v as Gfx); document.querySelectorAll<HTMLElement>('[data-act=gfx]').forEach((q) => q.classList.toggle('on', q.dataset.v === d.v)); break; case 'help': this.help(); break; case 'resume': $('over').classList.add('hide'); this.paused = this.beforeHelp ?? false; this.beforeHelp = null; break;
-      case 'leave': $('over').innerHTML = `<div class="slab"><h2>Leave this mission?</h2><p>Current progress will be lost.</p><div class="row"><button class="main" data-act="resume">Keep playing</button><button data-act="menu">Leave mission</button></div></div>`; break;
+      case 'gfx': this.setGfx(d.v as Gfx); document.querySelectorAll<HTMLElement>('[data-act=gfx]').forEach((q) => q.classList.toggle('on', q.dataset.v === d.v)); break;
+      case 'help': this.saveList = []; this.help(); break;
+      case 'resume': this.saveList = []; $('over').classList.add('hide'); this.paused = this.beforeHelp ?? false; this.beforeHelp = null; break;
+      case 'leave': $('over').innerHTML = `<div class="slab"><h2>Leave this mission?</h2><p>Unsaved progress will be lost.</p><div class="row"><button class="main" data-act="resume">Keep playing</button><button data-act="saveGame">Save game</button><button data-act="menu">Leave mission</button></div></div>`; break;
       case 'mute':
         this.audio.toggle();
         document.querySelectorAll('[data-act="mute"]').forEach(b => b.textContent = this.soundLabel());

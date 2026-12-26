@@ -83,6 +83,11 @@ export class Passage {
       w.unveil(1, amber, 55);
     }
   }
+  snapshot() {
+    const { grain, delivered, mounts, escorts, patrol, rammer, nextRaid, outbound, raid, warned } = this;
+    return { grain, delivered, mounts, escorts, patrol, rammer, nextRaid, outbound, raid, warned };
+  }
+
   get lost() { return this.grain.filter(s => !s.alive && !this.delivered.has(s.id)).length; }
   get taken() { return this.grain.filter(s => s.alive && s.faction !== 1).length; }
   get fort() { return this.w.harbours[2]; }

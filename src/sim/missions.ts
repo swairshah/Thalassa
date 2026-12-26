@@ -24,8 +24,7 @@ export interface Mission {
 const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.role));
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
-const since = new WeakMap<World, { bare: number; raid: number; next: number; band: number[] }>();
-const dominance = (w: World) => w.time - (since.get(w)?.bare ?? w.time) > 45 &&
+const dominance = (w: World) => w.time - w.cyclades!.campaign.bare > 45 &&
   w.harbours.filter(h => h.faction === 1).length >= 4 && warships(w,1).length >= 8;
 
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
@@ -122,7 +121,8 @@ export const MISSIONS: Mission[] = [
     },
     tick(w) {
       w.cyclades!.tick();
-      const s = since.get(w) ?? { bare: w.time, raid: 0, next: 0, band: [] }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
+      const s = w.cyclades!.campaign;
+      if (warships(w, 2).length || w.time < 480) s.bare = w.time;
       const h = w.harbours.find((q) => q.faction === 1 && q.hq), mine = warships(w, 1).length;
       // Lone pirates come for your boats once you can answer them, each a little bolder than the last.
       // After that raids keep pace with your fleet until Gull Rock is taken, one band at a time.

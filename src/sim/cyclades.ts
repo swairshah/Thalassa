@@ -15,7 +15,13 @@ export class Cyclades {
   gate?: Vec;
   convoy?: Ship;
   delivered = 0;
+  campaign = { bare: 0, raid: 0, next: 0, band: [] as number[] };
   constructor(private w: World) {}
+
+  snapshot() {
+    const { run, home, gate, convoy, delivered, campaign } = this;
+    return { run, home, gate, convoy, delivered, campaign };
+  }
 
   /** Always cross the islands, even when the player settles in the north. */
   found(h: Harbour) {

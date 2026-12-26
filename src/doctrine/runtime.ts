@@ -12,6 +12,7 @@ export interface Doctrine {
   id: string;
   name: string;
   source: string;
+  runningSource?: string;
   builtin: boolean;
   hooks: Hooks | null;
   error: DoctrineError | null;
@@ -69,6 +70,37 @@ export class Runtime {
     world.brain = () => this.think();
   }
 
+  snapshot() {
+    const scripts = new Map<string, { name: string; source: string; builtin: boolean }>();
+    const assignments = this.assignments.map(({ doctrine, error, ...state }) => {
+      const { id, name, builtin, runningSource } = doctrine;
+      if (!builtin || id === 'fire-pots' || id === 'quicklime') {
+        if (!runningSource) throw new Error(`Cannot save an invalid doctrine: ${name}`);
+        scripts.set(id, { name, builtin, source: runningSource });
+      }
+      return { ...state, doctrine: id, error: error && { message: error.message, line: error.line } };
+    });
+    return { scripts, assignments, pending: this.pending, nextId: this.nextId };
+  }
+
+  restore(save: ReturnType<Runtime['snapshot']>) {
+    this.assignments = [];
+    const restored = new Map<string, Doctrine>();
+    for (const [id, script] of save.scripts) {
+      // A newer library edit must survive loading an older battle.
+      let key = id;
+      while (this.library.has(key) && this.library.get(key)!.source !== script.source) key += '-saved';
+      restored.set(id, this.library.get(key) ?? this.define(key, script.source, script.builtin, script.name));
+    }
+    this.assignments = save.assignments.map(({ doctrine: id, error, ...state }) => {
+      const doctrine = restored.get(id) ?? this.library.get(id);
+      if (!doctrine?.hooks) throw new Error(`Missing doctrine: ${id}`);
+      return { ...state, doctrine, error: error && new DoctrineError(error.message, error.line) };
+    });
+    this.pending = save.pending;
+    this.nextId = save.nextId;
+  }
+
   /** Add or hot-swap a doctrine. A version that fails to compile leaves the running one in place. */
   define(id: string, source: string, builtin = false, name?: string): Doctrine {
     const d = this.library.get(id) ?? { id, name: name ?? id, source, builtin, hooks: null, error: null };
@@ -77,6 +109,7 @@ export class Runtime {
       const hooks = compile(source, this.random);
       d.hooks = hooks; d.error = null; d.name = hooks.name ?? name ?? d.name;
       for (const [k, fn] of Object.entries(hooks.verbs ?? {})) this.addVerb(k, fn, d.name);
+      d.runningSource = source;
       for (const a of this.assignments) if (a.doctrine === d) {
         a.error = null; a.strikes = 0; a.mem = {}; a.started = false; a.marks = [];
         a.params = this.defaults(d, a.params);
