@@ -1,4 +1,3 @@
-import { fbm } from '../sim/rng';
 import type { FactionId, Role } from '../sim/types';
 import { FACTIONS } from '../sim/defs';
 import { HALF, WORLD } from '../sim/map';
@@ -31,37 +30,27 @@ export function compass(yaw: number, direction: number) {
     </g></svg>`;
 }
 
-/** Generate the fog once; it contains no information about hidden terrain. */
-export function chartFog(size: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d')!, pixels = g.createImageData(size, size);
-  for (let i = 0; i < size * size; i++) {
-    const n = Math.round(112 * fbm((i % size) / 40, Math.floor(i / size) / 40, 5));
-    pixels.data[4*i] = 28 + n;
-    pixels.data[4*i+1] = 53 + n;
-    pixels.data[4*i+2] = 68 + n;
-    pixels.data[4*i+3] = 255;
-  }
-  g.putImageData(pixels, 0, 0);
-  return canvas;
-}
+const flagWidth = 20, flagHeight = 16;
 
-// Thicken the sail emblems to stay legible on a roughly ten-pixel flag.
 function flag(g: CanvasRenderingContext2D, faction: FactionId, selected: boolean) {
   const colour = (n: number) => '#' + n.toString(16).padStart(6, '0');
   const { primary, secondary } = FACTIONS[faction];
-  g.fillStyle = selected ? '#ffdc48' : '#101518';
-  g.fillRect(-11, -9, 22, 18);
-  g.fillRect(-11, -10, 3, 24);
-  g.fillStyle = '#efcf8c';
-  g.fillRect(-11, -10, 1.5, 24);
-  g.fillStyle = colour(primary);
-  g.fillRect(-9, -7, 18, 14);
+  g.save();
+  g.fillStyle = '#0b161c';
+  g.fillRect(-10, -8, 3, 20);
+  g.fillStyle = '#f3d99d';
+  g.fillRect(-9.5, -9, 1.5, 20);
+  const cloth = new Path2D('M-8 -6 Q-4 -8 1 -6 T10 -6 L8 0 L10 5 Q6 7 1 5 T-8 6 Z');
+  g.lineJoin = 'round';
+  g.lineWidth = selected ? 4 : 2.5;
+  g.strokeStyle = selected ? '#ffdf78' : '#09151c';
+  g.stroke(cloth);
+  g.clip(cloth);
+  g.fillStyle = faction === 1 ? '#cc3825' : colour(primary);
+  g.fillRect(-9, -8, 20, 16);
   g.fillStyle = colour(secondary);
   if (faction === 1) {
-    g.fillRect(-9, -5, 18, 10);
-    g.fillStyle = colour(primary);
+    g.translate(-1, -1);
     g.beginPath();
     for (let i = 0; i < 16; i++) {
       const angle = Math.PI * i / 8, r = i % 2 ? 2.5 : 5;
@@ -69,10 +58,9 @@ function flag(g: CanvasRenderingContext2D, faction: FactionId, selected: boolean
     }
     g.fill();
   } else if (faction === 2) {
-    for (const x of [-6, -1, 4]) g.fillRect(x, -7, 2, 14);
-    g.fillStyle = '#efb530';
-    g.fillRect(-7, -2, 14, 3);
-    g.fillRect(-2, -3, 4, 6);
+    g.fillStyle = '#ffcf61';
+    g.fill(new Path2D('M-7 -3L0 -1L7 -3L4 1H-4Z'));
+    g.beginPath(); g.arc(0, -1, 3.5, 0, 2 * Math.PI); g.fill();
   } else if (faction === 3) {
     g.fillRect(-5,-5,10,8);
     g.fillRect(-3,3,6,2);
@@ -80,6 +68,14 @@ function flag(g: CanvasRenderingContext2D, faction: FactionId, selected: boolean
     g.fillRect(-4,-2,3,3);
     g.fillRect(1,-2,3,3);
   } else g.fillRect(-9, -2, 18, 4);
+  const silk = g.createLinearGradient(-8, 0, 10, 2);
+  silk.addColorStop(0, '#fff7bd66');
+  silk.addColorStop(.35, '#ffffff00');
+  silk.addColorStop(.7, '#0b07155e');
+  silk.addColorStop(1, '#fff4bc47');
+  g.fillStyle = silk;
+  g.fillRect(-10, -8, 22, 17);
+  g.restore();
 }
 
 export function chartMarkers(w: World, selected: ReadonlySet<number>, size: number) {
@@ -87,38 +83,51 @@ export function chartMarkers(w: World, selected: ReadonlySet<number>, size: numb
   const ships = w.ships.filter(s => s.alive && w.sees(1, s)).map(s => ({
     s, x: pos(s.x), y: pos(s.z), dx: 0, dy: 0,
   }));
-  // Spread overlapping flags locally, without moving the actual order target.
+  // Small groups can spread out. Tight formations need narrower pennants too.
   for (let i = 0; i < ships.length; i++) {
     const a = ships[i];
     for (let j = 0; j < i; j++) {
       const b = ships[j], x = a.x - b.x, y = a.y - b.y;
-      if (Math.abs(x) >= 22 || Math.abs(y) >= 18) continue;
+      if (Math.abs(x) >= flagWidth || Math.abs(y) >= flagHeight) continue;
       if (Math.abs(x) > Math.abs(y)) {
-        const d = (Math.sign(x) * 22 - x) / 2;
+        const d = (Math.sign(x) * flagWidth - x) / 2;
         a.dx += d; b.dx -= d;
       } else {
-        const d = ((Math.sign(y) || 1) * 18 - y) / 2;
+        const d = ((Math.sign(y) || 1) * flagHeight - y) / 2;
         a.dy += d; b.dy -= d;
       }
     }
   }
-  const fit = (p: number, d: number) => Math.round(Math.max(11, Math.min(size - 11, p + Math.max(-10, Math.min(10, d)))));
+  const fit = (p: number, d: number) => Math.round(Math.max(11, Math.min(size - 11, p + Math.max(-12, Math.min(12, d)))));
+  const markers = ships.map(({ s, x, y, dx, dy }) => ({ s, x: fit(x, dx), y: fit(y, dy), scale: 1 }));
+  for (let i = 0; i < markers.length; i++) for (let j = 0; j < i; j++) {
+    const a = markers[i], b = markers[j];
+    const gap = Math.max(Math.abs(a.x - b.x) / flagWidth, Math.abs(a.y - b.y) / flagHeight);
+    if (gap >= 1) continue;
+    const scale = Math.max(.78, gap);
+    a.scale = Math.min(a.scale, scale);
+    b.scale = Math.min(b.scale, scale);
+  }
   // Keep the selected pennant on top even in a crowded harbour.
-  ships.sort((a, b) => Number(selected.has(a.s.id)) - Number(selected.has(b.s.id)));
-  return ships.map(({ s, x, y, dx, dy }) => ({ s, x: fit(x, dx), y: fit(y, dy) }));
+  return markers.sort((a, b) => Number(selected.has(a.s.id)) - Number(selected.has(b.s.id)));
 }
 
 export function chartTarget(w: World, selected: ReadonlySet<number>, size: number, x: number, y: number) {
-  const hit = chartMarkers(w, selected, size).findLast(m =>
-    m.s.role === 'monster' ? Math.hypot(x - m.x, y - m.y) <= 9
-      : Math.abs(x - m.x) <= 11 && Math.abs(y - m.y) <= 9);
+  const hit = chartMarkers(w, selected, size).findLast(m => {
+    const dx = (x - m.x) / m.scale, dy = (y - m.y) / m.scale;
+    if (m.s.role === 'monster') return Math.hypot(dx, dy) <= 9;
+    return (Math.abs(dx) <= flagWidth / 2 && Math.abs(dy) <= flagHeight / 2)
+      || (dx >= -10 && dx <= -7 && dy >= -9 && dy <= 12)
+      || (m.s.grain && Math.abs(dx - 9) + Math.abs(dy + 7) <= 6);
+  });
   return hit ? { x: hit.s.x, z: hit.s.z } : { x: x * WORLD / size - HALF, z: y * WORLD / size - HALF };
 }
 
 export function chartShips(g: CanvasRenderingContext2D, w: World, selected: ReadonlySet<number>) {
-  for (const { s, x, y } of chartMarkers(w, selected, g.canvas.width)) {
+  for (const { s, x, y, scale } of chartMarkers(w, selected, g.canvas.width)) {
     g.save();
     g.translate(x, y);
+    g.scale(scale, scale);
     if (s.role === 'monster') {
       g.strokeStyle = '#101518';
       g.lineWidth = 2;

@@ -16,7 +16,8 @@ import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, t
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { slipway } from '../sim/berths';
 import { View } from '../render/view';
-import { compass, chartFog, chartShips, chartTarget, vessel } from './helm';
+import { compass, chartShips, chartTarget, vessel } from './helm';
+import { chartSites, surveyChart } from './chart';
 import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
 import { API, makeEditor, TEMPLATE } from './editor';
@@ -25,7 +26,6 @@ import { DEFS, em, ic, light, portraits, ship as relief, st } from './marble';
 import { guide, type Step } from './guide';
 
 const $ = (id: string) => document.getElementById(id)!;
-type P = [number, number];
 const EXAMPLE = 'for (const s of rams) s.ram(enemies.nearest(s))';
 type Gfx = 'auto' | 'full' | 'low'; const GFX = 'thalassa.gfx';
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -64,7 +64,7 @@ export class Game {
   private pings: { x: number; z: number; c: string; t: number }[] = []; private floats: { x: number; z: number; text: string; c: string; t: number }[] = []; private html = new Map<string, string>(); private ed: ReturnType<typeof makeEditor> | null = null; private lastClick = { t: 0, id: 0 }; private logN = -1; private hinted = { doctrine: false };
   private tab: Tab = 'buildings'; private pane: 'main' | 'doctrines' = 'main'; private hover = ''; private art = portraits(); private step: Step | null = null; private alarm: { x: number; z: number; until: number } | null = null; private pupil!: Pupil; private bed: number | null = null; private foe: number | null = null; private placing: { h: Harbour; b: Building } | null = null; private hoverSite: { h: Harbour; b: Building; id: number; p: { x: number; y: number; z: number } } | null = null;
   private site: { h: number; id: number } | null = null; private aim: Intent | null = null;
-  private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: { land: HTMLCanvasElement; fog: HTMLCanvasElement; mask: HTMLCanvasElement; tmp: HTMLCanvasElement };
+  private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: ReturnType<typeof surveyChart>;
 
   constructor() {
     this.view = new View($('gl') as HTMLCanvasElement); this.view.low = this.wantsLow(); this.g = ($('overlay') as HTMLCanvasElement).getContext('2d')!;
@@ -1097,28 +1097,25 @@ export class Game {
   }
   /** Inks the coastlines once for each mission. */
   private survey() {
-    const S = 440, k = S / WORLD, mk = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; }, land = mk(S), g = land.getContext('2d')!, G = 5, N = WORLD / G, H = new Float32Array((N + 1) ** 2); for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = this.w.map.h(i * G - HALF, j * G - HALF);
-    const iso = (lv: number) => { const p = new Path2D(); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = H[j * (N + 1) + i] - lv, b = H[j * (N + 1) + i + 1] - lv, c = H[(j + 1) * (N + 1) + i + 1] - lv, d = H[(j + 1) * (N + 1) + i] - lv, q: P[] = []; if (a > 0 !== b > 0) q.push([i + a / (a - b), j]); if (b > 0 !== c > 0) q.push([i + 1, j + b / (b - c)]); if (d > 0 !== c > 0) q.push([i + d / (d - c), j + 1]); if (a > 0 !== d > 0) q.push([i, j + a / (a - d)]); for (let n = 0; n + 1 < q.length; n += 2) { p.moveTo(q[n][0] * G * k, q[n][1] * G * k); p.lineTo(q[n + 1][0] * G * k, q[n + 1][1] * G * k); } } return p; };
-    g.fillStyle = '#086190'; g.fillRect(0, 0, S, S);
-    g.fillStyle = '#729354'; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (H[j * (N + 1) + i] > 0) g.fillRect(i * G * k, j * G * k, G * k + 0.3, G * k + 0.3);
-    const coast = iso(0); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#e3c888'; g.lineWidth = 4; g.stroke(coast); g.strokeStyle = '#394c2e';
-    g.lineWidth = 2.4; for (let j = 6; j < N - 6; j += 3) for (let i = 6; i < N - 6; i += 3) { const h = H[j * (N + 1) + i]; if (h < 22) continue; let top = true; for (let b = -6; b <= 6 && top; b += 3) for (let a = -6; a <= 6; a += 3) if (H[(j + b) * (N + 1) + i + a] > h) { top = false; break; } if (top) { const x = i * G * k, y = j * G * k; g.beginPath(); g.moveTo(x - 11, y + 7); g.lineTo(x, y - 10); g.lineTo(x + 11, y + 7); g.stroke(); } }
-    return { land, fog: chartFog(S), mask: mk(VIS), tmp: mk(S) };
+    return surveyChart(this.w.map, $('map').querySelector('canvas')!.width, VIS);
   }
   private minimap() {
-    const c = $('map').querySelector('canvas')!, g = c.getContext('2d')!, S = 440, k = S / WORLD, X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[1], { land, fog, mask, tmp } = this.chart, m = mask.getContext('2d')!, im = m.createImageData(VIS, VIS), t = tmp.getContext('2d')!; for (let i = 0; i < VIS * VIS; i++) im.data[i * 4 + 3] = r.visible[i] ? 255 : r.explored[i] ? 150 : 0; m.putImageData(im, 0, 0);
+    const c = $('map').querySelector('canvas')!, g = c.getContext('2d')!, S = c.width, k = S / WORLD;
+    const X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[1], { land, fog, mask, tmp } = this.chart;
+    const m = mask.getContext('2d')!, im = m.createImageData(VIS, VIS), t = tmp.getContext('2d')!;
+    for (let i = 0; i < VIS * VIS; i++) im.data[i * 4 + 3] = r.visible[i] ? 255 : r.explored[i] ? 150 : 0;
+    m.putImageData(im, 0, 0);
     t.globalCompositeOperation = 'copy'; t.drawImage(land, 0, 0);
     t.globalCompositeOperation = 'destination-in'; t.drawImage(mask, 0, 0, S, S);
-    g.drawImage(fog, 0, 0); g.drawImage(tmp, 0, 0);
-    const mark = (p: Path2D, col: string) => { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#2b1a12'; g.stroke(p); g.fillStyle = col; g.fill(p); }, at = (x: number, y: number, d: [number, number][]) => { const p = new Path2D(); d.forEach(([a, b], i) => (i ? p.lineTo(X(x) + a, X(y) + b) : p.moveTo(X(x) + a, X(y) + b))); p.closePath(); return p; };
+    g.drawImage(fog, 0, 0); g.drawImage(tmp, 0, 0); g.drawImage(this.chart.grid, 0, 0);
     g.lineWidth = 2.5; g.setLineDash([8, 6]); for (const R of w.regions) { g.strokeStyle = GOLD; g.beginPath(); g.arc(X(R.x), X(R.z), R.r * k, 0, 7); g.stroke(); } g.setLineDash([]);
     if (w.passage) chart(w.passage, g, k);
-    for (const h of w.harbours) if (r.explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) mark(at(h.x, h.z, [[-8, 9], [-8, -4], [0, -13], [8, -4], [8, 9]]), FACTIONS[h.faction].css);
-    for (const b of w.shoals) if (b.fish && w.known(1, b)) mark(b.kind === 'amber' ? at(b.x, b.z, [[0, -9], [7, -2], [4, 8], [-4, 8], [-7, -2]]) : at(b.x, b.z, [[-10, 0], [-3, -6], [5, -1], [10, -5], [10, 5], [5, 1], [-3, 6]]), b.kind === 'amber' ? '#ff9d2a' : '#3f9fb4');
+    chartSites(g, w, X, h => this.charted(h));
     if (this.alarm && performance.now() < this.alarm.until) { g.strokeStyle = '#ff2a10'; g.lineWidth = 5; g.beginPath(); g.arc(X(this.alarm.x), X(this.alarm.z), 12 + (performance.now() / 40) % 26, 0, 7); g.stroke(); }
     if (this.step?.at) { g.strokeStyle = '#981d12'; g.lineWidth = 4; g.beginPath(); g.arc(X(this.step.at.x), X(this.step.at.z), 13 + Math.sin(performance.now() / 180) * 4, 0, 7); g.stroke(); }
-    for (const q of w.treasures) if (w.visible(1, q.x, q.z)) mark(at(q.x, q.z, [[0, -5], [5, 0], [0, 5], [-5, 0]]), '#ffe59a');
-    g.beginPath(); for (const [x, y] of [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath(); g.strokeStyle = INK; g.lineWidth = 6; g.globalAlpha = 0.7; g.stroke(); g.globalAlpha = 1; g.strokeStyle = BONE; g.lineWidth = 2.4; g.stroke();
+    g.beginPath(); for (const [x, y] of [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath();
+    g.strokeStyle = '#0b1a2366'; g.lineWidth = 4; g.stroke();
+    g.strokeStyle = '#ffe8af'; g.lineWidth = 1.7; g.stroke();
     chartShips(g, w, this.sel);
   }
 

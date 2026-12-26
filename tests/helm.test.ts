@@ -24,7 +24,7 @@ test('nearby flags spread locally with the selected ship drawn last', () => {
   const markers = chartMarkers(w, new Set([a.id]), 440);
   const selected = markers.at(-1)!, neighbour = markers.find(m => m.s === b)!;
   expect(selected.s).toBe(a);
-  expect(Math.abs(selected.y - neighbour.y)).toBe(18);
+  expect(Math.abs(selected.y - neighbour.y)).toBe(16);
   expect([a.x, a.z, b.x, b.z]).toEqual([0, 0, 0, 0]);
 });
 
@@ -36,4 +36,17 @@ test('clicks on shifted flags target the actual ship, not the display offset', (
   expect(marker.y).toBeLessThan(220);
   expect(chartTarget(w, selection, 440, marker.x, marker.y)).toEqual({ x: 0, z: 0 });
   expect(chartTarget(w, selection, 440, 110, 110)).toEqual({ x: -250, z: -250 });
+});
+
+test('compact formation flags keep their own click targets, including the mast', () => {
+  const w = strait(), selection = new Set<number>();
+  const markers = chartMarkers(w, selection, 440);
+  const compact = markers.filter(m => m.scale < 1);
+  expect(compact.length).toBeGreaterThan(0);
+  for (const { s, x, y } of compact) {
+    expect(chartTarget(w, selection, 440, x, y)).toEqual({ x: s.x, z: s.z });
+  }
+  const { s, x, y, scale } = compact.at(-1)!;
+  selection.add(s.id);
+  expect(chartTarget(w, selection, 440, x - 9 * scale, y + 10 * scale)).toEqual({ x: s.x, z: s.z });
 });
