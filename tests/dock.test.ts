@@ -8,7 +8,7 @@ const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cycl
 const touching = (w: World) => w.ships.filter((s) => s.alive && s.role !== 'monster' && [0.42, 0, -0.42].some((u) => { const o = w.map.inside(s.x + Math.sin(s.h) * s.cls.length * u, s.z + Math.cos(s.h) * s.cls.length * u, 0); return o && Math.hypot(o.x, o.z) > 0.3; }));
 
 test('no hull ever enters a pier or quay', () => {
-  const w = start(), h = w.harbours.at(-1)!; w.realms[1].gold = 5000; w.realms[1].amber = 900; const bad: string[] = [];
+  const w = start(), h = w.harbours.at(-1)!; w.realms[1].amber = 5000; const bad: string[] = [];
   for (let i = 0; i < 6; i++) w.spawn(i % 2 ? 'ram' : 'boarder', 1, { x: h.dock.x + i * 9, z: h.dock.z + 60 });
   for (let i = 0; i < 20 * 240; i++) { if (i % 900 === 0) for (const s of w.fleet(1)) if (s.role === 'ram' || s.role === 'boarder') { s.hull *= 0.5; s.orders = [{ k: 'repair', harbour: h.id }, { k: 'move', x: h.dock.x + 40, z: h.dock.z + 20 }]; } w.step(); for (const s of touching(w)) bad.push(`${(w.time | 0)}s ${s.role} b${s.berth?.stage} ${s.helm?.v.k}`); }
   console.log(bad.length, [...new Set(bad)].slice(0, 12).join('\n')); expect(bad.length).toBe(0);

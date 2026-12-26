@@ -18,7 +18,7 @@ export default {
       return home && ship.distanceTo(home) < threat.distanceTo(home) ? ship.dock(home) : ship.flee(threat);
     }
     const { mem } = ship;
-    if (ship.cargo && ship.cargo.kind !== 'gold') {
+    if (ship.cargo && ship.cargo.kind !== 'trade') {
       if (ship.full) mem.full = true;
       if (mem.full) return ship.dock();
     } else mem.full = false;
@@ -26,7 +26,7 @@ export default {
     if (ship.role === 'boat') return this.gather(ship, world, realm, params);
 
     if (!ship.cargo) mem.job = realm.fish < params.larder && world.fleet.boats.length < 3 ? 'fish' : 'trade';
-    if (mem.job === 'fish' && ship.cargo?.kind !== 'gold') {
+    if (mem.job === 'fish' && ship.cargo?.kind !== 'trade') {
       const shoal = world.nearest(ship, world.shoals.filter((s) => s.left > 80));
       if (shoal) return ship.gather(shoal);
     }

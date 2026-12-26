@@ -55,12 +55,11 @@ export function weapon(w: World, model: Machine, faction: Harbour['faction'] = 1
     speed:kind === 'stone' ? 42 : 68, splash:kind === 'stone' ? 7 : 3, spread:.03, volley:1,
   });
 }
-export const currency = (w: World) => w.passage ? 'amber' : 'gold';
 export const price = (m: Machine) => machines[m][1] === 1 ? 50 : 70;
 export const researchPrice = (level: number) => 200 * (level + 1);
 export const expansionPrice = (b: Battery) => b.size === 0 ? 400 : 500;
 function spend(w: World, h: Harbour, cost: number) {
-  const k = currency(w);
+  const k = 'amber';
   if (w.buildingFunds(h)[k] < cost) return `Needs ${cost} ${k}`;
   const local = Math.min(cost, h.stores?.[k] ?? 0);
   if (h.stores) h.stores[k] -= local;

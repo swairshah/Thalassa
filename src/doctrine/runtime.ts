@@ -242,20 +242,21 @@ export class Runtime {
       }
       case 'dock': {
         const h = w.harbours[o.harbour];
-        if (!h || h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
+        if (!h || h.faction !== s.faction || (!o.unload && s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
         return helm({ k: 'dock', harbour: h.id });
       }
       case 'repair': {
         const h = w.harbours[o.harbour];
         if (h.outpost) return done();
-        if (h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && !s.refit && (!s.cargo || s.cargo.kind === 'gold') && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
+        if (h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && !s.refit && (!s.cargo || s.cargo.kind === 'trade') && s.hull >= s.maxHull * 0.995 && s.crew >= s.maxCrew * 0.98)) { s.post = { x: s.x, z: s.z }; return done(); }
         return helm({ k: 'dock', harbour: h.id });
       }
       case 'assault': case 'bombard': {
         const h = w.harbours[o.harbour];
         if (civil(s.role) || h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0) || (h === w.passage?.fort && !w.passage.armed)) { s.post = { x: s.x, z: s.z }; return done(); }
-        guns({ k: 'harbour', id: h.id });
-        return helm({ k: 'assault', harbour: h.id });
+        if (o.fort !== undefined && (!w.enemyFort(h,o.fort)?.hp || !w.siegeGun(s))) return done();
+        guns({ k: 'harbour', id: h.id, fort:o.fort });
+        return helm({ k: 'assault', harbour: h.id, fort:o.fort });
       }
       case 'patrol': {
         const p = o.leg ? { x: o.bx, z: o.bz } : { x: o.ax, z: o.az };
@@ -269,7 +270,7 @@ export class Runtime {
           if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: site depleted. Waiting for orders.` });
           return done();
         }
-        if (s.cargo?.kind === 'gold' || (!s.cargo && space(w, s, bed.kind) < 0.5)) {
+        if (s.cargo?.kind === 'trade' || (!s.cargo && space(w, s, bed.kind) < 0.5)) {
           if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: unload the hold first.` });
           return done();
         }
@@ -296,7 +297,7 @@ export class Runtime {
       case 'trade': {
         const to = w.harbours[o.harbour], home = w.port(s.faction, s); if (s.freight || to.outpost || !home || w.hostile(s.faction, to.faction)) return done();
         const here = s.berth?.stage === 2 ? s.berth.b.harbour : dist(s, to) < dist(s, home) ? to.id : home.id;
-        return helm({ k: 'dock', harbour: !s.cargo ? here : s.cargo.kind !== 'gold' || s.tradeFrom === to.id ? home.id : to.id });
+        return helm({ k: 'dock', harbour: !s.cargo ? here : s.cargo.kind !== 'trade' || s.tradeFrom === to.id ? home.id : to.id });
       }
       case 'settle': {
         const no = w.canSettle(s.faction, s, o, o.fort, o.convert);

@@ -3,8 +3,37 @@ import { Runtime } from '../src/doctrine/runtime';
 import { MISSIONS, startMission } from '../src/sim/missions';
 import { dist } from '../src/sim/types';
 import { found } from './settle';
+import { forts } from '../src/sim/artillery';
 
 const game = () => startMission(MISSIONS.find(m => m.id === 'cyclades')!, new Runtime(), 7);
+
+test.each([0,1])('a Fire Siphon closes to the wall of Rival tower %i', index => {
+  const w = startMission(MISSIONS.find(m => m.id === 'proving')!,new Runtime(),7);
+  const h = w.harbours[1], tower = forts(h)[index];
+  const ship = w.spawn('fire',1,{ x:h.dock.x,z:h.dock.z+55 });
+  const before = w.enemyFort(h,tower.id)!.hp;
+  ship.orders = [{ k:'bombard',harbour:h.id,fort:tower.id }];
+  for (let i=0; i<1200 && w.enemyFort(h,tower.id)!.hp === before; i++) w.step();
+  expect(w.enemyFort(h,tower.id)!.hp).toBeLessThan(before);
+  const shot = w.events.find(e => e.k === 'shot' && e.kind === 'flame' && e.faction === 1);
+  expect(shot).toBeDefined();
+  if (shot?.k === 'shot') expect(dist(shot,{ x:shot.tx!,z:shot.tz! })).toBeLessThanOrEqual(w.siegeGun(ship)!.range + 1e-6);
+});
+
+test('a siege order silences the chosen tower without damaging its neighbour', () => {
+  const w = game(), h = w.harbours.find(h => h.tower === 3)!;
+  const [other,chosen] = forts(h);
+  const before = w.enemyFort(h,other.id)!;
+  const ship = w.spawn('bomber',1,w.landing(h,2));
+  ship.hull = ship.maxHull = 4000;
+  ship.crew = ship.maxCrew = 200;
+  ship.orders = [{ k:'bombard',harbour:h.id,fort:chosen.id }];
+  for (let i = 0; i < 3000 && ship.orders.length; ++i) w.step();
+  expect(w.enemyFort(h,chosen.id)).toMatchObject({ hp:0, power:0 });
+  expect(w.enemyFort(h,other.id)).toMatchObject({ hp:before.hp, power:20 });
+  expect(ship.orders).toHaveLength(0);
+  expect(h.faction).toBe(2);
+});
 
 test('the final assault hit belongs to the defending faction, not the new owner', () => {
   const w = game(), h = w.harbours.find(h => h.faction === 3)!;

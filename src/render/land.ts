@@ -182,7 +182,7 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
   // Cargo on the quay.
   for (let i = 0; i < (h.hq ? 22 : 13); i++) { const x = rng.range(-qw / 2 + 2, qw / 2 - 2), z = rng.range(-3.4, 2.6); if (rng.next() < 0.45) as(4).box(0.95, 0.85, 0.95, [0x9a7a50, 0x86683f, 0xa88a5c][i % 3], [x, 2.75, z], [0, rng.next() * 3, 0]); else { k.surface = 0; for (let q = 0; q < 3; q++) k.add(new THREE.LatheGeometry([[0, 0], [0.12, 0], [0.31, 0.5], [0.28, 0.78], [0.12, 0.95], [0.17, 1.1]].map(([a, b]) => new THREE.Vector2(a, b)), 8), [0xb8663e, 0xa8583a, 0xc98a5c][q], [x + q * 0.55, 2.3, z + (q % 2) * 0.45]); } }
   // Every building stands on the plot the player chose for it.
-  const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, battery: q.battery, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
+  const cs = Math.cos(h.dir), sn = Math.sin(h.dir), lots = h.plots.map((q) => { const dx = q.x - h.x, dz = q.z - h.z, x = dx * cs - dz * sn, z = dx * sn + dz * cs; return { what: q.what, broken:q.fortHp === 0, battery: q.battery, x, z, y: SHORE.has(q.what) ? 1.2 : gy(x, z), r: q.r - h.dir, busy: h.works?.plot?.id === q.id }; });
   for (const l of lots) {
     const [w, d] = PLOT[l.what] ?? [8, 8]; if (!SHORE.has(l.what)) pads.push({ x: l.x, z: l.z, w, d, r: l.r });
     if (l.busy) scaffold(k, l, w, d); else if (l.what !== 'tower') civic(k, l.what, l, f.primary, h.yard > 1);
@@ -202,9 +202,9 @@ export function makeHarbour(env: Env, map: GameMap, h: Harbour, ruined: boolean)
 
   const tops: THREE.Vector3[] = [];
   for (const l of lots) if (l.what === 'tower' && !l.busy) {
-    const height = fortress(k,l,f.primary,l.battery?.size ?? 0,lowStock(h) || h.hp < h.maxHp*.5,ruined,
+    const height = fortress(k,l,f.primary,l.battery?.size ?? 0,lowStock(h) || h.hp < h.maxHp*.5,ruined || l.broken,
       !!(l.battery?.mounts.length ?? 1));
-    tops.push(new THREE.Vector3(l.x,l.y+height,l.z));
+    if (!l.broken) tops.push(new THREE.Vector3(l.x,l.y+height,l.z));
   }
   const g = new THREE.Group(); g.position.set(h.x, 0, h.z); g.rotation.y = h.dir;
   // Lighthouse at the end of the mole.

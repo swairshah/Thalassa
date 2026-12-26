@@ -4,11 +4,22 @@ import { MISSIONS, startMission } from '../src/sim/missions';
 import { lesson, type Pupil } from '../src/ui/lessons';
 import { found } from './settle';
 
+test('passive harbour income does not complete the amber gathering lesson', () => {
+  const w = startMission(MISSIONS.find(m => m.id === 'lessons')!, new Runtime(),7);
+  found(w);
+  const p: Pupil = { w, sel: [], at: { x:0,z:0,d:0 }, from:{ x:0,z:0,d:0 }, mem:{ n:5,amber:w.realms[1].amber } };
+  w.step();
+  expect(w.realms[1].amber).toBeGreaterThan(p.mem.amber);
+  expect(lesson(p)?.title).toBe('Dig for amber');
+  w.fleet(1).find(s => s.role === 'boat')!.cargo = { kind:'amber',amount:5 };
+  expect(lesson(p)?.title).toBe('Build a Trireme');
+});
+
 /** Plays the ramming lesson from many random starts. The Trireme must always reach its target. */
 test('a ship told to ram always gets there', () => {
   const bad: string[] = [];
   for (let seed = 1; seed <= 40; seed++) {
-    const r = new Runtime(), w = startMission(MISSIONS.find((m) => m.id === 'lessons')!, r, seed), h = found(w), me = w.realms[1]; me.gold = 3000; me.amber = 200;
+    const r = new Runtime(), w = startMission(MISSIONS.find((m) => m.id === 'lessons')!, r, seed), h = found(w), me = w.realms[1]; me.amber = 3000;
     w.upgrade(1, h, 'yard'); for (let i = 0; i < 20 * (20 + (seed % 9)); i++) w.step(); r.assign('merchant-routine', { system: true }); w.build(1, h, 'ram'); for (let i = 0; i < 20 * 26; i++) w.step();
     const p: Pupil = { w, sel: [], at: { x: 0, z: 0, d: 0 }, from: { x: 0, z: 0, d: 0 }, mem: { n: 6 } }; lesson(p); const s = w.fleet(1).find((q) => q.role === 'ram')!, t = w.get(p.mem.prey)!; expect(t).toBeTruthy(); w.step(); expect(w.visible(1, t.x, t.z), `seed ${seed}`).toBe(true); for (let i = 0; i < seed * 3; i++) w.step();
     const initial = t.hull;

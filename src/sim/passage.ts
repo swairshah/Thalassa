@@ -47,8 +47,8 @@ export class Passage {
   readonly grain: Ship[] = [];
   readonly delivered = new Set<number>();
   readonly mounts = [
-    { name: 'Ballista', hp: 200, ready: 0, weapon: shot('bolt', 175, 200, 3, 9, 70) },
-    { name: 'Catapult', hp: 160, ready: 0, weapon: catapult },
+    { name: 'Ballista', hp: 200, maxHp: 200, ready: 0, weapon: shot('bolt', 175, 200, 3, 9, 70) },
+    { name: 'Catapult', hp: 160, maxHp: 160, ready: 0, weapon: catapult },
   ];
   readonly escorts = new Map<number, number[]>();
   private patrol: Ship;

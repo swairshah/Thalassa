@@ -16,7 +16,7 @@ export const API: [string, [string, string][]][] = [
   ['Ship: guns', [['fireAt(enemy)', ''], ['holdFire() fireAtWill()', ''], ["ammo('stone' | 'fire' | 'lime')", 'Fire and lime need a Temple of the Sea.'], ['sprint() say(text)', '']]],
   ['Ship: state', [['hull crew stamina', 'From 0 to 1.'], ['role name kills', ''], ['burning docked cargo', ''], ['underAttack attacker', ''], ['ramReady beingBoarded', ''], ['distanceTo(p)', '']]],
   ['Groups', [['world.fleet world.enemies', ''], ['.boarders .bombers .rams', ''], ['.scouts .traders .warships', ''], ['.within(p, r) .inside(region)', ''], ['.nearest(p) .weakest()', ''], ['.below(0.3) .above(0.5)', ''], ['.without(ships) .center', '']]],
-  ['Realm', [['gold amber fish', ''], ['build(role)', ''], ["upgrade(harbour, 'smithy', point?)", 'Raise a building. hall makes it a town.'], ['sell()', 'Sell 40 amber for gold.'], ["craft('armour')", 'Also speed, ram, power, range.'], ["call('wrath', point)", 'Also mending, fury, wind.']]],
+  ['Realm', [['amber fish', ''], ['build(role)', ''], ["upgrade(harbour, 'smithy', point?)", 'Raise a building. hall makes it a town.'], ["craft('armour')", 'Also speed, ram, power, range.'], ["call('wrath', point)", 'Also mending, fury, wind.']]],
   ['World', [["region('Alpha')", 'Regions you drew.'], ['harbours treasures', ''], ['shoals amber', 'Beds you have found.'], ['explored(p)', ''], ['wind time isWater(p)', '']]],
 ];
 export const TEMPLATE = `export default {

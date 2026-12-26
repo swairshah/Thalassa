@@ -14,14 +14,14 @@ export function laboratory(w: World, group: A.Group) {
   const effects = A.improvements.map(k => {
     const n = tech?.[k] ?? 0;
     return `<button class="deal" data-act="research" data-v="${k}" ${n >= 3 ? 'disabled' : ''}>
-      <span>${labels[k]} · ${n}/3</span><small>${n === 3 ? 'Max' : A.researchPrice(n)+' '+A.currency(w)}</small></button>`;
+      <span>${labels[k]} · ${n}/3</span><small>${n === 3 ? 'Max' : A.researchPrice(n)+' amber'}</small></button>`;
   }).join('');
   const applies = {light:'Scorpions, deck bows and light catapults', heavy:'Ballistae, onagers and heavy catapults', marines:'Shipboard bowmen'};
   return `<div class="policy">${tabs}</div><p class="scope">${applies[group]} · all existing and future units</p>${effects}`;
 }
 
 function catalogue(w: World, action: 'produce'|'pack'|'fortFit', spaces = 2) {
-  return `<p>Cost in ${A.currency(w)} · light 1 space, heavy 2</p>` +
+  return `<p>Cost in amber · light 1 space, heavy 2</p>` +
     A.models.map(m => {
       const [name,slots] = A.machines[m], gun = A.weapon(w,m);
       return `<button class="deal ${spaces < slots ? 'no' : ''}" data-act="${action}" data-v="${m}" data-tip="${Math.round(gun.hull)} hull · ${gun.crew.toFixed(1)} crew · ${gun.reload.toFixed(1)}s reload">
@@ -58,7 +58,7 @@ export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
   const volley = b.mounts.map(m => A.weapon(w,m.model).hull);
   const power = down ? 0 : Math.round(volley.slice(0,stock).reduce((sum,n) => sum+n,0));
   const service = (action: 'repair'|'replenish', label: string) => quote[action] ?
-    `<button class="deal" data-act="${action}Fort"><span>${label}</span><small>${quote[action]} ${A.currency(w)}</small></button>` : '';
+    `<button class="deal" data-act="${action}Fort"><span>${label}</span><small>${quote[action]} amber</small></button>` : '';
   const refill = h.outpost && !h.supplied ? '<p>Unload the first shots by ship to unlock paid resupply.</p>' :
     service('replenish',`Replenish +${quote.rounds}`);
   const installed = b.mounts.map(({model, ready},i) => {
@@ -71,7 +71,7 @@ export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
   const deliveries = w.fleet(1).filter(s => s.machines?.length && dockedAt(w,s) === h).flatMap(s =>
     [...new Set(s.machines)].map(m => `<button class="deal" data-act="install" data-id="${s.id}" data-v="${m}">Install ${A.machines[m][0]} · ${s.name}</button>`)).join('');
   const stored = available(h).map(m => `<button class="deal" data-act="fortFit" data-v="${m}" data-source="stock">Install ${A.machines[m][0]} · ${h.arsenal![m]} in store</button>`).join('');
-  const expand = b.size < 2 ? `<button class="deal" data-act="expand" data-tip="${A.allowance(w,h)}/15 fort points used. Expansion costs one more.">Grow to ${A.sizes[b.size+1].name} · ${A.sizes[b.size+1].spaces} spaces <small>${A.expansionPrice(b)} ${A.currency(w)}</small></button>` : '';
+  const expand = b.size < 2 ? `<button class="deal" data-act="expand" data-tip="${A.allowance(w,h)}/15 fort points used. Expansion costs one more.">Grow to ${A.sizes[b.size+1].name} · ${A.sizes[b.size+1].spaces} spaces <small>${A.expansionPrice(b)} amber</small></button>` : '';
   return `<p class="kind">${size.name} · ${A.free(b)}/${size.spaces} spaces free<br>Walls ${Math.ceil(h.hp)}/${h.maxHp} · ${Math.floor(h.garrison)} guards</p>
     <p data-tip="Maximum hull damage in one volley with available shots. All forts here share the magazine.">Firepower ${power} / volley<br><span class="${lowStock(h) ? 'short' : ''}">${stock}/${capacity} shots${lowStock(h) ? ' · Low' : ''}</span></p>
     <span class="groove"><i style="width:${100*stock/capacity}%;${lowStock(h) ? 'background:#db633f' : ''}"></i></span>
