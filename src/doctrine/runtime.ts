@@ -107,7 +107,7 @@ export class Runtime {
     const d = this.library.get(id);
     if (!d) throw new Error(`No doctrine called ${id}`);
     const a: Assignment = {
-      id: this.nextId++, doctrine: d, faction: o.faction ?? 1, priority: o.priority ?? d.hooks?.priority ?? 50,
+      id: this.nextId++, doctrine: d, faction: o.faction ?? this.world?.me ?? 1, priority: o.priority ?? d.hooks?.priority ?? 50,
       scope: o.ships ? 'ships' : 'fleet', ships: new Set(o.ships ?? []), params: this.defaults(d, o.params),
       enabled: true, system: !!o.system, mem: {}, started: false, strikes: 0, error: null, marks: [],
     };
@@ -123,8 +123,9 @@ export class Runtime {
     return s.faction === a.faction && (a.scope === 'fleet' || a.ships.has(s.id)) && (!roles || roles.includes(s.role));
   }
   stackFor(ids: Iterable<number>) {
-    const ships = [...ids].map((i) => this.world.get(i)).filter((s): s is Ship => !!s && s.faction === 1);
-    return this.assignments.filter((a) => a.faction === 1 && ships.some((s) => this.covers(a, s)));
+    const me = this.world.me;
+    const ships = [...ids].map((i) => this.world.get(i)).filter((s): s is Ship => !!s && s.faction === me);
+    return this.assignments.filter((a) => a.faction === me && ships.some((s) => this.covers(a, s)));
   }
 
   log(from: string, text: string, error = false, line?: number) {
@@ -313,7 +314,7 @@ export class Runtime {
       case 'assault': case 'bombard': {
         const h = w.harbours[o.harbour];
         if (civil(s.role) || h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0) || (h === w.passage?.fort && !w.passage.armed)) { s.post = { x: s.x, z: s.z }; return done(); }
-        if (o.fort !== undefined && (!w.enemyFort(h,o.fort)?.hp || !w.siegeGun(s))) return done();
+        if (o.fort !== undefined && (!w.enemyFort(h, o.fort, s.faction)?.hp || !w.siegeGun(s))) return done();
         guns({ k: 'harbour', id: h.id, fort:o.fort });
         return helm({ k: 'assault', harbour: h.id, fort:o.fort });
       }
