@@ -514,6 +514,11 @@ export class Game {
     }
     const foe = this.under(x, y, (q) => q.faction !== 1, 44); if (foe) return war.length ? { say: `Attack ${foe.name}`, more: foe.role === 'monster' ? undefined : war.some((q) => q.cls.boarding >= 1) ? `Or press B to board: ${this.odds('board', foe)}` : undefined, at: foe, r: 0, hull: foe, foe: true, run: (q) => { this.foe = foe.id; this.port = null; this.strike('attack', foe, q); } } : null;
     const site = this.siteAt(x,y);
+    if (site && site.h.faction !== 1 && war.length) {
+      const f = w.enemyFort(site.h,site.id);
+      if (f) return { say:`${f.hp ? 'Bombard' : 'Disarmed'} · ${f.name}`, more:this.fortInfo(site.h,site.id), at:f.p, r:7, foe:true,
+        run: queue => this.bombard(site.h,site.id,queue) };
+    }
     const dock = site ? (w.passage || order ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
     if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || (order && site?.b === 'tower') || s.some(q => q.freight || q.machines?.length))) {
       return { say: `Dock at ${dock.name}`, more: dock.outpost ? 'Weapons and ammunition' : 'Load or unload cargo', at: dock, r: 16,
@@ -547,10 +552,24 @@ export class Game {
     const area = this.quad(d), o = { area, since: this.w.time }, s = this.ships(), can = s.filter((q) => this.w.unseen(1, q, o)); if (!can.length) return this.say('Your ships can already see all of that', 'bad');
     this.order(q => can.includes(q) ? { k: 'scout', area, since: this.w.time, home: { x: q.x, z: q.z } } : null, false); this.say(`${s.length > 1 ? `${s.length} ships are` : `${s[0].name} is`} scouting the area`, 'good');
   }
+  private bombard(h: Harbour, id: number, queue: boolean) {
+    const f = this.w.enemyFort(h,id);
+    if (!f?.hp) return this.say('Fort disarmed. Attack the port to land troops.', 'bad');
+    if (!this.ships().some(s => this.w.siegeGun(s))) return this.say('Use a ship with a catapult, ballista or fire weapon.', 'bad');
+    this.order(s => this.w.siegeGun(s) ? { k:'bombard', harbour:h.id, fort:id } : null,queue);
+    this.ping(f.p,RED);
+    this.say(`Bombard ${f.name}`);
+  }
+  private fortInfo(h: Harbour, id: number) {
+    const f = this.w.enemyFort(h,id);
+    return f && this.w.visible(1,f.p.x,f.p.z) ? `${Math.ceil(f.hp)}/${Math.ceil(f.max)} HP · ${f.power ? `${f.power} damage/volley · range ${f.range}` : 'Disarmed'}` : '';
+  }
   private siteAt(x: number, y: number) {
     // A building counts from its foot to its roof, so tall ones are as easy to hit as wide ones.
     let best: Game['hoverSite'] = null, bd = 1;
-    for (const h of this.w.harbours) if (h.faction === 1) for (const q of h.plots) { const y0 = Math.max(1, this.w.map.h(q.x, q.z)), a = this.view.project(q.x, y0, q.z), b = this.view.project(q.x, y0 + (q.what === 'tower' ? 15 : 7), q.z); if (!a.on) continue; const side = this.view.project(q.x + Math.cos(this.view.at.yaw) * ROOM[q.what], y0, q.z - Math.sin(this.view.at.yaw) * ROOM[q.what]), R = Math.max(18, Math.hypot(side.x - a.x, side.y - a.y)), t = clamp((y - a.y) / (b.y - a.y || 1), 0, 1), d = Math.hypot(a.x + (b.x - a.x) * t - x, a.y + (b.y - a.y) * t - y) / R; if (d < bd) { bd = d; best = { h, b: q.what, id: q.id, p: { x: q.x, y: y0, z: q.z } }; } }
+    for (const h of this.w.harbours) for (const q of h.plots) {
+      if (h.faction !== 1 && (q.what !== 'tower' || h.works?.plot === q || !this.w.visible(1,q.x,q.z))) continue;
+      const y0 = Math.max(1, this.w.map.h(q.x, q.z)), a = this.view.project(q.x, y0, q.z), b = this.view.project(q.x, y0 + (q.what === 'tower' ? 15 : 7), q.z); if (!a.on) continue; const side = this.view.project(q.x + Math.cos(this.view.at.yaw) * ROOM[q.what], y0, q.z - Math.sin(this.view.at.yaw) * ROOM[q.what]), R = Math.max(18, Math.hypot(side.x - a.x, side.y - a.y)), t = clamp((y - a.y) / (b.y - a.y || 1), 0, 1), d = Math.hypot(a.x + (b.x - a.x) * t - x, a.y + (b.y - a.y) * t - y) / R; if (d < bd) { bd = d; best = { h, b: q.what, id: q.id, p: { x: q.x, y: y0, z: q.z } }; } }
     return best;
   }
   private order(make: (s: Ship, i: number) => Order | null, q = false) { this.w.order([...this.sel], make, q); this.audio.play('order'); }
@@ -594,7 +613,10 @@ export class Game {
       this.ping(bed,GOLD);
       const risk = this.w.passage?.patrolRisk(bed);
       if (risk) this.say(`${risk}, send an escort`, 'bad');
-    } else if (m === 'fight') { const h = this.harbourAt(at); if (foe) this.strike('attack', foe, q); else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
+    } else if (m === 'fight') {
+      const site = this.siteAt(x,y), h = this.harbourAt(at);
+      if (site && site.h.faction !== 1) this.bombard(site.h,site.id,q);
+      else if (foe) this.strike('attack', foe, q); else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
     else if (m === 'board' || m === 'ram') { if (!foe) return this.say(this.w.ships.some((s) => s.alive && s.faction !== 1 && this.w.sees(1, s)) ? 'Click one of the ships ringed in red' : 'No enemy ship is in sight', 'bad'); this.foe = foe.id; this.strike(m, foe, q); }
     else if (m === 'escort') { const f = this.under(x, y, (s) => s.faction === 1); if (!f) return; this.order((s) => (s.id === f.id ? null : { k: 'escort', target: f.id }), q); this.ping(f, GOLD); }
     else if (m === 'patrol') { const b = this.w.map.nearestOpen(at); this.order((s) => ({ k: 'patrol', ax: s.x, az: s.z, bx: b.x, bz: b.z, leg: 1 }), q); this.ping(b, GOLD); }
@@ -934,6 +956,7 @@ export class Game {
       }
     }
     if (job?.k === 'dock') return `${job.unload ? 'Unload' : dockedAt(this.w,s)?.id === job.harbour ? 'Docked' : 'Dock for cargo'} · ${this.w.harbours[job.harbour].name}${this.paused ? ' · paused' : ''}`;
+    if (job?.k === 'bombard' && job.fort !== undefined) return `Bombard · ${this.w.enemyFort(this.w.harbours[job.harbour],job.fort)?.name ?? 'Fortress'}`;
     if (job?.k === 'settle') return `${job.fort ? 'Found fort' : 'Found settlement'}${this.paused ? ' · paused' : ' · sailing to shore'}`;
     if (job?.k === 'move' && job.treasure !== undefined) return this.paused ? 'Collect treasure · paused' : 'Collecting treasure';
     if (this.paused && job) return `${job.k === 'fish' ? 'Gather' : job.k === 'move' ? 'Sail' : job.k} · paused`;
@@ -1048,6 +1071,11 @@ export class Game {
       const p = artillery.forts(h)[0];
       return `<header><h3>${h.name}</h3>${switchPort}</header>${batteryPanel(w,h,p,this.refit === p.id)}
         <p>Deliver Workshop weapons and ammunition here via Dock for cargo.</p>${manifest}`;
+    }
+    if (h.faction !== 1 && this.site?.h === h.id) {
+      const f = w.enemyFort(h,this.site.id);
+      if (f && !w.visible(1,f.p.x,f.p.z)) return `<header><h3>${h.name}</h3></header><p>Out of sight</p>`;
+      if (f && h !== w.passage?.fort) return `<header><h3>${f.name}</h3></header><p>${this.fortInfo(h,f.p.id)}</p><p>Select a warship and right-click the tower to bombard it.</p>`;
     }
     if (h === w.passage?.fort && h.faction === 2) return `<header><h3>${h.name}</h3></header><p>${w.passage.armed ? 'Break both weapons to open the route.' : 'Disarmed'}</p>${w.passage.mounts.map(m => `<p>${m.name} · ${m.hp > 0 ? `${Math.ceil(m.hp)} HP · range ${m.weapon.min}–${m.weapon.range}` : 'broken'}</p>`).join('')}`;
     if (h.faction !== 1) return `<header><h3>${h.name}</h3></header><p>${FACTIONS[h.faction].name}. ${h.faction ? '' : 'Trade with it, or take it.'}</p><span class="groove" data-tip="Walls"><i style="width:${Math.round((h.hp / h.maxHp) * 100)}%"></i></span><p>Garrison of ${Math.ceil(h.garrison)}</p>`;
@@ -1284,7 +1312,7 @@ export class Game {
       g.closePath(); g.fillStyle = ok ? 'rgba(90,220,120,.3)' : 'rgba(230,60,40,.3)'; g.fill(); g.lineWidth = 3; g.strokeStyle = ok ? '#7dff9c' : '#ff5a3c'; g.stroke();
     }
     if (this.mode === 'settle' && this.mouse.in) { const p = this.view.land(this.mouse.x, this.mouse.y), c = coast(w.map, w.harbours, p, this.foundingFort), ok = 'r' in c && this.ships()[0] && !w.canSettle(1, this.ships()[0], p, this.foundingFort, this.convertMerchant); g.lineWidth = 3; circle('r' in c ? { x: c.x - Math.sin(c.r) * 12, z: c.z - Math.cos(c.r) * 12 } : p, 24, ok ? '#7dff9c' : '#ff5a3c', ok ? 'rgba(90,220,120,.25)' : 'rgba(230,60,40,.25)'); }
-    const out = this.mouse.in && document.elementFromPoint(this.mouse.x, this.mouse.y)?.id === 'gl'; this.hoverSite = out && !this.drag && !this.mode ? this.siteAt(this.mouse.x, this.mouse.y) : null;
+    const out = this.mouse.in && document.elementFromPoint(this.mouse.x, this.mouse.y)?.id === 'gl'; this.hoverSite = out && !this.drag && (!this.mode || this.mode === 'fight') ? this.siteAt(this.mouse.x, this.mouse.y) : null;
     const foot = (x: number, z: number, r: number, col: string, fill: string) => { g.beginPath(); for (let i = 0; i <= 40; i++) { const X = x + Math.sin(i * 0.15708) * r, Z = z + Math.cos(i * 0.15708) * r, q = this.view.project(X, Math.max(0.6, w.map.h(X, Z) + 0.4), Z); g.lineTo(q.x, q.y); } g.fillStyle = fill; g.fill(); g.strokeStyle = INK; g.lineWidth = 5; g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2.5; g.stroke(); };
     if (this.placing) {
       const base = this.placing.h;
@@ -1338,12 +1366,18 @@ export class Game {
       text(w.passage && !w.treasures.some(t => t === a.at) ? `Right-click · ${a.say}` : a.say, x, y, col, '700 21px "GFS Neohellenic"');
       if (a.more) text(a.more, x, y + 20, '#fff3d4', '700 16px "GFS Neohellenic"');
     }
-    if (this.hoverSite) { const { b, p: q } = this.hoverSite, p = this.view.project(q.x, q.y + 11, q.z); text(b === 'yard' && this.hoverSite.h.yard > 1 ? 'Dock' : BUILDINGS[b].name, p.x, p.y, '#ffe2a6', '700 20px "GFS Neohellenic"'); } else if (lot && !this.drag) { const p = this.view.project(lot.p.x, Math.max(1, w.map.h(lot.p.x, lot.p.z)) + 11, lot.p.z); if (p.on && lot.h.works?.plot !== lot.p) text(lot.p.what === 'yard' && lot.h.yard > 1 ? 'Dock' : BUILDINGS[lot.p.what].name, p.x, p.y, GOLD, '700 20px "GFS Neohellenic"'); }
+    if (this.hoverSite && this.hoverSite.h.faction !== 1) {
+      const {h,id} = this.hoverSite, f = w.enemyFort(h,id);
+      if (f && !this.aim) {
+        const x = clamp(this.mouse.x,155,$('side').offsetLeft-155), y = this.mouse.y > H-150 ? this.mouse.y-64 : this.mouse.y+44;
+        text(f.name,x,y,'#ffbc99'); text(this.fortInfo(h,id),x,y+21,BONE);
+      }
+    } else if (this.hoverSite) { const { b, p: q } = this.hoverSite, p = this.view.project(q.x, q.y + 11, q.z); text(b === 'yard' && this.hoverSite.h.yard > 1 ? 'Dock' : BUILDINGS[b].name, p.x, p.y, '#ffe2a6', '700 20px "GFS Neohellenic"'); } else if (lot && !this.drag) { const p = this.view.project(lot.p.x, Math.max(1, w.map.h(lot.p.x, lot.p.z)) + 11, lot.p.z); if (p.on && lot.h.works?.plot !== lot.p) text(lot.p.what === 'yard' && lot.h.yard > 1 ? 'Dock' : BUILDINGS[lot.p.what].name, p.x, p.y, GOLD, '700 20px "GFS Neohellenic"'); }
     for (const h of w.harbours) if (h.faction === 1 && h.works) { const q = h.works.plot ?? h.plots.find((k) => k.what === h.works!.what), p = q && this.view.project(q.x, Math.max(1, w.map.h(q.x, q.z)) + 12, q.z); if (p?.on) { const v = 1 - h.works.t / h.works.total; text(`${BUILDINGS[h.works.what].name}, ${Math.ceil(h.works.t)} s`, p.x, p.y - 8, '#fff3d4'); g.fillStyle = INK; g.fillRect(p.x - 37, p.y - 1, 74, 8); g.fillStyle = GOLD; g.fillRect(p.x - 35, p.y + 1, 70 * v, 4); } }
     const stroke = (x0: number, y0: number, x1: number, y1: number, col: string, wd: number) => { g.lineCap = 'round'; g.strokeStyle = INK; g.globalAlpha = 0.8; g.lineWidth = wd + 3; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = wd; g.stroke(); };
     // Courses are inked as dashes that bow slightly, ending in the emblem of the order.
-    g.globalAlpha = 1; const drawn = new Set<string>(), EMBLEM: Record<string, string> = { attack: 'fight', assault: 'fight', board: 'board', ram: 'ram', escort: 'escort', patrol: 'patrol', repair: 'repair', move: '', fish: '' }; void VIOLET;
-    for (const s of this.ships()) { let p = P(s); for (const o of s.orders) { const t = o.k === 'move' ? o : o.k === 'patrol' ? { x: o.bx, z: o.bz } : 'target' in o ? w.get(o.target) : 'harbour' in o ? w.harbours[o.harbour] : 'shoal' in o ? w.shoals.find((b) => b.id === o.shoal) : null; if (!t) continue; const q = P(t), dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy); if (L > 24 && (p.on || q.on)) { const path = new Path2D(), foe = ['attack','ram','board','assault'].includes(o.k); path.moveTo(p.x, p.y); path.quadraticCurveTo((p.x + q.x) / 2 - dy * 0.1, (p.y + q.y) / 2 + dx * 0.1, q.x - (dx / L) * 18, q.y - (dy / L) * 18); g.lineCap = 'round'; g.setLineDash([6, 10]); g.lineDashOffset = 0; g.strokeStyle = INK; g.globalAlpha = 0.24; g.lineWidth = 2.8; g.stroke(path); g.globalAlpha = 0.62; g.strokeStyle = foe || (o.k === 'move' && o.attack) ? '#ff9a6a' : GOLD; g.lineWidth = 1.3; g.stroke(path); g.setLineDash([]); } const em = o.k === 'move' && o.attack ? 'fight' : EMBLEM[o.k], id = `${em}${Math.round(q.x / 40)},${Math.round(q.y / 40)}`; if (em && q.on && !drawn.has(id)) { drawn.add(id); const im = stamp(em, GOLD); g.globalAlpha = .72; if (im.complete) g.drawImage(im, q.x - 13, q.y - 13, 26, 26); } p = q; } } g.globalAlpha = 1;
+    g.globalAlpha = 1; const drawn = new Set<string>(), EMBLEM: Record<string, string> = { attack: 'fight', assault: 'fight', bombard:'fight', board: 'board', ram: 'ram', escort: 'escort', patrol: 'patrol', repair: 'repair', move: '', fish: '' }; void VIOLET;
+    for (const s of this.ships()) { let p = P(s); for (const o of s.orders) { const t = o.k === 'move' ? o : o.k === 'patrol' ? { x: o.bx, z: o.bz } : 'target' in o ? w.get(o.target) : o.k === 'bombard' && o.fort !== undefined ? w.enemyFort(w.harbours[o.harbour],o.fort)?.p : 'harbour' in o ? w.harbours[o.harbour] : 'shoal' in o ? w.shoals.find((b) => b.id === o.shoal) : null; if (!t) continue; const q = P(t), dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy); if (L > 24 && (p.on || q.on)) { const path = new Path2D(), foe = ['attack','ram','board','assault','bombard'].includes(o.k); path.moveTo(p.x, p.y); path.quadraticCurveTo((p.x + q.x) / 2 - dy * 0.1, (p.y + q.y) / 2 + dx * 0.1, q.x - (dx / L) * 18, q.y - (dy / L) * 18); g.lineCap = 'round'; g.setLineDash([6, 10]); g.lineDashOffset = 0; g.strokeStyle = INK; g.globalAlpha = 0.24; g.lineWidth = 2.8; g.stroke(path); g.globalAlpha = 0.62; g.strokeStyle = foe || (o.k === 'move' && o.attack) ? '#ff9a6a' : GOLD; g.lineWidth = 1.3; g.stroke(path); g.setLineDash([]); } const em = o.k === 'move' && o.attack ? 'fight' : EMBLEM[o.k], id = `${em}${Math.round(q.x / 40)},${Math.round(q.y / 40)}`; if (em && q.on && !drawn.has(id)) { drawn.add(id); const im = stamp(em, GOLD); g.globalAlpha = .72; if (im.complete) g.drawImage(im, q.x - 13, q.y - 13, 26, 26); } p = q; } } g.globalAlpha = 1;
     let aimed = -1;
     if ((this.mode === 'ram' || this.mode === 'board') && this.mouse.in) { const t = this.prey(this.mouse.x, this.mouse.y); if (t) { aimed = t.id; const p = P(t, 9); text(`${this.mode === 'ram' ? 'Ram' : 'Board'} ${t.name}`, p.x, p.y - 40, '#ffd0b8', '700 22px "GFS Neohellenic"'); text(this.odds(this.mode, t), p.x, p.y - 20, '#fff3d4'); } }
     const far = this.view.at.d > 330, over = this.drag || !this.mouse.in ? undefined : this.under(this.mouse.x, this.mouse.y, () => true); const tags: { x: number; y: number }[] = [];

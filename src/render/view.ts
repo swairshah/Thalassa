@@ -314,7 +314,7 @@ export class View {
     this.w.harbours.forEach((h, i) => {
       const ruined = h.hp <= h.maxHp * TOWER_DOWN, t = this.towns[i];
       const key = [h.faction, ...BUILDING_LIST.map(b => h[b]), h.works?.what,
-        h.plots.map(q => `${q.id}:${q.battery?.size ?? 0}:${q.battery?.mounts.length === 0}`).join('.'),
+        h.plots.map(q => `${q.id}:${q.fortHp === 0}:${q.battery?.size ?? 0}:${q.battery?.mounts.length === 0}`).join('.'),
         ruined, lowStock(h) || h.hp < h.maxHp*.5].join();
       if (t.key !== key) {
         t.g.removeFromParent();

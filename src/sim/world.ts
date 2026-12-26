@@ -198,6 +198,9 @@ export class World {
     }));
     return a;
   }
+  siegeGun(s: Ship) {
+    return this.arms(s).filter(w => ['stone','bolt','flame'].includes(w.kind)).sort((a,b) => b.range-a.range)[0];
+  }
   canFit(f: FactionId, s: Ship, g: Gear): string | null {
     if (s.faction !== f || civil(s.role) || s.role === 'monster') return 'Only warships carry weapons';
     if (!this.has(f, 'workshop')) return 'Needs a Workshop';
@@ -590,6 +593,17 @@ export class World {
       }
       case 'assault': {
         const h = this.harbours[helm.harbour];
+        if (helm.fort !== undefined) {
+          const fort = this.enemyFort(h,helm.fort), gun = this.siegeGun(s);
+          if (!fort?.hp || !gun) break;
+          const distance = dist(s,fort.p), stand = Math.max(gun.min+6,gun.range*.8);
+          if (distance > gun.range || distance < gun.min) {
+            const a = angTo(fort.p,s);
+            const to = this.map.nearestOpen({ x:fort.p.x+Math.sin(a)*stand, z:fort.p.z+Math.cos(a)*stand });
+            go(Math.abs(dist(to,fort.p)-stand) < gun.range*.18 ? to : this.landing(h,s.id), 4);
+          } else { want = angTo(s,fort.p); thr = 0; }
+          break;
+        }
         const w = this.arms(s)[0];
         const stand = h.hp > h.maxHp * TOWER_DOWN && h.faction !== 0 && w && c.role !== 'boarder' ? w.range * 0.75 : 14;
         if (dist(s, h) > stand || stand === 14) go(this.landing(h, s.id), 5); else { want = angTo(s, h) + 1.2; thr = 0.05; }
@@ -814,12 +828,18 @@ export class World {
       if (guns.k === 'target') { t = this.get(guns.id); if (t && (!this.hostile(s.faction, t.faction) || this.ships.some((a) => a.alive && a.faction === s.faction && a.grapple === t!.id))) return; if (t) { const d = dist(s, t); if (d > w.range || d < w.min || !this.sees(s.faction, t)) t = undefined; } }
       const heavy = w.kind === 'stone' || w.kind === 'bolt' || w.kind === 'flame';
       const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
-      if (h && heavy && dist(s, h) >= w.min && h.faction !== s.faction && h.hp > 0 && dist(s, h) < w.range + 12) return this.shoot(s, w, i, h, 0);
+      if (h && heavy && guns.k === 'harbour' && guns.fort !== undefined) {
+        const fort = this.enemyFort(h,guns.fort);
+        if (fort?.hp && dist(s,fort.p) >= w.min && dist(s,fort.p) <= w.range)
+          this.shoot(s,w,i,fort.p,0,h,fort.p.id);
+        return;
+      }
+      if (h && heavy && dist(s, h) >= w.min && h.faction !== s.faction && h.hp > 0 && dist(s, h) < w.range + 12) return this.shoot(s, w, i, h, 0,h);
       if (!t && guns.k === 'target') return;
       t ??= this.pickTarget(s, w);
       if (t && s.aimCrew && w.kind === 'stone') return;
       if (!t) {
-        if (heavy && s.faction !== 1) for (const q of this.harbours) if (this.hostile(s.faction, q.faction) && q.hp > 0 && dist(s, q) < w.range && this.realms[s.faction].explored.length) return this.shoot(s, w, i, q, 0);
+        if (heavy && s.faction !== 1) for (const q of this.harbours) if (this.hostile(s.faction, q.faction) && q.hp > 0 && dist(s, q) < w.range && this.realms[s.faction].explored.length) return this.shoot(s, w, i, q, 0,q);
         return;
       }
       if (w.kind === 'flame') {
@@ -841,21 +861,39 @@ export class World {
     });
   }
 
-  private shoot(s: Ship, w: WeaponDef, i: number, at: Vec, target: number) {
+  private shoot(s: Ship, w: WeaponDef, i: number, at: Vec, target: number, harbour?: Harbour, fort?: number) {
     s.reload[i] = w.reload * this.rng.range(0.9, 1.1);
     const kind = w.kind === 'stone' && s.ammo !== 'stone' ? s.ammo : (w.kind as Projectile['kind']);
-    if (w.kind === 'flame') { const h = this.harbours.find((q) => q.x === at.x)!; h.hp = Math.max(0, h.hp - w.hull); this.hitHarbour(h); this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: at.x, tz: at.z }); return; }
+    if (w.kind === 'flame' && harbour) { this.damageWalls(harbour,w.hull,0,fort); this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: at.x, tz: at.z }); return; }
     const d = dist(s, at), sp = w.spread * d * (1 - Math.min(5, s.kills) * 0.06);
     const x1 = at.x + this.rng.range(-sp, sp), z1 = at.z + this.rng.range(-sp, sp);
-    this.launch(s, kind, s.faction, s.id, 3.5, x1, z1, w, target, 1);
+    this.launch(s, kind, s.faction, s.id, 3.5, x1, z1, w, target, 1,fort);
   }
-  private launch(o: Vec, kind: Projectile['kind'], faction: FactionId, from: number, y0: number, x1: number, z1: number, w: WeaponDef, target: number, mul: number) {
+  private launch(o: Vec, kind: Projectile['kind'], faction: FactionId, from: number, y0: number, x1: number, z1: number, w: WeaponDef, target: number, mul: number, fort?: number) {
     const d = Math.hypot(x1 - o.x, z1 - o.z);
     this.projectiles.push({
       id: this.nextId++, kind, faction, from, x0: o.x, y0, z0: o.z, x1, z1, t: 0, dur: Math.max(0.15, d / w.speed),
-      apex: kind === 'bolt' ? d * 0.03 : kind === 'arrows' ? d * 0.16 : d * 0.24, hull: w.hull, crew: w.crew, splash: w.splash, volley: w.volley, target, mul,
+      apex: kind === 'bolt' ? d * 0.03 : kind === 'arrows' ? d * 0.16 : d * 0.24, hull: w.hull, crew: w.crew, splash: w.splash, volley: w.volley, target, mul, fort,
     });
     this.emit({ k: 'shot', x: o.x, z: o.z, kind, faction, h: angTo(o, { x: x1, z: z1 }), tx: x1, tz: z1 });
+  }
+
+  private damageWalls(h: Harbour, damage: number, crew: number, id?: number) {
+    const fort = id === undefined ? undefined : this.enemyFort(h,id);
+    if (id !== undefined && !fort?.hp) return;
+    this.hitHarbour(h);
+    if (h === this.passage?.fort && this.passage.armed) return this.passage.hit(damage);
+    if (fort) {
+      damage = Math.min(damage,fort.hp);
+      fort.p.fortHp = fort.hp - damage;
+    }
+    const before = h.hp;
+    h.hp = Math.max(0,h.hp-damage);
+    h.garrison = Math.max(2,h.garrison-crew*.4);
+    if ((h.hp <= h.maxHp*TOWER_DOWN || (fort && forts(h).every(p => p.fortHp === 0))) && before > h.maxHp*TOWER_DOWN) {
+      h.hp = 0;
+      this.emit({ k:'towerDown', harbour:h.id });
+    }
   }
 
   private stepProjectiles() {
@@ -877,12 +915,13 @@ export class World {
         if (fire) s.burning = Math.min(12, s.burning + 5.5 * k);
         if (p.kind === 'arrows' || p.kind === 'bolt') break;
       }
-      if (!hit) for (const h of this.harbours) if (h.faction !== p.faction && p.from > 0 && dist(at, h) < 14 && h.hp > 0) {
+      if (!hit && p.from > 0) for (const h of this.harbours) {
+        if (h.faction === p.faction || h.hp <= 0) continue;
+        const aim = p.fort === undefined ? h : h.plots.find(q => q.id === p.fort);
+        if (!aim || dist(at,aim) >= (p.fort === undefined ? 14 : 9)) continue;
         hit = true;
-        this.hitHarbour(h);
-        if (h === this.passage?.fort && this.passage.armed) { this.passage.hit(p.hull); break; }
-        h.hp = Math.max(0, h.hp - p.hull * (p.kind === 'fire' ? 0.8 : 1)); h.garrison = Math.max(2, h.garrison - p.crew * 0.4);
-        if (h.hp <= h.maxHp * TOWER_DOWN && h.hp + p.hull > h.maxHp * TOWER_DOWN) { h.hp = 0; this.emit({ k: 'towerDown', harbour: h.id }); }
+        this.damageWalls(h,p.hull * (p.kind === 'fire' ? .8 : 1),p.crew,p.fort);
+        break;
       }
       this.emit({ k: 'impact', x: p.x1, z: p.z1, kind: p.kind, hit, power: p.hull });
     }
@@ -956,7 +995,7 @@ export class World {
         if (!s.orders.length) s.orders.push({ k:'hold' });
       } else if (!h.outpost && civil(s.role) && this.time - q!.t > 2 && s.helm?.v.k === 'dock' && job?.k !== 'dock') this.unload(s, h);
     }
-    if (s.helm?.v.k === 'assault') { const h = this.harbours[s.helm.v.harbour]; if (h.faction !== s.faction && dist(s, this.landing(h, 2)) <= DOCK_RANGE && h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h); }
+    if (s.helm?.v.k === 'assault' && s.helm.v.fort === undefined) { const h = this.harbours[s.helm.v.harbour]; if (h.faction !== s.faction && dist(s, this.landing(h, 2)) <= DOCK_RANGE && h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h); }
   }
   private hostileNear(h: Harbour) { return this.time - h.lastHitAt < 3; }
 
@@ -1003,9 +1042,25 @@ export class World {
     if (s.crew < 2) { s.crew = 2; s.helm = null; }
     if (h.garrison > 0) return;
     const from = h.faction;
+    for (const p of forts(h)) delete p.fortHp;
     h.faction = s.faction; h.garrison = Math.min(15, s.crew * 0.35); s.crew = Math.max(2, s.crew * 0.65); h.hp = h.maxHp * 0.3; h.queue = []; if (h.works) h.plots = h.plots.filter((q) => q !== h.works!.plot); h.works = null; h.rally = null;
     this.realms[s.faction].gold += 120;
     this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
+  }
+
+  enemyFort(h: Harbour, id: number) {
+    const towers = forts(h), index = towers.findIndex(p => p.id === id);
+    if (index < 0 || h.faction === 1) return;
+    const p = towers[index], name = `${h.name}${towers.length > 1 ? ` · Fort ${index+1}` : ''}`;
+    if (h === this.passage?.fort) {
+      const mounts = this.passage.mounts.filter(m => m.hp > 0);
+      return { p, name, hp: mounts.reduce((n,m) => n+m.hp,0), max: this.passage.mounts.reduce((n,m) => n+m.maxHp,0),
+        power: mounts.reduce((n,m) => n+m.weapon.hull,0), range: Math.max(0,...mounts.map(m => m.weapon.range)) };
+    }
+    const max = h.maxHp / towers.length;
+    const hp = h.hp <= h.maxHp*TOWER_DOWN ? 0 : Math.min(h.hp,p.fortHp ?? max);
+    const active = towers.filter(t => t.fortHp !== 0).length;
+    return { p, name, hp, max, power: hp && (!h.outpost || h.shot) ? 20 : 0, range: 84 + active * 8 };
   }
 
   private defend(h: Harbour, p: Plot) {
@@ -1039,7 +1094,11 @@ export class World {
     if (!this.passage && h.faction && !h.outpost) { const g = (1.1 + (h.hq ? 1.4 : 0) + h.market * 0.9) * DT; (h.stores ?? r).gold += g; r.earned += g; (h.stores ?? r).fish += (h.hq ? 0.35 : 0.12) * DT; }
     const calm = this.time - h.lastHitAt;
     if (calm > (h.hp <= 0 ? 30 : 12)) {
-      if (!h.tower || h.faction !== 1) h.hp = Math.min(h.maxHp, h.hp + 5 * DT);
+      if (!h.tower || h.faction !== 1) {
+        h.hp = Math.min(h.maxHp, h.hp + 5 * DT);
+        const towers = forts(h);
+        for (const p of towers) if (p.fortHp !== undefined) p.fortHp = Math.min(h.maxHp/towers.length,p.fortHp+5*DT/towers.length);
+      }
       h.garrison = Math.min(h.maxGarrison, h.garrison + 0.5 * DT);
     }
     if (h.works && this.time - h.lastHitAt > 5 && (h.works.t -= DT) <= 0) this.raise(h);
@@ -1087,7 +1146,8 @@ export class World {
     }
     if (h.outpost && !h.shot) return;
     // Even without a fortress, the militia at your main harbour keep a catapult.
-    const might = h.tower || (h.hq ? 0.6 : 0); if (h.reload > 0 || !might || h.hp <= h.maxHp * TOWER_DOWN) return;
+    const towers = forts(h).filter(p => p.fortHp !== 0);
+    const might = h.tower ? towers.length : h.hq ? .6 : 0; if (h.reload > 0 || !might || h.hp <= h.maxHp * TOWER_DOWN) return;
     let best: Ship | undefined, bd = 84 + might * 8;
     for (const s of this.ships) {
       if (!s.alive) continue;
@@ -1104,7 +1164,7 @@ export class World {
     h.reload = 5.2 / might;
     const w: WeaponDef = { kind: 'stone', range: 90, min: 0, reload: 5, hull: 20, crew: 1, speed: 40, splash: 7, spread: 0.05, volley: 1 };
     const fl = bd / w.speed, sp = bd * 0.05;
-    const from = forts(h).sort((a, b) => dist(a, best!) - dist(b, best!))[0] ?? h;
+    const from = towers.sort((a, b) => dist(a, best!) - dist(b, best!))[0] ?? h;
     this.launch(from, 'stone', h.faction, -1 - h.id, 14, best.x + Math.sin(best.h) * best.speed * fl + this.rng.range(-sp, sp), best.z + Math.cos(best.h) * best.speed * fl + this.rng.range(-sp, sp), w, best.id, 1);
   }
 

@@ -55,19 +55,19 @@ export type Helm =
   | { k: 'ram'; target: number }
   | { k: 'flee'; x: number; z: number }
   | { k: 'dock'; harbour: number }
-  | { k: 'assault'; harbour: number }
+  | { k: 'assault'; harbour: number; fort?: number }
   | { k: 'steer'; heading: number; throttle: number }
   | { k: 'fish'; shoal: number }
   | { k: 'hold' };
 
-export type Guns = { k: 'free' } | { k: 'ceasefire' } | { k: 'target'; id: number } | { k: 'harbour'; id: number };
+export type Guns = { k: 'free' } | { k: 'ceasefire' } | { k: 'target'; id: number } | { k: 'harbour'; id: number; fort?: number };
 
 export interface Claim<T> { v: T; by: string }
 
 export type Order =
   | { k: 'move'; x: number; z: number; face?: number; cap?: number; attack?: boolean; treasure?: number }
   | { k: 'attack' | 'board' | 'ram' | 'escort'; target: number }
-  | { k: 'repair' | 'assault' | 'bombard'; harbour: number }
+  | { k: 'repair' | 'assault' | 'bombard'; harbour: number; fort?: number }
   | { k: 'patrol'; ax: number; az: number; bx: number; bz: number; leg: number }
   | { k: 'fish'; shoal: number }
   | { k: 'settle'; x: number; z: number; fort?: boolean; convert?: boolean }
@@ -141,7 +141,7 @@ export interface Ship {
 }
 
 /** Where one building stands, and the way it faces. */
-export interface Plot { id: number; what: Building; x: number; z: number; r: number; battery?: import('./artillery').Battery; /** Where ships lie, for a moorage. */ dock?: Vec }
+export interface Plot { fortHp?: number; id: number; what: Building; x: number; z: number; r: number; battery?: import('./artillery').Battery; /** Where ships lie, for a moorage. */ dock?: Vec }
 
 export interface Harbour extends Record<Building, number> {
   sponsor?: number;
@@ -181,6 +181,7 @@ export interface Projectile {
   apex: number;
   hull: number; crew: number; splash: number; volley: number;
   target: number;
+  fort?: number;
   mul: number;
 }
 
