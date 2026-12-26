@@ -146,6 +146,10 @@ export class Game {
   private firstHauls = new Set<string>();
   private pauseOnContact = localStorage.getItem('thalassa.contact') === 'true';
   private event(e: SimEvent) {
+    if (e.k === 'harbourHit') {
+      if (this.playing && e.faction === 1) this.danger();
+      return;
+    }
     if (e.k === 'hit') this.struck(e.ship);
     this.view.event(e); if (!('x' in e) && !['harbour', 'towerDown', 'wave', 'message', 'upgraded', 'built', 'found', 'power'].includes(e.k)) return;
     const at = this.view.at, vol = (x: number, z: number) => this.w.visible(1, x, z) ? clamp(1.25 - Math.hypot(x - at.x, z - at.z) / 260, 0, 1) * clamp(150 / at.d, 0.2, 1) : 0, A = (k: string, x: number, z: number, m = 1) => { const p = this.view.project(x, 0, z); this.audio.play(k, vol(x, z) * m, clamp((p.x / innerWidth) * 2 - 1, -1, 1) * 0.7); };
@@ -217,7 +221,6 @@ export class Game {
     for (const h of this.w.harbours) {
       if (h.faction !== 1) continue;
       const calm = this.w.time - h.lastHitAt;
-      if (calm < .6) this.danger();
       const work = h.works && calm > 5 ? h.works.plot ?? h : h.queue[0]?.t > 0 ? h.dock : null;
       if (work && dist(at,work) < closest) { closest = dist(at,work); site = work; }
     }

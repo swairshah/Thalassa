@@ -6,6 +6,17 @@ import { found } from './settle';
 
 const game = () => startMission(MISSIONS.find(m => m.id === 'cyclades')!, new Runtime(), 7);
 
+test('the final assault hit belongs to the defending faction, not the new owner', () => {
+  const w = game(), h = w.harbours.find(h => h.faction === 3)!;
+  const s = w.spawn('boarder', 1, w.landing(h, 2));
+  h.hp = 0; h.garrison = .001; h.lastHitAt = -1;
+  s.orders = [{ k: 'assault', harbour: h.id }];
+  for (let i = 0; i < 20 && h.faction !== 1; i++) w.step();
+  expect(h.faction).toBe(1);
+  expect(w.events.filter(e => e.k === 'harbourHit' && e.harbour === h.id))
+    .toEqual([{ k: 'harbourHit', harbour: h.id, faction: 3 }]);
+});
+
 test('idle ships wait, even if there is a tempting prize or a shortage', () => {
   const w = game(), home = found(w);
   const a = w.spawn('ram', 1, { x: 0, z: 190 });

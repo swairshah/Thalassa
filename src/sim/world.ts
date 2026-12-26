@@ -801,7 +801,7 @@ export class World {
   private shoot(s: Ship, w: WeaponDef, i: number, at: Vec, target: number) {
     s.reload[i] = w.reload * this.rng.range(0.9, 1.1);
     const kind = w.kind === 'stone' && s.ammo !== 'stone' ? s.ammo : (w.kind as Projectile['kind']);
-    if (w.kind === 'flame') { const h = this.harbours.find((q) => q.x === at.x)!; h.hp = Math.max(0, h.hp - w.hull); h.lastHitAt = this.time; this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: at.x, tz: at.z }); return; }
+    if (w.kind === 'flame') { const h = this.harbours.find((q) => q.x === at.x)!; h.hp = Math.max(0, h.hp - w.hull); this.hitHarbour(h); this.emit({ k: 'shot', x: s.x, z: s.z, kind: 'flame', faction: s.faction, h: s.h, tx: at.x, tz: at.z }); return; }
     const d = dist(s, at), sp = w.spread * d * (1 - Math.min(5, s.kills) * 0.06);
     const x1 = at.x + this.rng.range(-sp, sp), z1 = at.z + this.rng.range(-sp, sp);
     this.launch(s, kind, s.faction, s.id, 3.5, x1, z1, w, target, 1);
@@ -836,7 +836,7 @@ export class World {
       }
       if (!hit) for (const h of this.harbours) if (h.faction !== p.faction && p.from > 0 && dist(at, h) < 14 && h.hp > 0) {
         hit = true;
-        h.lastHitAt = this.time;
+        this.hitHarbour(h);
         if (h === this.passage?.fort && this.passage.armed) { this.passage.hit(p.hull); break; }
         h.hp = Math.max(0, h.hp - p.hull * (p.kind === 'fire' ? 0.8 : 1)); h.garrison = Math.max(2, h.garrison - p.crew * 0.4);
         if (h.hp <= h.maxHp * TOWER_DOWN && h.hp + p.hull > h.maxHp * TOWER_DOWN) { h.hp = 0; this.emit({ k: 'towerDown', harbour: h.id }); }
@@ -928,11 +928,16 @@ export class World {
     if (!s.cargo && this.time - s.berth!.t > 5) { s.cargo = { kind: 'gold', amount: 1 }; s.tradeFrom = h.id; }
   }
 
+  private hitHarbour(h: Harbour) {
+    if (h.lastHitAt !== this.time) this.emit({ k: 'harbourHit', harbour: h.id, faction: h.faction });
+    h.lastHitAt = this.time;
+  }
+
   private storm(s: Ship, h: Harbour) {
     const k = 0.03 * DT;
     h.garrison -= s.crew * s.cls.boarding * k * this.rng.range(0.5, 1.5);
     s.crew -= Math.max(0, h.garrison) * k * 1.1 * this.rng.range(0.5, 1.5);
-    h.lastHitAt = this.time; s.lastHitAt = this.time;
+    this.hitHarbour(h); s.lastHitAt = this.time;
     if (s.crew < 2) { s.crew = 2; s.helm = null; }
     if (h.garrison > 0) return;
     const from = h.faction;
