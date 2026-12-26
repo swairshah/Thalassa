@@ -24,6 +24,11 @@ import { API, makeEditor, TEMPLATE } from './editor';
 import { BONE, GOLD, INK, RED, stamp, VIOLET } from './ink';
 import { DEFS, em, ic, light, portraits, ship as relief, st } from './marble';
 import { guide, type Step } from './guide';
+import { MultiplayerSession } from '../net/session';
+import { findMpScenario } from '../net/scenarios';
+import { applySnapshot } from '../net/snapshot';
+import type { NetCommand } from '../net/protocol';
+import { MultiplayerLobby } from './lobby';
 
 const $ = (id: string) => document.getElementById(id)!;
 const EXAMPLE = 'for (const s of rams) s.ram(enemies.nearest(s))';
@@ -69,6 +74,25 @@ export class Game {
   private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: ReturnType<typeof surveyChart>;
 
   private frame = chartWindow();
+  private mp!: MultiplayerSession;
+  private lobby!: MultiplayerLobby;
+  private mpActive = false;
+  private snapAcc = 0;
+  private guestBrainAcc = 0;
+  private hadGuestClaims = false;
+  private guestShot: (typeof SHOTS)[number] = 'stone';
+  private get me(): FactionId { return this.w?.me ?? 1; }
+  private get isGuest(): boolean { return this.mpActive && this.mp.role === 'guest'; }
+  private sendCmd(cmd: NetCommand): boolean {
+    if (!this.isGuest) return false;
+    this.mp.sendCommand(cmd);
+    return true;
+  }
+  private leaveMp() {
+    if (!this.mpActive) return;
+    this.mp.leave();
+    this.mpActive = false;
+  }
   constructor() {
     this.view = new View($('gl') as HTMLCanvasElement); this.view.low = this.wantsLow(); this.g = ($('overlay') as HTMLCanvasElement).getContext('2d')!;
     for (const [id, src] of Object.entries(this.saved())) this.rt.define(id, src);
@@ -79,6 +103,29 @@ export class Game {
         <div id="commands"><div id="task" class="hide"></div><div id="ctx"></div><div id="rail" class="hide"></div><div id="sand"></div></div>
       </div><div id="sheet" class="slab hide"></div>
       <div id="editor" class="slab hide"><header><select data-change="open" aria-label="Doctrine"></select><button class="act" data-act="new">New</button><button class="act" data-act="fork">Duplicate</button><button class="act" data-act="erase">Delete</button><button class="act main" data-act="save">Run <b>⌘↵</b></button><button class="act" data-act="closeEditor">Close</button></header><div class="body"><div class="code"></div><div class="api">${API.map(([h, l]) => `<h4>${h}</h4>${l.map(([s, d]) => `<code>${esc(s)}</code>${d}`).join('')}`).join('')}</div></div><div class="stat"></div><div class="log"></div></div><div id="menu"></div><div id="over" class="modal hide"></div><div id="tip" class="hide"></div>`;
+    this.mp = new MultiplayerSession({
+      onStatus: (s, detail) => this.lobby.onStatus(s, detail),
+      onLobby: (l) => this.lobby.onLobby(l),
+      onStart: ({ scenarioId, seed, localFaction }) => this.startMultiplayer(scenarioId, seed, localFaction),
+      onSnapshot: (snap) => {
+        if (!this.isGuest) return;
+        const mapChanged = applySnapshot(this.w, this.me, snap);
+        this.snapAcc = 0;
+        if (mapChanged) this.chart = this.survey();
+      },
+      onEvents: (events) => {
+        if (!this.isGuest) return;
+        for (const e of events) { this.rt.onEvent(e); this.event(e); }
+      },
+      onCommand: (cmd) => {
+        if (this.mpActive && this.mp.role === 'host') this.mp.applyGuestCommand(this.w, cmd);
+      },
+      onDisconnect: (reason) => {
+        this.say(reason, 'bad');
+        if (this.mpActive) this.ui = 0;
+      },
+    });
+    this.lobby = new MultiplayerLobby({ session: this.mp, onClose: () => {} });
     this.bind(); this.view.onThunder = () => this.audio.play('thunder', 0.8);
     this.start(MISSIONS[0], false); this.menu(); requestAnimationFrame(this.loop);
   }
@@ -92,11 +139,12 @@ export class Game {
     this.armsTab = this.choosingPort = this.shipOrders = undefined;
     this.cargoSize = 0;
     this.convoyDetour = false;
+    this.rt.onRemoteCommand = null;
     this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0; this.m = m; this.w = startMission(m, this.rt); this.alert = null; this.quiet = 0; this.w.step(); this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
     if (!play) { this.rt.assign('board-and-bombard'); this.rt.assign('repair-when-hurt'); }
-    const f = this.w.fleet(1).filter((s) => !civil(s.role)), c = this.mid(f); this.tab = 'buildings'; this.step = null; this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
+    const f = this.w.fleet(this.me).filter((s) => !civil(s.role)), c = this.mid(f); this.tab = 'buildings'; this.step = null; this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
     this.chart = this.survey(); light(this.view.env.hour);
-    if (play && SLATE.has(m.id)) { const c = this.mid(this.w.fleet(1)); this.view.look(c.x, c.z, 120, m.id === 'lessons' ? 0.9 : 0.4, true); }
+    if (play && SLATE.has(m.id)) { const c = this.mid(this.w.fleet(this.me)); this.view.look(c.x, c.z, 120, m.id === 'lessons' ? 0.9 : 0.4, true); }
     if (play && this.w.passage) {
       this.paused = true; this.sel.clear();
       this.view.look(-252, 0, 295, 0, true);
@@ -105,12 +153,53 @@ export class Game {
     this.pupil = { w: this.w, sel: [], at: this.view.at, from: { ...this.view.goal }, mem: {} };
     if (m.id === 'lessons') {
       // Mark a landing place that is allowed, in sight and clear of the ships.
-      this.w.step(); let b = 1e9; const f = this.w.fleet(1), who = f.find((q) => q.role === 'trader')!;
-      for (let x = -160; x <= 160; x += 5) for (let z = -160; z <= 160; z += 5) { const q = { x: who.x + x, z: who.z + z }, c = coast(this.w.map, this.w.harbours, q); if ('no' in c || this.w.canSettle(1, who, c)) continue; const d = Math.hypot(x, z) + (f.some((k) => dist(k, c) < 26) ? 500 : 0); if (d < b) { b = d; this.pupil.mem.sx = c.x; this.pupil.mem.sz = c.z; } }
+      this.w.step(); let b = 1e9; const f = this.w.fleet(this.me), who = f.find((q) => q.role === 'trader')!;
+      for (let x = -160; x <= 160; x += 5) for (let z = -160; z <= 160; z += 5) { const q = { x: who.x + x, z: who.z + z }, c = coast(this.w.map, this.w.harbours, q); if ('no' in c || this.w.canSettle(this.me, who, c)) continue; const d = Math.hypot(x, z) + (f.some((k) => dist(k, c) < 26) ? 500 : 0); if (d < b) { b = d; this.pupil.mem.sx = c.x; this.pupil.mem.sz = c.z; } }
     }
     document.body.classList.toggle('playing', play); if (play) $('menu').classList.add('hide');
   }
-  private menu() { this.playing = false; $('menu').classList.remove('hide'); this.closeEditor(); document.body.classList.remove('playing'); $('over').classList.add('hide'); this.put('menu', `<h1>${st('Thalassa', innerWidth < 1200 ? 62 : 78)}</h1><p>Raise a town, build a fleet, and write the doctrine it fights by.</p><div class="ms">${[...MISSIONS].sort((a, b) => rank(a.id) - rank(b.id)).map((m) => `<button class="slab" data-act="play" data-id="${m.id}"><h3>${m.title}</h3><span>${m.kicker}</span><p>${m.brief}</p></button>`).join('')}</div><div class="foot"><button data-act="help">How to play</button><button data-act="mute">${this.soundLabel()}</button></div>${this.gfxPick()}`); }
+  private startMultiplayer(scenarioId: string, seed: number, localFaction: FactionId) {
+    const m = findMpScenario(scenarioId);
+    delete $('over').dataset.seen;
+    this.closeEditor();
+    this.mpActive = true;
+    this.snapAcc = 0;
+    this.guestShot = 'stone';
+    this.firstHauls.clear(); this.beforeHelp = null; this.lastThreat = -Infinity;
+    this.foundryAt = this.loading = this.refit = undefined;
+    this.group = 'light';
+    this.armsTab = this.choosingPort = this.shipOrders = undefined;
+    this.cargoSize = 0; this.convoyDetour = false;
+    this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null;
+    this.view.follow = null; this.view.tiltBias = 0; this.m = m;
+    this.w = startMission(m, this.rt, seed);
+    this.w.me = localFaction;
+    this.alert = null; this.quiet = 0;
+    this.w.step();
+    if (localFaction === this.mp.guestFaction) {
+      this.w.brain = null;
+      this.w.onTick = null;
+      this.rt.onRemoteCommand = (cmd) => this.mp.sendCommand(cmd);
+    } else {
+      this.rt.onRemoteCommand = null;
+      this.mp.onHostStep(this.w, []);
+    }
+    this.view.start(this.w, m.sky);
+    this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = [];
+    this.playing = true; this.paused = false; this.speed = 1;
+    this.setMode(null); this.show(null); this.slots.clear();
+    $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
+    const f = this.w.fleet(this.me).filter((s) => !civil(s.role));
+    const lookAt = f.length ? f : this.w.fleet(this.me);
+    const c = this.mid(lookAt);
+    this.tab = 'buildings'; this.step = null;
+    this.view.look(c.x, c.z, 155, localFaction === 1 ? 0.35 : Math.PI + 0.35, true);
+    for (const s of f) this.sel.add(s.id);
+    this.chart = this.survey(); light(this.view.env.hour);
+    document.body.classList.add('playing'); $('menu').classList.add('hide');
+    this.say(`Multiplayer match started · Playing as ${FACTIONS[localFaction].name}`, 'good');
+  }
+  private menu() { this.playing = false; $('menu').classList.remove('hide'); this.closeEditor(); document.body.classList.remove('playing'); $('over').classList.add('hide'); this.put('menu', `<h1>${st('Thalassa', innerWidth < 1200 ? 62 : 78)}</h1><p>Raise a town, build a fleet, and write the doctrine it fights by.</p><div class="ms">${[...MISSIONS].sort((a, b) => rank(a.id) - rank(b.id)).map((m) => `<button class="slab" data-act="play" data-id="${m.id}"><h3>${m.title}</h3><span>${m.kicker}</span><p>${m.brief}</p></button>`).join('')}</div><div class="foot"><button class="main" data-act="mp">Multiplayer (P2P)</button><button data-act="help">How to play</button><button data-act="mute">${this.soundLabel()}</button></div>${this.gfxPick()}`); }
   private beforeHelp: boolean | null = null;
   private soundLabel() { return this.audio.muted ? 'Sound: off' : 'Sound: on'; }
   private help() { this.keys.clear(); this.beforeHelp = this.paused; this.paused = true; const o = $('over'); o.classList.remove('hide'); o.innerHTML = `<div class="slab">${this.playing ? `<h2>${this.m.title}</h2>${this.m.objectives(this.w).map((o) => `<p>${o.done ? '✓ ' : ''}${o.text}${o.progress && !o.done ? `, <em>${o.progress.replace('/', ' of ')}</em>` : ''}</p>`).join('')}` : ''}<h2>Shortcuts</h2><table>${[['Left click, drag', 'Select ships. Double-click selects every ship of that type on screen.'], ['Right click', 'Smart order: sail, attack, gather, repair or assault, depending on the target. Drag to set facing and width. Shift queues.'], ['? (Shift + /), Esc', 'Show shortcuts, close or cancel'], ['WASD or arrows, Q E, wheel', 'Move, turn and zoom the camera. Period follows the selection.'], ['F B R', 'Fight toward, board, ram'], ['G T H X K', 'Escort, patrol, guard, repair, stop'], ['V, C', 'Change formation, change what catapults throw'], ['Tab, N', 'Open your town, follow the next step'], ['Shift + Tab', 'Resize the sidebar with left/right arrows. Tab to finish.'], ['P O I U', 'Temple of War powers'], ['Z', 'Draw a guard zone. Select warships, then L → Add → Protect Region to defend it.'], ['⌃1 to ⌃9, 1 to 9', 'Save and recall a group'], ['Space, + −', 'Pause and change speed. You can give orders while paused.'], ['Enter, `', 'Type a one-line order, open the code editor']].map(([a, b]) => `<tr><td>${a}<td>${b}`).join('')}</table><p>Ships use the wind and grow tired when they sprint. Rams do the most damage to a flank at speed. Weaken a crew with arrows before you board. Knock down a harbour’s towers, then send marines.</p><p>Ships wait for orders. To start a repeating job, click a boat, then click a patch. Drag a box over the sea to have the selected ships scout it. Click a building in your town to use it.</p><p>Doctrines (L) shows every script steering your ships, strongest first. Drag one to move it. Anything above the red block, which stands for your own orders, can overrule you.</p>${this.gfxPick()}<div class="settings-actions"><button class="main" data-act="resume">${this.playing ? 'Back to mission' : 'Done'}</button><button type="button" data-act="mute">${this.soundLabel()}</button>${this.playing ? '<button data-act="leave">Leave mission…</button>' : ''}</div></div>`; }
@@ -127,27 +216,52 @@ export class Game {
   // ---------- loop
   private loop = () => {
     requestAnimationFrame(this.loop); const n = performance.now(), real = Math.min(0.1, (n - this.last) / 1000); this.last = n; this.keepUp(real);
-    const run = this.paused || (this.w.over && this.playing && !$('over').classList.contains('hide')) ? 0 : real * (this.playing ? this.speed : 1); this.acc += run; let k = 0;
-    while (this.acc >= DT && k++ < 12) { this.w.step(); this.acc -= DT; } if (k >= 12) this.acc = 0;
-    for (const e of this.w.events.splice(0)) this.event(e);
+    const run = this.paused || (this.w.over && this.playing && !$('over').classList.contains('hide')) ? 0 : real * (this.playing ? (this.mpActive ? 1 : this.speed) : 1);
+    let alpha: number;
+    if (this.isGuest) {
+      this.snapAcc = Math.min(0.1, this.snapAcc + real);
+      alpha = clamp(this.snapAcc / 0.1, 0, 1);
+      if (this.playing && !this.w.over) {
+        this.guestBrainAcc += real;
+        if (this.guestBrainAcc >= 0.25) {
+          this.guestBrainAcc = 0;
+          const claims = this.rt.thinkFor(this.me);
+          if (claims.length || this.hadGuestClaims) {
+            this.mp.sendCommand({ k: 'claims', claims });
+            this.hadGuestClaims = claims.length > 0;
+          }
+        }
+      }
+    } else {
+      this.acc += run; let k = 0;
+      while (this.acc >= DT && k++ < 12) {
+        this.w.step(); this.acc -= DT;
+        const stepEvents = this.w.events.splice(0);
+        if (this.mpActive && this.mp.role === 'host') this.mp.onHostStep(this.w, stepEvents);
+        for (const e of stepEvents) this.event(e);
+      }
+      if (k >= 12) this.acc = 0;
+      for (const e of this.w.events.splice(0)) this.event(e);
+      alpha = this.acc / DT;
+    }
     if (this.w.over && !this.playing) this.start(MISSIONS[0], false);
-    for (const id of this.sel) { const s = this.w.get(id); if (!s || s.faction !== 1) this.sel.delete(id); }
+    for (const id of this.sel) { const s = this.w.get(id); if (!s || s.faction !== this.me) this.sel.delete(id); }
     const convoy = this.w.passage;
-    if (convoy?.grain.some(s => s.id === this.view.follow && (!s.alive || s.faction !== 1))) {
+    if (convoy?.grain.some(s => s.id === this.view.follow && (!s.alive || s.faction !== this.me))) {
       this.view.follow = convoy.available.find(s => s.orders[0]?.k === 'move')?.id ?? null;
     }
-    this.camera(real); this.view.rings = this.rings(real); this.view.frame(this.acc / DT, run, real);
-    if (this.playing && run > 0) this.harbourSounds();
+    this.camera(real); this.view.rings = this.rings(real); this.view.frame(alpha, this.isGuest ? real : run, real);
+    if (this.playing && (this.isGuest || run > 0)) this.harbourSounds();
     this.audio.tick(real); this.overlay(real);
     if (this.playing && (this.ui -= real) < 0) { this.ui = 0.12; this.hud(); this.alerts(); }
     if (this.playing) this.rail(real);
     if (this.playing && this.w.over && $('over').classList.contains('hide') && !$('over').dataset.seen) this.end();
   };
-  private end() { const o = this.w.over!, r = this.w.realms[1], e = $('over'); e.dataset.seen = '1'; this.audio.play(o.won ? 'win' : 'lose'); this.closeEditor(); e.classList.remove('hide'); e.innerHTML = `<div class="slab"><h2>${o.won ? 'Victory' : 'Defeat'}</h2><p>${o.text}</p><div class="stats num">${[[r.sunk, 'sunk'], [r.captured, 'captured'], [r.lost, 'lost'], [`${Math.floor(this.w.time / 60)}:${String(Math.floor(this.w.time % 60)).padStart(2, '0')}`, 'duration']].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('')}</div><div class="row"><button class="main" data-act="play" data-id="${this.m.id}">Play again</button><button data-act="menu">Missions</button><button data-act="resume">Keep sailing</button></div></div>`; }
+  private end() { const o = this.w.over!, won = o.winner !== undefined ? o.winner === this.me : o.won, r = this.w.realms[this.me], e = $('over'); e.dataset.seen = '1'; this.audio.play(won ? 'win' : 'lose'); this.closeEditor(); e.classList.remove('hide'); e.innerHTML = `<div class="slab"><h2>${won ? 'Victory' : 'Defeat'}</h2><p>${o.text}</p><div class="stats num">${[[r.sunk, 'sunk'], [r.captured, 'captured'], [r.lost, 'lost'], [`${Math.floor(this.w.time / 60)}:${String(Math.floor(this.w.time % 60)).padStart(2, '0')}`, 'duration']].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('')}</div><div class="row">${this.mpActive ? '' : `<button class="main" data-act="play" data-id="${this.m.id}">Play again</button>`}<button data-act="menu">${this.mpActive ? 'Leave match' : 'Missions'}</button><button data-act="resume">Keep sailing</button></div></div>`; }
   /** Moves the camera by a distance on screen, in pixels. */
   private pan(dx: number, dy: number) { const v = this.view.goal, k = (v.d * 0.69) / innerHeight, c = Math.cos(v.yaw), n = Math.sin(v.yaw), x = dx * k, z = (dy * k) / Math.sin(this.view.pitch(v.d)); this.view.follow = null; v.x += x * c + z * n; v.z += -x * n + z * c; }
   private camera(dt: number) {
-    if (!this.playing) { const f = this.w.fleet(1), c = this.mid(f.length ? f : this.w.ships); const v = this.view; v.look(v.goal.x + (c.x - v.goal.x) * dt * 0.4, v.goal.z + (c.z - v.goal.z) * dt * 0.4, 112, v.goal.yaw + dt * 0.035); return; }
+    if (!this.playing) { const f = this.w.fleet(this.me), c = this.mid(f.length ? f : this.w.ships); const v = this.view; v.look(v.goal.x + (c.x - v.goal.x) * dt * 0.4, v.goal.z + (c.z - v.goal.z) * dt * 0.4, 112, v.goal.yaw + dt * 0.035); return; }
     const K = this.keys, v = this.view.goal, sp = v.d * 0.95 * dt; let x = 0, z = 0; if (K.has('KeyW') || K.has('ArrowUp')) z--; if (K.has('KeyS') || K.has('ArrowDown')) z++; if (K.has('KeyA') || K.has('ArrowLeft')) x--; if (K.has('KeyD') || K.has('ArrowRight')) x++;
     if (this.mouse.in && !this.drag && document.hasFocus() && document.elementFromPoint(this.mouse.x,this.mouse.y)?.id === 'gl') { if (this.mouse.x < 3) x--; if (this.mouse.x > innerWidth - 4) x++; if (this.mouse.y < 3) z--; if (this.mouse.y > innerHeight - 4) z++; }
     if (K.has('KeyQ')) v.yaw -= dt * 1.4; if (K.has('KeyE')) v.yaw += dt * 1.4;
@@ -157,46 +271,46 @@ export class Game {
   private pauseOnContact = localStorage.getItem('thalassa.contact') === 'true';
   private event(e: SimEvent) {
     if (e.k === 'harbourHit') {
-      if (this.playing && e.faction === 1) this.danger();
+      if (this.playing && e.faction === this.me) this.danger();
       return;
     }
     if (e.k === 'hit') this.struck(e.ship);
     this.view.event(e); if (!('x' in e) && !['harbour', 'towerDown', 'wave', 'message', 'upgraded', 'built', 'found', 'power'].includes(e.k)) return;
-    const at = this.view.at, vol = (x: number, z: number) => this.w.visible(1, x, z) ? clamp(1.25 - Math.hypot(x - at.x, z - at.z) / 260, 0, 1) * clamp(150 / at.d, 0.2, 1) : 0, A = (k: string, x: number, z: number, m = 1) => { const p = this.view.project(x, 0, z); this.audio.play(k, vol(x, z) * m, clamp((p.x / innerWidth) * 2 - 1, -1, 1) * 0.7); };
+    const at = this.view.at, vol = (x: number, z: number) => this.w.visible(this.me, x, z) ? clamp(1.25 - Math.hypot(x - at.x, z - at.z) / 260, 0, 1) * clamp(150 / at.d, 0.2, 1) : 0, A = (k: string, x: number, z: number, m = 1) => { const p = this.view.project(x, 0, z); this.audio.play(k, vol(x, z) * m, clamp((p.x / innerWidth) * 2 - 1, -1, 1) * 0.7); };
     if (!this.playing) return;
     switch (e.k) {
       case 'shot': A(e.kind, e.x, e.z); this.audio.heat = Math.min(3, this.audio.heat + 0.05 * vol(e.x, e.z)); break;
       case 'impact': A(e.kind === 'arrows' || e.kind === 'bolt' ? 'arrows' : e.hit ? 'crack' : 'splash', e.x, e.z, e.kind === 'arrows' ? 0.3 : 0.9); break;
       case 'ram': A('ram', e.x, e.z); this.audio.heat += 0.5; break;
-      case 'sunk': A('sunk', e.x, e.z); if (e.faction === 1) this.say(`${e.name} was sunk`, 'bad'); else if (this.w.byId.get(e.by)?.faction === 1) this.say(`${this.w.byId.get(e.by)!.name} sank ${e.name}`, 'good'); break;
+      case 'sunk': A('sunk', e.x, e.z); if (e.faction === this.me) this.say(`${e.name} was sunk`, 'bad'); else if (this.w.byId.get(e.by)?.faction === this.me) this.say(`${this.w.byId.get(e.by)!.name} sank ${e.name}`, 'good'); break;
       case 'captured': {
         const s = this.w.get(e.ship);
-        if (e.to === 1) {
+        if (e.to === this.me) {
           this.say(`${e.name} captured · ${s?.cls.name} · ${s ? Math.ceil(s.hull/s.maxHull*100) : 0}% hull · holding fire`, 'good');
           this.audio.play('horn', 0.7); this.floats.push({ x: e.x, z: e.z, text: `Captured · ${s?.cls.name ?? e.name}`, c: '#ffe2a6', t: 0 });
-        } else if (e.from === 1) {
+        } else if (e.from === this.me) {
           this.audio.play('danger');
           if (s?.grain) this.warn(`Board ${e.name} before it reaches the enemy port`, e, s.id);
           else this.say(`${e.name} was taken by the enemy`, 'bad');
         }
         break;
       }
-      case 'harbour': this.audio.play(e.from === 1 ? 'danger' : 'horn'); if (e.to === 1) this.say(`${e.name} is yours`, 'good'); else if (e.from === 1) this.say(`${e.name} has fallen`, 'bad'); else this.say(`${e.name} was taken by the ${FACTIONS[e.to].name}`); break;
-      case 'towerDown': { const h = this.w.harbours[e.harbour]; A('ram', h.x, h.z); if (h.faction === 1) this.say(`The towers at ${h.name} are down`, 'bad'); else if (this.w.visible(1, h.x, h.z)) this.say(`The towers at ${h.name} are down. Send marines.`, 'good'); break; }
-      case 'built': if (e.faction === 1) {
+      case 'harbour': this.audio.play(e.from === this.me ? 'danger' : 'horn'); if (e.to === this.me) this.say(`${e.name} is yours`, 'good'); else if (e.from === this.me) this.say(`${e.name} has fallen`, 'bad'); else this.say(`${e.name} was taken by the ${FACTIONS[e.to].name}`); break;
+      case 'towerDown': { const h = this.w.harbours[e.harbour]; A('ram', h.x, h.z); if (h.faction === this.me) this.say(`The towers at ${h.name} are down`, 'bad'); else if (this.w.visible(this.me, h.x, h.z)) this.say(`The towers at ${h.name} are down. Send marines.`, 'good'); break; }
+      case 'built': if (e.faction === this.me) {
         this.say(`${this.w.get(e.ship)?.name} launched at ${this.w.harbours[e.harbour].name}`);
         this.audio.play('launch',.82);
       } break;
-      case 'treasure': if (e.faction === 1) {
+      case 'treasure': if (e.faction === this.me) {
         const reward = `+${e.amount} ${e.resource}`;
         A('coin', e.x, e.z);
         this.floats.push({ x: e.x, z: e.z, text: reward, c: '#ffd75e', t: 0 });
         this.say(`${this.w.byId.get(e.ship)?.name ?? 'Treasure'} · ${reward}`, 'good');
       } break;
-      case 'delivered': if (e.faction === 1) {
+      case 'delivered': if (e.faction === this.me) {
         A('coin', e.x, e.z, 0.35);
         this.floats.push({ x: e.x, z: e.z, text: `+${e.amount} ${this.w.passage ? e.what : WHAT[e.what]}`, c: e.what === 'fish' ? '#9be3ea' : e.what === 'amber' ? '#ffb347' : '#ffd75e', t: 0 });
-        const port = this.w.port(1,e);
+        const port = this.w.port(this.me,e);
         if (port?.stores) {
           this.say(`${port.name} received ${e.amount} ${e.what} · stored locally`, 'good');
         } else if (this.w.passage && !this.firstHauls.has(e.what)) {
@@ -204,17 +318,17 @@ export class Game {
           this.say(e.what === 'fish' ? `+${e.amount} fish · Select a merchant at Paros to add swordsmen.` : `+${e.amount} amber · Build a Workshop at Paros to launch archers.`, 'good');
         }
       } break;
-      case 'upgraded': { const h = this.w.harbours[e.harbour]; if (h.faction === 1) { this.say(`${e.what} finished at ${h.name}`, 'good'); this.audio.play('finished', 0.8); this.floats.push({ x: h.x, z: h.z, text: `${e.what} finished`, c: '#ffe2a6', t: 0 }); } break; }
-      case 'founded': this.chart = this.survey(); if (e.faction === 1) { const h = this.w.harbours[e.harbour]; this.say(`${h.name} founded`, 'good'); this.audio.play('horn', 0.8); this.sel.clear(); this.port = h.id; this.site = this.foe = this.bed = null; this.tab = 'buildings'; } break;
+      case 'upgraded': { const h = this.w.harbours[e.harbour]; if (h.faction === this.me) { this.say(`${e.what} finished at ${h.name}`, 'good'); this.audio.play('finished', 0.8); this.floats.push({ x: h.x, z: h.z, text: `${e.what} finished`, c: '#ffe2a6', t: 0 }); } break; }
+      case 'founded': this.chart = this.survey(); if (e.faction === this.me) { const h = this.w.harbours[e.harbour]; this.say(`${h.name} founded`, 'good'); this.audio.play('horn', 0.8); this.sel.clear(); this.port = h.id; this.site = this.foe = this.bed = null; this.tab = 'buildings'; } break;
       case 'alarm': {
         if (e.interception && this.pauseOnContact) this.paused = true;
         this.warn(e.text, e, e.ship, e.interception, e.fort); this.ping(e, RED);
         this.alarm = { x: e.x, z: e.z, until: performance.now() + 12000 }; this.audio.play('danger'); break;
       }
-      case 'fitted': if (e.faction === 1) this.floats.push({ x: e.x, z: e.z, text: `${GEAR[e.what].name} fitted`, c: '#ffe2a6', t: 0 }); break;
-      case 'scouted': if (e.faction === 1) this.say(`${this.w.get(e.ship)?.name ?? 'Your ship'} has seen the whole area`, 'good'); break;
-      case 'found': if (e.faction === 1) { this.say(e.what === 'amber' ? 'Amber found' : 'Fishing ground found', 'good'); this.audio.play('coin', 0.5); this.ping(e, GOLD); } break;
-      case 'power': if (e.faction === 1) { this.say(POWERS[e.what].name, 'good'); this.audio.play(e.what === 'wrath' ? 'thunder' : 'horn', 0.9); } break;
+      case 'fitted': if (e.faction === this.me) this.floats.push({ x: e.x, z: e.z, text: `${GEAR[e.what].name} fitted`, c: '#ffe2a6', t: 0 }); break;
+      case 'scouted': if (e.faction === this.me) this.say(`${this.w.get(e.ship)?.name ?? 'Your ship'} has seen the whole area`, 'good'); break;
+      case 'found': if (e.faction === this.me) { this.say(e.what === 'amber' ? 'Amber found' : 'Fishing ground found', 'good'); this.audio.play('coin', 0.5); this.ping(e, GOLD); } break;
+      case 'power': if (e.faction === this.me) { this.say(POWERS[e.what].name, 'good'); this.audio.play(e.what === 'wrath' ? 'thunder' : 'horn', 0.9); } break;
       case 'wave': this.say(`Wave ${e.n} of ${e.of} is coming`, 'bad'); this.audio.play('danger'); break;
       case 'message': this.say(e.text, e.tone); break;
     }
@@ -229,7 +343,7 @@ export class Game {
     const at = this.view.at;
     let closest = 205, site: Vec | undefined;
     for (const h of this.w.harbours) {
-      if (h.faction !== 1) continue;
+      if (h.faction !== this.me) continue;
       const calm = this.w.time - h.lastHitAt;
       const job = h.queue[0];
       const work = h.works && calm > 5 ? h.works.plot ?? h
@@ -243,10 +357,10 @@ export class Game {
   }
   private alert: { text: string; at: Vec; ship?: number; foes: Ship[]; until: number; interception?: boolean; fort?: number } | null = null; private quiet = 0;
   /** Trouble stays under the bar until it is dealt with or old. Clicking it goes there with your warships in hand. */
-  private warn(text: string, at: Vec, ship?: number, interception = false, fort?: number) { this.alert = { text, at: { x: at.x, z: at.z }, ship, interception, fort, foes: fort !== undefined ? [] : this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && dist(q, at) < 220), until: this.w.time + 30 }; }
+  private warn(text: string, at: Vec, ship?: number, interception = false, fort?: number) { this.alert = { text, at: { x: at.x, z: at.z }, ship, interception, fort, foes: fort !== undefined ? [] : this.w.ships.filter((q) => q.alive && this.w.hostile(this.me, q.faction) && dist(q, at) < 220), until: this.w.time + 30 }; }
   private struck(id: number) {
     const s = this.w.byId.get(id);
-    if (s?.faction !== 1 || !this.playing) return;
+    if (s?.faction !== this.me || !this.playing) return;
     this.danger();
     if (!s.alive || this.w.time < this.quiet || this.alert) return;
     const p = this.view.project(s.x, 2, s.z); if (p.on && p.x > 0 && p.y > 40 && p.x < $('side').offsetLeft && p.y < innerHeight) return;
@@ -254,12 +368,12 @@ export class Game {
   }
   private alerts() {
     const a = this.alert, el = $('alert');
-    if (a && (this.w.time > a.until || (a.foes.length && a.foes.every(q => !q.alive || q.faction === 1)))) this.alert = null;
+    if (a && (this.w.time > a.until || (a.foes.length && a.foes.every(q => !q.alive || q.faction === this.me)))) this.alert = null;
     el.classList.toggle('hide', !this.alert);
     if (!this.alert) return;
     const hint = this.alert.interception ? (this.paused ? ' · Space to resume' : ' · Space to pause') : '';
     const boat = this.alert.ship && this.w.get(this.alert.ship);
-    const guard = boat && boat.faction === 1 && !boat.grain && civil(boat.role) ? this.w.passage?.escortFor(boat) : null;
+    const guard = boat && boat.faction === this.me && !boat.grain && civil(boat.role) ? this.w.passage?.escortFor(boat) : null;
     const help = boat && guard?.idle && !guard.assigned ? `<b data-act="guardBoat" data-id="${boat.id}" data-v="${guard.idle.id}">Send ${esc(guard.idle.name)} to escort</b>` : '';
     this.put('alert', `${esc(this.alert.text + hint)}<b>Go there</b>${help}`);
   }
@@ -269,16 +383,16 @@ export class Game {
     this.view.follow = null;
     const a = this.alert; if (!a) return; this.alert = null;
     if (a.fort !== undefined) {
-      const h = this.w.harbours.find(h => h.faction === 1 && h.plots.some(p => p.id === a.fort));
+      const h = this.w.harbours.find(h => h.faction === this.me && h.plots.some(p => p.id === a.fort));
       this.view.look(a.at.x,a.at.z,140);
       if (h) { this.setMode(null); this.visit(h,a.fort); }
       return;
     }
-    const own = a.ship ? this.w.get(a.ship) : undefined, at = own?.alive ? own : a.at, foe = this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && this.w.visible(1, q.x, q.z)).sort((p, q) => dist(p, at) - dist(q, at))[0], to = foe && dist(foe, at) < 260 ? foe : at;
+    const own = a.ship ? this.w.get(a.ship) : undefined, at = own?.alive ? own : a.at, foe = this.w.ships.filter((q) => q.alive && this.w.hostile(this.me, q.faction) && this.w.visible(this.me, q.x, q.z)).sort((p, q) => dist(p, at) - dist(q, at))[0], to = foe && dist(foe, at) < 260 ? foe : at;
     this.port = null;
-    this.sel = new Set(this.w.fleet(1).filter(q => !civil(q.role) && dist(q, to) < (this.w.passage ? 180 : 320)).map(q => q.id));
+    this.sel = new Set(this.w.fleet(this.me).filter(q => !civil(q.role) && dist(q, to) < (this.w.passage ? 180 : 320)).map(q => q.id));
     this.view.look(to.x, to.z, this.w.passage ? 280 : 170); this.foe = null;
-    if (this.sel.size && foe) this.say(own?.grain && own.faction !== 1 ? 'Press B and click the captured grain ship.' : 'Warships selected. Right-click an enemy to attack.');
+    if (this.sel.size && foe) this.say(own?.grain && own.faction !== this.me ? 'Press B and click the captured grain ship.' : 'Warships selected. Right-click an enemy to attack.');
   }
   say(t: string, tone = '') { const d = document.createElement('div'); d.className = tone; d.textContent = t; const f = $('feed'); f.append(d); while (f.children.length > 2) f.firstChild!.remove(); setTimeout(() => d.remove(), 4500); }
 
@@ -369,7 +483,7 @@ export class Game {
     if (shortcuts) { e.preventDefault(); this.help(); return; }
     if (!this.playing) return;
     if (e.code === 'KeyK' && this.sel.size) { this.act('stop', {}); return; }
-    const n = /^Digit([1-9])$/.exec(e.code)?.[1]; if (n && this.port !== null && !this.sel.size && this.w.harbours[this.port].faction === 1 && !e.ctrlKey && !e.shiftKey) { const k = Number(n) - 1, b = $('ctx').querySelectorAll<HTMLElement>('.cell')[k]; if (b) this.act(b.dataset.act!, b.dataset); return; } if (n) { if (e.ctrlKey || e.shiftKey) { this.groups[n] = [...this.sel]; this.say(`Group ${n} saved`); } else if (this.groups[n]) { const live = this.groups[n].filter((i) => this.w.get(i)?.faction === 1), same = live.length === this.sel.size && live.every((i) => this.sel.has(i)); this.sel = new Set(live); this.port = null; if (same) this.center(); } e.preventDefault(); return; }
+    const n = /^Digit([1-9])$/.exec(e.code)?.[1]; if (n && this.port !== null && !this.sel.size && this.w.harbours[this.port].faction === this.me && !e.ctrlKey && !e.shiftKey) { const k = Number(n) - 1, b = $('ctx').querySelectorAll<HTMLElement>('.cell')[k]; if (b) this.act(b.dataset.act!, b.dataset); return; } if (n) { if (e.ctrlKey || e.shiftKey) { this.groups[n] = [...this.sel]; this.say(`Group ${n} saved`); } else if (this.groups[n]) { const live = this.groups[n].filter((i) => this.w.get(i)?.faction === this.me), same = live.length === this.sel.size && live.every((i) => this.sel.has(i)); this.sel = new Set(live); this.port = null; if (same) this.center(); } e.preventDefault(); return; }
 
 
     this.keys.add(e.code); const go = (m: Mode) => { if (!this.ships().some((s) => !civil(s.role)) && m !== 'escort') return this.say('Select a warship first', 'bad'); if (m === 'ram' && !this.ships().some((s) => s.cls.ram > 0)) return this.say('Only Triremes and flagships can ram', 'bad'); this.setMode(this.mode === m ? null : m); };
@@ -377,7 +491,7 @@ export class Game {
       case 'F11': e.preventDefault(); this.act('full', {}); break;
       case 'Space': this.paused = !this.paused; e.preventDefault(); break; case 'Equal': this.act('speed', { v: String(Math.min(4, this.speed * 2)) }); break; case 'Minus': this.act('speed', { v: String(Math.max(0.5, this.speed / 2)) }); break;
       case 'Escape': if (this.mode) this.setMode(null); else if (this.editing) this.closeEditor(); else if (this.sheet !== null) this.show(null); else if (this.foe !== null) this.foe = null; else { this.sel.clear(); this.port = this.bed = this.site = null; } break;
-      case 'KeyF': case 'KeyB': case 'KeyR': { const t = this.foe !== null && this.ships().length && !this.mode ? this.w.get(this.foe) : undefined, m = ({ KeyF: 'fight', KeyB: 'board', KeyR: 'ram' } as const)[e.code]; if (t && this.w.sees(1, t)) this.strike(m === 'fight' ? 'attack' : m, t); else go(m); break; } case 'KeyG': go('escort'); break; case 'KeyT': go('patrol'); break; case 'KeyZ': this.setMode('region'); break;
+      case 'KeyF': case 'KeyB': case 'KeyR': { const t = this.foe !== null && this.ships().length && !this.mode ? this.w.get(this.foe) : undefined, m = ({ KeyF: 'fight', KeyB: 'board', KeyR: 'ram' } as const)[e.code]; if (t && this.w.sees(this.me, t)) this.strike(m === 'fight' ? 'attack' : m, t); else go(m); break; } case 'KeyG': go('escort'); break; case 'KeyT': go('patrol'); break; case 'KeyZ': this.setMode('region'); break;
       case 'KeyH': this.act('hold', {}); break; case 'KeyX': this.act('repair', {}); break; case 'KeyV': this.act('shape', {}); break; case 'KeyC': this.act('ammo', {}); break;
       case 'KeyP': case 'KeyO': case 'KeyI': case 'KeyU': this.act('power', { v: POWER_KEYS.find(([, k]) => `Key${k}` === e.code)![0] }); break; case 'KeyN': this.act('next', {}); break;
       case 'Tab': {
@@ -400,7 +514,7 @@ export class Game {
   private selectedFort() {
     if (this.port === null || this.sel.size) return;
     const h = this.w.harbours[this.port];
-    if (h.faction !== 1 || !h.tower) return;
+    if (h.faction !== this.me || !h.tower) return;
     const p = h.outpost ? artillery.forts(h)[0] : this.lot()?.p;
     if (p?.what === 'tower' && h.works?.plot !== p) return {h,p};
   }
@@ -410,6 +524,7 @@ export class Game {
     if (!enemy) return this.say('Click an enemy ship inside the range rings', 'bad');
     const no = artillery.focus(this.w,fort.h,fort.p,enemy);
     if (no) return this.say(no,'bad');
+    if (this.isGuest) { const p = fort.p as { id: number }; this.sendCmd({ k: 'focusFort', harbour: fort.h.id, plotId: p.id, target: enemy.id }); }
     this.setMode(null); this.ping(enemy,RED); this.audio.play('order');
     this.say(`Focusing on ${enemy.name} for ${artillery.focusTime}s`);
   }
@@ -422,12 +537,12 @@ export class Game {
   private shipOrders?: number;
   private setMode(m: Mode) { this.mode = m; if (m !== 'region') this.pendingRegion = undefined; if (m !== 'settle') this.foundingFort = this.convertMerchant = false; if (m !== 'place') this.placing = null; if (m && m !== 'focus' && m !== 'region' && m !== 'place' && !(m in POWERS)) this.port = null; document.body.classList.toggle('mode', !!m); this.info(); }
   /** Your main harbour. */
-  private capital() { return this.w.harbours.find((q) => q.faction === 1 && q.hq) ?? this.w.harbours.find((q) => q.faction === 1); }
+  private capital() { return this.w.harbours.find((q) => q.faction === this.me && q.hq) ?? this.w.harbours.find((q) => q.faction === this.me); }
   private ships() { return [...this.sel].map((i) => this.w.get(i)).filter((s): s is Ship => !!s); }
   private mid(s: Vec[]) { let x = 0, z = 0; for (const q of s) { x += q.x; z += q.z; } const n = s.length || 1; return { x: x / n, z: z / n }; }
   private center() { if (this.sel.size) { const c = this.mid(this.ships()); this.view.look(c.x, c.z); } }
   /** The enemy under the pointer. Aiming is generous when you have chosen to attack. */
-  private prey(x: number, y: number) { return this.under(x, y, (s) => s.faction !== 1 && s.role !== 'monster' || (s.faction !== 1 && this.mode !== 'board'), this.mode === 'ram' || this.mode === 'board' ? 90 : 44); }
+  private prey(x: number, y: number) { return this.under(x, y, (s) => s.faction !== this.me && s.role !== 'monster' || (s.faction !== this.me && this.mode !== 'board'), this.mode === 'ram' || this.mode === 'board' ? 90 : 44); }
   /** What attacking a ship would probably do, in plain words. */
   private odds(k: 'ram' | 'board', t: Ship) {
     const s = this.ships(); if (k === 'board') { const q = s.filter(x => !civil(x.role) && this.w.strength(x)); if (!q.length || t.role === 'monster') return 'No eligible boarding party'; const p = 1 - q.reduce((a, x) => a * (1 - this.w.boardOdds(x, t)), 1); return `${q.length} of ${s.length} · ${Math.round(p * 100)}% to capture`; }
@@ -439,7 +554,7 @@ export class Game {
     if (k === 'board' && t.role === 'monster') return this.say('That cannot be boarded', 'bad');
     this.order((s) => (civil(s.role) || (k === 'ram' && !s.cls.ram) || (k === 'board' && !this.w.strength(s)) ? null : { k, target: t.id }), q); this.ping(t, RED); this.say(`${k === 'ram' ? 'Ramming' : k === 'board' ? 'Boarding' : 'Attacking'} ${t.name}`);
   }
-  private under(x: number, y: number, f: (s: Ship) => boolean, reach = 34) { let b: Ship | undefined, bd = reach; for (const s of this.w.ships) { if (!s.alive || !f(s) || !this.w.sees(1, s)) continue; const p = this.view.project(s.x, this.view.heightOf(s.id) + 2, s.z), q = this.view.project(s.x + Math.sin(s.h) * s.cls.length * 0.5, 2, s.z + Math.cos(s.h) * s.cls.length * 0.5), d = Math.hypot(p.x - x, p.y - y) * Math.min(1, 30 / Math.max(12, Math.hypot(p.x - q.x, p.y - q.y))); if (d < bd) { bd = d; b = s; } } return b; }
+  private under(x: number, y: number, f: (s: Ship) => boolean, reach = 34) { let b: Ship | undefined, bd = reach; for (const s of this.w.ships) { if (!s.alive || !f(s) || !this.w.sees(this.me, s)) continue; const p = this.view.project(s.x, this.view.heightOf(s.id) + 2, s.z), q = this.view.project(s.x + Math.sin(s.h) * s.cls.length * 0.5, 2, s.z + Math.cos(s.h) * s.cls.length * 0.5), d = Math.hypot(p.x - x, p.y - y) * Math.min(1, 30 / Math.max(12, Math.hypot(p.x - q.x, p.y - q.y))); if (d < bd) { bd = d; b = s; } } return b; }
   /** Houses spread inland as a town grows, so the area that counts as the town grows with them. */
   private inTown(p: Vec, h: Harbour) { const inland = (p.x - h.x) * Math.sin(h.dir) + (p.z - h.z) * Math.cos(h.dir) < 6; return inland && dist(p, h) < Math.min(72, 34 + h.hall * 14 + h.market * 4); }
   private harbourAt(p: Vec) { return this.w.harbours.find((h) => dist(p, h) < 32 || this.inTown(p, h) || dist(p, { x: h.x - Math.sin(h.dir) * 22, z: h.z - Math.cos(h.dir) * 22 }) < 26); }
@@ -466,13 +581,13 @@ export class Game {
       if (pickup) return pickup.run(false);
     }
     // Clicking an enemy with ships selected opens what they can do to it.
-    const enemy = d.moved ? undefined : this.under(e.clientX, e.clientY, () => true); if (enemy && enemy.faction !== 1 && (this.w.passage || !this.ships().some((s) => !civil(s.role)))) { this.foe = enemy.id; this.port = null; return; } this.foe = null;
+    const enemy = d.moved ? undefined : this.under(e.clientX, e.clientY, () => true); if (enemy && enemy.faction !== this.me && (this.w.passage || !this.ships().some((s) => !civil(s.role)))) { this.foe = enemy.id; this.port = null; return; } this.foe = null;
     const act = d.moved || d.shift || this.w.passage ? null : this.intent(e.clientX, e.clientY); if (act) return act.run(false);
     if (d.moved && !d.shift && this.box(d).scout) return this.survey2(d);
-    if (!d.moved && !this.capital() && this.ships().some((q) => civil(q.role)) && !this.under(e.clientX, e.clientY, () => true)) { const p = this.view.land(e.clientX, e.clientY), no = this.w.map.h(p.x, p.z) > 0.3 && this.w.canSettle(1, this.ships().find((q) => civil(q.role))!, p); if (no) return this.say(`${no}. Try another stretch of coast`, 'bad'); }
+    if (!d.moved && !this.capital() && this.ships().some((q) => civil(q.role)) && !this.under(e.clientX, e.clientY, () => true)) { const p = this.view.land(e.clientX, e.clientY), no = this.w.map.h(p.x, p.z) > 0.3 && this.w.canSettle(this.me, this.ships().find((q) => civil(q.role))!, p); if (no) return this.say(`${no}. Try another stretch of coast`, 'bad'); }
     if (!d.shift) this.sel.clear(); this.bed = this.site = null;
-    if (d.moved) { const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b), [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b); const hit = this.w.fleet(1).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }), war = hit.filter((s) => !civil(s.role)); for (const s of war.length && !this.w.passage ? war : hit) this.sel.add(s.id); this.port = null; return; }
-    const s = this.under(e.clientX, e.clientY, (q) => q.faction === 1); if (s) { const now = performance.now(); this.port = null; if (this.lastClick.id === s.id && now - this.lastClick.t < 350) for (const q of this.w.fleet(1)) { if (q.role === s.role && this.view.project(q.x, 0, q.z).on) this.sel.add(q.id); } else if (d.shift && this.sel.has(s.id)) this.sel.delete(s.id); else this.sel.add(s.id); this.lastClick = { t: now, id: s.id }; return; }
+    if (d.moved) { const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b), [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b); const hit = this.w.fleet(this.me).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }), war = hit.filter((s) => !civil(s.role)); for (const s of war.length && !this.w.passage ? war : hit) this.sel.add(s.id); this.port = null; return; }
+    const s = this.under(e.clientX, e.clientY, (q) => q.faction === this.me); if (s) { const now = performance.now(); this.port = null; if (this.lastClick.id === s.id && now - this.lastClick.t < 350) for (const q of this.w.fleet(this.me)) { if (q.role === s.role && this.view.project(q.x, 0, q.z).on) this.sel.add(q.id); } else if (d.shift && this.sel.has(s.id)) this.sel.delete(s.id); else this.sel.add(s.id); this.lastClick = { t: now, id: s.id }; return; }
     const site = this.siteAt(e.clientX, e.clientY); if (site) return this.visit(site.h, site.id);
     this.bed = this.bedAt(e.clientX, e.clientY)?.id ?? null; if (this.bed !== null) { this.port = null; return; }
     const h = this.townAt(e.clientX, e.clientY); this.port = h ? h.id : null; if (h) this.tab = 'buildings';
@@ -480,12 +595,12 @@ export class Game {
   /** Selects one building, so the panel shows what it can do. */
   private visit(h: Harbour, id: number) { this.sel.clear(); this.foe = this.bed = null; this.port = h.id; this.site = { h: h.id, id }; this.tab = 'buildings'; this.audio.play('click'); }
   /** The building you picked, while it stands and is yours. */
-  private lot() { const q = this.site && this.w.harbours[this.site.h], p = q && q.faction === 1 && this.port === q.id ? q.plots.find((x) => x.id === this.site!.id) : undefined; return q && p ? { h: q, p } : null; }
+  private lot() { const q = this.site && this.w.harbours[this.site.h], p = q && q.faction === this.me && this.port === q.id ? q.plots.find((x) => x.id === this.site!.id) : undefined; return q && p ? { h: q, p } : null; }
   /** The fish or amber under the pointer. */
-  private bedAt(x: number, y: number) { const g = this.view.land(x, y); let b: World['shoals'][number] | undefined, bd = 1e9; for (const q of this.w.shoals) { if (!this.w.known(1, q)) continue; const p = this.view.project(q.x, 1, q.z), d = dist(q, g); if ((d < q.r + 6 || (p.on && Math.hypot(p.x - x, p.y - y) < 38)) && d < bd) { bd = d; b = q; } } return b; }
+  private bedAt(x: number, y: number) { const g = this.view.land(x, y); let b: World['shoals'][number] | undefined, bd = 1e9; for (const q of this.w.shoals) { if (!this.w.known(this.me, q)) continue; const p = this.view.project(q.x, 1, q.z), d = dist(q, g); if ((d < q.r + 6 || (p.on && Math.hypot(p.x - x, p.y - y) < 38)) && d < bd) { bd = d; b = q; } } return b; }
   private volume(b: World['shoals'][number]) {
     if (b.fish > 0) return `${Math.ceil(b.fish)} / ${b.capacity} left`;
-    if (!b.returnsAt || !this.w.visible(1,b.x,b.z)) return 'Depleted';
+    if (!b.returnsAt || !this.w.visible(this.me,b.x,b.z)) return 'Depleted';
     const remaining = Math.max(0,Math.ceil(b.returnsAt-this.w.time));
     return `Depleted · returns in ${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}`;
   }
@@ -497,7 +612,7 @@ export class Game {
   private treasureAt(x: number, y: number) {
     let best: World['treasures'][number] | undefined, radius = 21;
     for (const t of this.w.treasures) {
-      if (!this.w.visible(1, t.x, t.z)) continue;
+      if (!this.w.visible(this.me, t.x, t.z)) continue;
       const p = this.view.project(t.x, this.view.env.wave(t.x, t.z) + 1, t.z);
       const d = Math.hypot(p.x - x, p.y - y);
       if (p.on && d < radius) { best = t; radius = d; }
@@ -520,22 +635,22 @@ export class Game {
         this.foe = null; this.audio.play('order'); this.ping(chest, GOLD);
       } };
     }
-    const foe = this.under(x, y, (q) => q.faction !== 1, 44); if (foe) return war.length ? { say: `Attack ${foe.name}`, more: foe.role === 'monster' ? undefined : war.some((q) => q.cls.boarding >= 1) ? `Or press B to board: ${this.odds('board', foe)}` : undefined, at: foe, r: 0, hull: foe, foe: true, run: (q) => { this.foe = foe.id; this.port = null; this.strike('attack', foe, q); } } : null;
+    const foe = this.under(x, y, (q) => q.faction !== this.me, 44); if (foe) return war.length ? { say: `Attack ${foe.name}`, more: foe.role === 'monster' ? undefined : war.some((q) => q.cls.boarding >= 1) ? `Or press B to board: ${this.odds('board', foe)}` : undefined, at: foe, r: 0, hull: foe, foe: true, run: (q) => { this.foe = foe.id; this.port = null; this.strike('attack', foe, q); } } : null;
     const site = this.siteAt(x,y);
-    if (site && site.h.faction !== 1 && war.length) {
+    if (site && site.h.faction !== this.me && war.length) {
       const f = w.enemyFort(site.h,site.id);
       if (f) return { say:`${f.hp ? 'Bombard' : site.h === w.passage?.fort || site.h.hp > site.h.maxHp*TOWER_DOWN ? 'Disarmed' : 'Land troops'} · ${f.name}`, more:this.fortInfo(site.h,site.id), at:f.p, r:7, foe:true,
         run: queue => this.bombard(site.h,site.id,queue) };
     }
     const dock = site ? (w.passage || order ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
-    if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || (order && site?.b === 'tower') || s.some(q => q.freight || q.machines?.length))) {
+    if (dock?.faction === this.me && !this.under(x, y, q => q.faction === this.me) && (w.passage || dock.outpost || (order && site?.b === 'tower') || s.some(q => q.freight || q.machines?.length))) {
       return { say: `Dock at ${dock.name}`, more: dock.outpost ? 'Weapons and ammunition' : 'Load or unload cargo', at: dock, r: 16,
         run: queue => this.dockAt(dock, queue) };
     }
-    if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id)))) return null;
+    if (this.under(x, y, (q) => q.faction === this.me && (!!this.capital() || !this.sel.has(q.id)))) return null;
     const trade = (h: Harbour): Intent | null => {
       const buy = work.filter(q => q.role === 'trader');
-      if (!buy.length || w.passage || h.outpost || w.hostile(1,h.faction)) return null;
+      if (!buy.length || w.passage || h.outpost || w.hostile(this.me,h.faction)) return null;
       return { say: `Trade with ${h.name}`, more: `${many(buy)}, back and forth. Longer trips pay more`, at:h, r:30, run: queue => {
         this.order(k => buy.includes(k) ? { k:'trade', harbour:h.id } : null, queue);
         this.ping(h.dock,GOLD);
@@ -545,7 +660,7 @@ export class Game {
     const bed = this.bedAt(x, y); if (bed && !work.length && s.some(q => q.grain)) return { say: 'Sealed grain for Naxos', at: bed, r: 12, run: () => this.say('Use a boat to gather. The grain is sealed.', 'bad') };
     if (bed && work.length) {
       if (!bed.fish) return { say: this.volume(bed), more: 'Choose another site on the chart', at: bed, r: bed.r, run: () => this.say('This site is depleted', 'bad') };
-      const port = w.port(1, bed), risk = w.passage?.patrolRisk(bed);
+      const port = w.port(this.me, bed), risk = w.passage?.patrolRisk(bed);
       return { say: bed.kind === 'amber' ? 'Dig amber here' : 'Fish here',
         more: `${this.volume(bed)} · ${port ? `Unload at ${port.name}` : 'No harbour'}${risk ? ` · ${risk}` : ''}`,
         at: bed, r: bed.r, run: queue => {
@@ -554,18 +669,18 @@ export class Game {
         } };
     }
     // Until there is a town, any good stretch of coast is an invitation.
-    if (work.length && !this.capital()) { const p = this.view.land(x, y), who = work.find((q) => q.role === 'trader') ?? work[0], c = coast(w.map, w.harbours, p); if ('r' in c && dist(c, p) < 22 && !w.canSettle(1, who, p)) return { say: 'Found your settlement here', at: { x: c.x - Math.sin(c.r) * 12, z: c.z - Math.cos(c.r) * 12 }, r: 24, run: () => { who.orders = [{ k: 'settle', ...p }]; this.ping(p, GOLD); this.audio.play('order'); } }; }
-    const pier = this.pierAt(this.view.ground(x, y)), h = pier?.faction === 1 ? pier : this.townAt(x, y); if (!h || !this.charted(h)) return null;
-    if (h.faction === 1) { if (!pier) return null; const hurt = s.some((q) => q.hull < q.maxHull * 0.98 || q.crew < q.maxCrew * 0.97), load = s.some((q) => q.cargo); if (!war.length && !hurt && (!load || !work.some((q) => q.cargo && !q.orders.some((o) => o.k === 'fish' || o.k === 'trade')))) return null; return { say: `${hurt ? 'Repair' : load ? 'Unload' : 'Tie up'} at ${h.name}`, at: { x: h.x + Math.sin(h.dir) * 12, z: h.z + Math.cos(h.dir) * 12 }, r: 22, run: (q) => { const jobs = new Map(work.map((k) => [k.id, k.orders.filter((o) => o.k === 'fish' || o.k === 'trade')])); this.order(() => ({ k: 'repair', harbour: h.id }), q); for (const k of work) if (!q) k.orders.push(...jobs.get(k.id)!); this.ping(h.dock, GOLD); } }; }
+    if (work.length && !this.capital()) { const p = this.view.land(x, y), who = work.find((q) => q.role === 'trader') ?? work[0], c = coast(w.map, w.harbours, p); if ('r' in c && dist(c, p) < 22 && !w.canSettle(this.me, who, p)) return { say: 'Found your settlement here', at: { x: c.x - Math.sin(c.r) * 12, z: c.z - Math.cos(c.r) * 12 }, r: 24, run: () => { who.orders = [{ k: 'settle', ...p }]; this.ping(p, GOLD); this.audio.play('order'); } }; }
+    const pier = this.pierAt(this.view.ground(x, y)), h = pier?.faction === this.me ? pier : this.townAt(x, y); if (!h || !this.charted(h)) return null;
+    if (h.faction === this.me) { if (!pier) return null; const hurt = s.some((q) => q.hull < q.maxHull * 0.98 || q.crew < q.maxCrew * 0.97), load = s.some((q) => q.cargo); if (!war.length && !hurt && (!load || !work.some((q) => q.cargo && !q.orders.some((o) => o.k === 'fish' || o.k === 'trade')))) return null; return { say: `${hurt ? 'Repair' : load ? 'Unload' : 'Tie up'} at ${h.name}`, at: { x: h.x + Math.sin(h.dir) * 12, z: h.z + Math.cos(h.dir) * 12 }, r: 22, run: (q) => { const jobs = new Map(work.map((k) => [k.id, k.orders.filter((o) => o.k === 'fish' || o.k === 'trade')])); this.order(() => ({ k: 'repair', harbour: h.id }), q); for (const k of work) if (!q) k.orders.push(...jobs.get(k.id)!); this.ping(h.dock, GOLD); } }; }
     if (war.length) return { say: `Attack ${h.name}`, more: h.hp > h.maxHp * 0.15 && !s.some((q) => q.role === 'bomber' || q.role === 'flagship' || q.gear === 'catapult') ? 'You have no catapults to break the walls' : h.faction ? undefined : 'A free city. Take it and it earns for you', at: h, r: 30, foe: true, run: (q) => { this.order((k) => (civil(k.role) ? null : { k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } };
     return trade(h);
   }
-  private charted(h: Vec) { return !!this.w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]; }
+  private charted(h: Vec) { return !!this.w.realms[this.me].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]; }
   /** Your ships inside a dragged box. With ships in hand and none in the box, the box is an area to scout. */
-  private box(d: { x: number; y: number }) { const [x0, x1] = [d.x, this.mouse.x].sort((a, b) => a - b), [y0, y1] = [d.y, this.mouse.y].sort((a, b) => a - b), n = this.w.fleet(1).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }).filter((s) => !this.sel.has(s.id)).length, own = this.ships().some((s) => { const p = this.view.project(s.x, 2, s.z); return p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }); return { scout: this.mode === 'explore' || (!this.mode && !this.w.passage && !n && this.sel.size > 0 && !own && x1 - x0 > 24 && y1 - y0 > 24), n }; }
+  private box(d: { x: number; y: number }) { const [x0, x1] = [d.x, this.mouse.x].sort((a, b) => a - b), [y0, y1] = [d.y, this.mouse.y].sort((a, b) => a - b), n = this.w.fleet(this.me).filter((s) => { const p = this.view.project(s.x, 2, s.z); return p.on && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }).filter((s) => !this.sel.has(s.id)).length, own = this.ships().some((s) => { const p = this.view.project(s.x, 2, s.z); return p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1; }); return { scout: this.mode === 'explore' || (!this.mode && !this.w.passage && !n && this.sel.size > 0 && !own && x1 - x0 > 24 && y1 - y0 > 24), n }; }
   private quad(d: { x: number; y: number }) { return [[d.x, d.y], [this.mouse.x, d.y], [this.mouse.x, this.mouse.y], [d.x, this.mouse.y]].map(([a, b]) => this.view.ground(a, b)); }
   private survey2(d: { x: number; y: number }) {
-    const area = this.quad(d), o = { area, since: this.w.time }, s = this.ships(), can = s.filter((q) => this.w.unseen(1, q, o)); if (!can.length) return this.say('Your ships can already see all of that', 'bad');
+    const area = this.quad(d), o = { area, since: this.w.time }, s = this.ships(), can = s.filter((q) => this.w.unseen(this.me, q, o)); if (!can.length) return this.say('Your ships can already see all of that', 'bad');
     this.order(q => can.includes(q) ? { k: 'scout', area, since: this.w.time, home: { x: q.x, z: q.z } } : null, false); this.say(`${s.length > 1 ? `${s.length} ships are` : `${s[0].name} is`} scouting the area`, 'good');
   }
   private bombard(h: Harbour, id: number, queue: boolean) {
@@ -585,7 +700,7 @@ export class Game {
   }
   private fortInfo(h: Harbour, id: number) {
     const f = this.w.enemyFort(h,id);
-    if (!f || !this.w.visible(1,f.p.x,f.p.z)) return '';
+    if (!f || !this.w.visible(this.me,f.p.x,f.p.z)) return '';
     const ammo = h.outpost ? ` · ${h.shot ?? 0} shots` : '';
     const fire = f.power ? `${f.power} damage/volley · range ${f.range}` : 'Disarmed';
     return `${Math.ceil(f.hp)}/${Math.ceil(f.max)} HP · ${fire}${ammo}`;
@@ -594,22 +709,34 @@ export class Game {
     // A building counts from its foot to its roof, so tall ones are as easy to hit as wide ones.
     let best: Game['hoverSite'] = null, bd = 1;
     for (const h of this.w.harbours) for (const q of h.plots) {
-      if (h.faction !== 1 && (q.what !== 'tower' || h.works?.plot === q || !this.w.visible(1,q.x,q.z))) continue;
+      if (h.faction !== this.me && (q.what !== 'tower' || h.works?.plot === q || !this.w.visible(this.me,q.x,q.z))) continue;
       const y0 = Math.max(1, this.w.map.h(q.x, q.z)), a = this.view.project(q.x, y0, q.z), b = this.view.project(q.x, y0 + (q.what === 'tower' ? 15 : 7), q.z); if (!a.on) continue; const side = this.view.project(q.x + Math.cos(this.view.at.yaw) * ROOM[q.what], y0, q.z - Math.sin(this.view.at.yaw) * ROOM[q.what]), R = Math.max(18, Math.hypot(side.x - a.x, side.y - a.y)), t = clamp((y - a.y) / (b.y - a.y || 1), 0, 1), d = Math.hypot(a.x + (b.x - a.x) * t - x, a.y + (b.y - a.y) * t - y) / R; if (d < bd) { bd = d; best = { h, b: q.what, id: q.id, p: { x: q.x, y: y0, z: q.z } }; } }
     return best;
   }
-  private order(make: (s: Ship, i: number) => Order | null, q = false) { this.w.order([...this.sel], make, q); this.audio.play('order'); }
+  private order(make: (s: Ship, i: number) => Order | null, q = false) {
+    if (this.isGuest) {
+      const groups = new Map<string, { order: Order; ships: number[] }>();
+      [...this.sel].forEach((id, i) => {
+        const s = this.w.get(id); if (!s || s.faction !== this.me) return;
+        const o = make(s, i); if (!o) return;
+        const k = JSON.stringify(o), g = groups.get(k);
+        if (g) g.ships.push(id); else groups.set(k, { order: o, ships: [id] });
+      });
+      for (const g of groups.values()) this.sendCmd({ k: 'order', ships: g.ships, order: g.order, queue: q });
+    } else this.w.order([...this.sel], make, q);
+    this.audio.play('order');
+  }
   private ping(p: Vec, c: string) { this.pings.push({ x: p.x, z: p.z, c, t: 0 }); }
   private sail(at: Vec, face: number | undefined, q: boolean, attack = false, width?: number) { const s = this.ships(); if (!s.length) return; const c = this.mid(s), f = face ?? angTo(c, at), slots = this.w.formation(s, at, f, this.shape, width), cap = s.length > 1 ? Math.min(...s.map((x) => x.cls.speed)) : undefined; this.order((x) => ({ k: 'move', ...slots.get(x.id)!, face: f, cap, attack }), q); for (const p of slots.values()) this.ping(p, attack ? RED : GOLD); }
   private smart(at: Vec, x: number, y: number, to: Vec | null, q: boolean) {
     if (this.selectedFort()) return this.focusFort(x,y);
-    if (this.port !== null && !this.sel.size) { const h = this.w.harbours[this.port]; if (h.faction === 1) { h.rally = this.w.map.nearestOpen(at); this.ping(h.rally, GOLD); this.say(`New ships from ${h.name} will sail here`); this.audio.play('order'); } return; }
+    if (this.port !== null && !this.sel.size) { const h = this.w.harbours[this.port]; if (h.faction === this.me) { const r = this.w.map.nearestOpen(at); if (!this.sendCmd({ k: 'rally', harbour: h.id, at: r })) h.rally = r; this.ping(r, GOLD); this.say(`New ships from ${h.name} will sail here`); this.audio.play('order'); } return; }
     if (!this.sel.size) return;
     if (this.w.passage && shallow(at.x, at.z) && this.ships().some(deepHull) && (to || x < 0 || !this.treasureAt(x,y))) return this.say('Shoals: deselect deep hulls or choose the south channel', 'bad');
     if (to) { const dx = to.x - at.x, dz = to.z - at.z, L = Math.hypot(dx, dz); return this.sail({ x: at.x + dx / 2, z: at.z + dz / 2 }, Math.atan2(-dz, dx) + (this.facing(at, to) ? 0 : Math.PI), q, false, this.sel.size > 1 ? L : undefined); }
     const act = x >= 0 ? this.intent(x, y, true) : null; if (act) return act.run(q);
     const h = x < 0 ? this.harbourAt(at) : undefined;
-    if (h?.faction === 1) return this.dockAt(h, q);
+    if (h?.faction === this.me) return this.dockAt(h, q);
     if (h) { this.ping(h.dock, RED); return this.order(() => ({ k: 'assault', harbour: h.id }), q); }
     this.sail(at, undefined, q);
   }
@@ -617,17 +744,18 @@ export class Game {
   private facing(a: Vec, b: Vec) { const f = Math.atan2(-(b.z - a.z), b.x - a.x), c = this.mid(this.ships()), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; return Math.sin(f) * (m.x - c.x) + Math.cos(f) * (m.z - c.z) > 0; }
   private target(at: Vec, x: number, y: number, q: boolean) {
     if (this.mode === 'focus') return this.focusFort(x,y);
-    if (this.mode === 'place') { const { h, b } = this.placing!, p = this.view.land(x, y), no = this.w.canRaise(1, h, b), v = survey(this.w.map, this.w.harbours, h, b, p); if (no) this.say(no, 'bad'); else if ('no' in v) return this.say(v.no, 'bad'); else { this.w.upgrade(1, h, b, p); this.audio.play('order'); } return this.setMode(null); }
+    if (this.mode === 'place') { const { h, b } = this.placing!, p = this.view.land(x, y), no = this.w.canRaise(this.me, h, b), v = survey(this.w.map, this.w.harbours, h, b, p); if (no) this.say(no, 'bad'); else if ('no' in v) return this.say(v.no, 'bad'); else { if (!this.sendCmd({ k: 'upgrade', harbour: h.id, building: b, at: p })) this.w.upgrade(this.me, h, b, p); this.audio.play('order'); } return this.setMode(null); }
     if (this.mode === 'settle') {
       const s = this.ships().find(q => civil(q.role) && !q.grain), p = this.view.land(x, y), fort = this.foundingFort;
       if (!s) return this.say('Select a boat or an empty merchant', 'bad');
-      const no = this.w.canSettle(1, s, p, fort, this.convertMerchant);
+      const no = this.w.canSettle(this.me, s, p, fort, this.convertMerchant);
       if (no) return this.say(no, 'bad');
-      this.w.order([s.id], () => ({ k: 'settle', ...p, fort, convert: this.convertMerchant }));
+      const settle: Order = { k: 'settle', ...p, fort, convert: this.convertMerchant };
+      if (!this.sendCmd({ k: 'order', ships: [s.id], order: settle })) this.w.order([s.id], () => settle);
       this.ping(p, GOLD); this.audio.play('order'); return this.setMode(null);
     }
     const m = this.mode, foe = this.prey(x, y);
-    if (m === 'wrath' || m === 'mending') { this.w.call(1, m, at); return this.setMode(null); }
+    if (m === 'wrath' || m === 'mending') { if (!this.sendCmd({ k: 'power', power: m, at })) this.w.call(this.me, m, at); return this.setMode(null); }
     if (m === 'move') {
       if (this.w.passage && shallow(at.x,at.z) && this.ships().some(deepHull)) return this.say('Deep hulls cannot enter the shoals', 'bad');
       this.sail(this.w.map.nearestOpen(at),undefined,q);
@@ -641,10 +769,10 @@ export class Game {
       if (risk) this.say(`${risk}, send an escort`, 'bad');
     } else if (m === 'fight') {
       const site = this.siteAt(x,y), h = this.harbourAt(at);
-      if (site && site.h.faction !== 1) this.bombard(site.h,site.id,q);
-      else if (foe) this.strike('attack', foe, q); else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
-    else if (m === 'board' || m === 'ram') { if (!foe) return this.say(this.w.ships.some((s) => s.alive && s.faction !== 1 && this.w.sees(1, s)) ? 'Click one of the ships ringed in red' : 'No enemy ship is in sight', 'bad'); this.foe = foe.id; this.strike(m, foe, q); }
-    else if (m === 'escort') { const f = this.under(x, y, (s) => s.faction === 1); if (!f) return; this.order((s) => (s.id === f.id ? null : { k: 'escort', target: f.id }), q); this.ping(f, GOLD); }
+      if (site && site.h.faction !== this.me) this.bombard(site.h,site.id,q);
+      else if (foe) this.strike('attack', foe, q); else if (h && h.faction !== this.me) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
+    else if (m === 'board' || m === 'ram') { if (!foe) return this.say(this.w.ships.some((s) => s.alive && s.faction !== this.me && this.w.sees(this.me, s)) ? 'Click one of the ships ringed in red' : 'No enemy ship is in sight', 'bad'); this.foe = foe.id; this.strike(m, foe, q); }
+    else if (m === 'escort') { const f = this.under(x, y, (s) => s.faction === this.me); if (!f) return; this.order((s) => (s.id === f.id ? null : { k: 'escort', target: f.id }), q); this.ping(f, GOLD); }
     else if (m === 'patrol') { const b = this.w.map.nearestOpen(at); this.order((s) => ({ k: 'patrol', ax: s.x, az: s.z, bx: b.x, bz: b.z, leg: 1 }), q); this.ping(b, GOLD); }
     if (!q) this.setMode(null);
   }
@@ -655,13 +783,21 @@ export class Game {
 
   /** Changes what every catapult throws. */
   private load(next: (typeof SHOTS)[number]) {
+    if (this.isGuest) {
+      this.guestShot = next;
+      const ammo = next === 'quicklime' ? 'lime' : next === 'fire-pots' ? 'fire' : 'stone';
+      const ids = this.w.fleet(this.me).filter((s) => s.role === 'bomber' || s.role === 'flagship').map((s) => s.id);
+      if (ids.length) this.sendCmd({ k: 'ammo', ships: ids, ammo });
+      this.say(`Catapults load ${SHOT_NAME[next].toLowerCase()}`);
+      return;
+    }
     const now = this.shot();
-    const old = this.rt.assignments.find((q) => q.faction === 1 && q.doctrine.id === now); if (old) this.rt.unassign(old);
+    const old = this.rt.assignments.find((q) => q.faction === this.me && q.doctrine.id === now); if (old) this.rt.unassign(old);
     if (next !== 'stone') { if (!this.rt.library.has(next)) this.rt.define(next, `export default {\n  name: '${SHOT_NAME[next]}',\n  description: '${next === 'quicklime' ? 'Catapults throw quicklime, which burns crews and spares hulls.' : 'Catapults throw burning pots instead of stone.'}',\n  roles: ['bomber', 'flagship'],\n  priority: 90,\n  tick(ship) { ship.ammo('${next === 'quicklime' ? 'lime' : 'fire'}'); },\n};\n`, true); this.rt.assign(next); }
     this.say(`Catapults load ${SHOT_NAME[next].toLowerCase()}`); 
   }
   private dockAt(h: Harbour, queue = false) {
-    if (h.faction !== 1) return;
+    if (h.faction !== this.me) return;
     if (this.w.passage && shallow(h.dock.x,h.dock.z) && this.ships().some(deepHull)) return this.say('Only shallow hulls can reach this pier', 'bad');
     this.armsTab = this.choosingPort = undefined;
     this.order(() => ({ k: 'dock', harbour: h.id }), queue);
@@ -670,10 +806,11 @@ export class Game {
   private act(a: string, d: DOMStringMap, ev?: MouseEvent) {
     const h = this.port !== null ? this.w.harbours[this.port] : null, L = this.rt.assignments.find((q) => q.id === Number(d.a));
     switch (a) {
-      case 'play': delete $('over').dataset.seen; this.closeEditor(); this.start(MISSIONS.find((m) => m.id === d.id)!); break; case 'menu': delete $('over').dataset.seen; this.start(MISSIONS[0], false); this.menu(); break;
+      case 'mp': this.lobby.show(); break;
+      case 'play': this.leaveMp(); delete $('over').dataset.seen; this.closeEditor(); this.start(MISSIONS.find((m) => m.id === d.id)!); break; case 'menu': this.leaveMp(); delete $('over').dataset.seen; this.start(MISSIONS[0], false); this.menu(); break;
       case 'grain': case 'fleet': {
         const p = this.w.passage!; this.port = this.foe = this.bed = null; this.setMode(null);
-        const selected = a === 'grain' ? p.available : this.w.fleet(1).filter(s => s.grain || !civil(s.role));
+        const selected = a === 'grain' ? p.available : this.w.fleet(this.me).filter(s => s.grain || !civil(s.role));
         this.sel = new Set(selected.map(s => s.id));
         if (!selected.length) this.say('Recapture a grain ship with Board', 'bad');
         break;
@@ -702,9 +839,9 @@ export class Game {
         const ship = this.ships()[0]; if (!ship) break;
         const no = this.w.passage!.recruit(ship); this.say(no ?? `Swordsmen aboard ${ship.name}`, no ? 'bad' : 'good'); break;
       }
-      case 'fire': for (const s of this.ships()) if (!civil(s.role)) s.firePolicy = d.v as Ship['firePolicy']; break;
-      case 'aimcrew': for (const s of this.ships()) if (!civil(s.role)) s.aimCrew = d.v === 'crew'; break;
-      case 'unrally': if (h) h.rally = null; break;
+      case 'fire': { const l = this.ships().filter((s) => !civil(s.role)); const policy = (d.v || 'guard') as 'guard' | 'return' | 'silent'; if (!this.sendCmd({ k: 'firePolicy', ships: l.map((s) => s.id), policy })) for (const s of l) s.firePolicy = policy; break; }
+      case 'aimcrew': { const l = this.ships().filter((s) => !civil(s.role)); if (!this.sendCmd({ k: 'aimCrew', ships: l.map((s) => s.id), aimCrew: d.v === 'crew' })) for (const s of l) s.aimCrew = d.v === 'crew'; break; }
+      case 'unrally': if (h && !this.sendCmd({ k: 'rally', harbour: h.id, at: null })) h.rally = null; break;
       case 'alert': this.answer(); break;
       case 'gfx': this.setGfx(d.v as Gfx); document.querySelectorAll<HTMLElement>('[data-act=gfx]').forEach((q) => q.classList.toggle('on', q.dataset.v === d.v)); break; case 'help': this.help(); break; case 'resume': $('over').classList.add('hide'); this.paused = this.beforeHelp ?? false; this.beforeHelp = null; break;
       case 'leave': $('over').innerHTML = `<div class="slab"><h2>Leave this mission?</h2><p>Current progress will be lost.</p><div class="row"><button class="main" data-act="resume">Keep playing</button><button data-act="menu">Leave mission</button></div></div>`; break;
@@ -713,7 +850,7 @@ export class Game {
         document.querySelectorAll('[data-act="mute"]').forEach(b => b.textContent = this.soundLabel());
         break;
       case 'full': if (window.shell) window.shell.fullscreen(); else if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().then(() => (navigator as unknown as { keyboard?: { lock(k: string[]): void } }).keyboard?.lock(['Escape'])); break;
-      case 'pause': this.paused = !this.paused; break; case 'speed': this.speed = Number(d.v); this.paused = false; break;
+      case 'pause': if (!this.mpActive) this.paused = !this.paused; break; case 'speed': if (!this.mpActive) { this.speed = Number(d.v); this.paused = false; } break;
       case 'attack': this.key(new KeyboardEvent('keydown', { code: { fight: 'KeyF', ram: 'KeyR', board: 'KeyB' }[d.v!] })); break;
       case 'mode': this.setMode(this.mode === d.v ? null : (d.v as Mode)); break; case 'hold': this.order(() => ({ k: 'hold' })); break; case 'stop': this.setMode(null); this.order(() => ({ k: 'hold' })); for (const s of this.ships()) this.w.passage?.escorts.delete(s.id); this.say('Route cleared. Holding position.'); break;
       case 'unload': {
@@ -731,10 +868,10 @@ export class Game {
         else this.say(`Unload at ${[...ports].map(p => p.name).join(', ')} and wait.`);
         break;
       }
-      case 'repair': this.order(s => { const p = this.w.port(1, s); return p ? { k: 'repair', harbour: p.id } : null; }); break;
+      case 'repair': this.order(s => { const p = this.w.port(this.me, s); return p ? { k: 'repair', harbour: p.id } : null; }); break;
       case 'guardBoat': {
         const ship = this.w.get(Number(d.id)), guard = this.w.get(Number(d.v));
-        if (!ship || ship.faction !== 1 || !guard || this.w.passage?.escortFor(ship).idle !== guard) return this.say('Escort no longer available', 'bad');
+        if (!ship || ship.faction !== this.me || !guard || this.w.passage?.escortFor(ship).idle !== guard) return this.say('Escort no longer available', 'bad');
         this.w.order([guard.id], () => ({ k:'escort', target:ship.id }));
         this.say(`${guard.name} will screen ${ship.name} from attackers`, 'good');
         this.ping(guard, GOLD);
@@ -759,21 +896,24 @@ export class Game {
       case 'cargoTab': this.armsTab = d.v === 'arms' ? this.ships()[0]?.id : undefined; break;
       case 'makeShot': {
         const port = this.w.harbours[Number(d.id)];
-        if (port.faction !== 1) break;
+        if (port.faction !== this.me) break;
+        if (this.sendCmd({ k: 'makeShot', harbour: port.id })) { this.say(`Making shot at ${port.name}`); break; }
         if (makeShot(this.w, port)) this.say(`${port.name} · ${port.shot} shots ready to load`, 'good');
         else this.say('Not enough materials or magazine space', 'bad');
         break;
       }
       case 'transfer': {
         const ship = this.ships()[0], port = this.w.harbours[Number(d.id)], load = d.load === '1';
-        if (!ship || ship.faction !== 1 || !port) break;
-        const n = transfer(this.w, ship, port, d.v as Supply, load, Math.min(this.cargoSize || Infinity, this.w.hold(ship)));
+        if (!ship || ship.faction !== this.me || !port) break;
+        const limit = Math.min(this.cargoSize || Infinity, this.w.hold(ship));
+        if (this.sendCmd({ k: 'transfer', ship: ship.id, harbour: port.id, kind: d.v as Supply, amount: limit, load })) break;
+        const n = transfer(this.w, ship, port, d.v as Supply, load, limit);
         this.say(n ? `${load ? 'Loaded' : 'Unloaded'} ${+n.toFixed(2)} ${d.v}` : 'Check berth, stock and free space', n ? 'good' : 'bad');
         break;
       }
       case 'found': {
         const fort = d.v === 'fort';
-        if (fort && !this.w.harbours.some(p => p.faction === 1 && !p.outpost)) return this.say('Found one settlement first to support a fortress.', 'bad');
+        if (fort && !this.w.harbours.some(p => p.faction === this.me && !p.outpost)) return this.say('Found one settlement first to support a fortress.', 'bad');
         if (this.mode === 'settle' && this.foundingFort === fort && this.convertMerchant === (d.v === 'convert')) return this.setMode(null);
         this.foundingFort = fort; this.convertMerchant = d.v === 'convert';
         this.setMode('settle');
@@ -782,7 +922,7 @@ export class Game {
       }
       case 'shape': this.shape = SHAPES[(SHAPES.indexOf(this.shape) + 1) % 3]; break;
       case 'ammo': {
-        if (!this.w.has(1, 'sea')) { this.say('Fire pots and quicklime need a Temple of the Sea', 'bad'); break; }
+        if (!this.w.has(this.me, 'sea')) { this.say('Fire pots and quicklime need a Temple of the Sea', 'bad'); break; }
         this.load(SHOTS[(SHOTS.indexOf(this.shot()) + 1) % 3]); break;
       }
       case 'pickship': {
@@ -791,15 +931,15 @@ export class Game {
         else { this.sel = new Set([id]); this.port = this.site = this.bed = null; this.shipOrders = undefined; }
         break;
       }
-      case 'role': this.port = null; this.sel = new Set(this.w.fleet(1).filter((s) => (d.v === 'war' ? !civil(s.role) : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
-      case 'build': if (h && !this.w.build(1, h, d.v as Role)) this.say(this.w.canBuild(1, h, d.v as Role) ?? '', 'bad'); break; case 'cancel': if (h) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) { const no = this.w.canRaise(1, h, d.v as Building); if (no) this.say(no, 'bad'); else if (d.v !== 'hall' && (!h[d.v as Building] || repeats(d.v as Building))) { this.setMode('place'); this.placing = { h, b: d.v as Building }; this.info(); } else { this.w.upgrade(1, h, d.v as Building); this.audio.play('order'); } } break;
+      case 'role': this.port = null; this.sel = new Set(this.w.fleet(this.me).filter((s) => (d.v === 'war' ? !civil(s.role) : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
+      case 'build': if (h) { const no = this.w.canBuild(this.me, h, d.v as Role); if (no) this.say(no, 'bad'); else if (!this.sendCmd({ k: 'buildShip', harbour: h.id, role: d.v as Role })) this.w.build(this.me, h, d.v as Role); } break; case 'cancel': if (h && !this.sendCmd({ k: 'cancelBuild', harbour: h.id, index: Number(d.v) })) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) { const no = this.w.canRaise(this.me, h, d.v as Building); if (no) this.say(no, 'bad'); else if (d.v !== 'hall' && (!h[d.v as Building] || repeats(d.v as Building))) { this.setMode('place'); this.placing = { h, b: d.v as Building }; this.info(); } else { if (!this.sendCmd({ k: 'upgrade', harbour: h.id, building: d.v as Building })) this.w.upgrade(this.me, h, d.v as Building); this.audio.play('order'); } } break;
       case 'pane': this.pane = this.pane === 'main' ? 'doctrines' : 'main'; this.show(null); break;
       case 'strike': { const t = this.foe !== null ? this.w.get(this.foe) : undefined; if (t) this.strike(d.v as 'ram' | 'board' | 'attack', t); break; }
-      case 'fit': { let n = 0, no: string | null = null; for (const q of this.ships()) { const e = this.w.canFit(1, q, d.v as Gear); if (e) no ??= e; else { this.w.fit(1, q, d.v as Gear); n++; } } if (n) { this.audio.play('order'); this.say(`${n} ${n > 1 ? 'ships are' : 'ship is'} sailing in to be fitted`); } else if (no) this.say(no, 'bad'); break; }
+      case 'fit': { let n = 0, no: string | null = null; for (const q of this.ships()) { const e = this.w.canFit(this.me, q, d.v as Gear); if (e) no ??= e; else { if (!this.sendCmd({ k: 'fit', ship: q.id, gear: d.v as Gear })) this.w.fit(this.me, q, d.v as Gear); n++; } } if (n) { this.audio.play('order'); this.say(`${n} ${n > 1 ? 'ships are' : 'ship is'} sailing in to be fitted`); } else if (no) this.say(no, 'bad'); break; }
       case 'work': {
         const b = this.w.shoals.find(q => q.id === this.bed);
         if (!b?.fish) return this.say('Site depleted', 'bad');
-        const boats = this.w.fleet(1).filter(q => q.role === 'boat' && !q.freight && (!q.orders.length || q.orders[0]?.k === 'hold'))
+        const boats = this.w.fleet(this.me).filter(q => q.role === 'boat' && !q.freight && (!q.orders.length || q.orders[0]?.k === 'hold'))
           .sort((x,y) => dist(x,b) - dist(y,b)).slice(0,Number(d.v));
         if (!boats.length) return this.say('No idle boats. Select one to change its job.', 'bad');
         this.sel = new Set(boats.map(q => q.id)); this.bed = null;
@@ -810,16 +950,18 @@ export class Game {
       case 'autoPlace': {
         if (!this.placing) break;
         const {h: base, b} = this.placing;
-        if (!this.w.upgrade(1,base,b)) return this.say(this.w.canRaise(1,base,b) ?? 'No free site in this district', 'bad');
+        if (this.sendCmd({ k: 'upgrade', harbour: base.id, building: b })) { this.setMode(null); this.audio.play('order'); break; }
+        if (!this.w.upgrade(this.me,base,b)) return this.say(this.w.canRaise(this.me,base,b) ?? 'No free site in this district', 'bad');
         this.setMode(null); this.audio.play('order'); break;
       }
       case 'tab': this.tab = d.v as Tab; this.site = null; break;
       case 'ships': { this.tab = 'ships'; const y = h?.plots.find((q) => q.what === 'yard' && h.works?.plot !== q); if (h && y) this.site = { h: h.id, id: y.id }; break; }
-      case 'mend': { const l = this.hurt(); this.w.order(l.map((s) => s.id), () => ({ k: 'repair', harbour: this.w.port(1, l[0])!.id })); this.audio.play('order'); break; }
-      case 'food': if (this.w.buyFood(1, h ?? undefined)) this.audio.play('coin', 0.6); else this.say('Provisions cost 90 amber', 'bad'); break;
+      case 'mend': { const l = this.hurt(), p = l[0] && this.w.port(this.me, l[0]); if (!p) break; const o: Order = { k: 'repair', harbour: p.id }; if (!this.sendCmd({ k: 'order', ships: l.map((s) => s.id), order: o })) this.w.order(l.map((s) => s.id), () => o); this.audio.play('order'); break; }
+      case 'food': if (this.sendCmd({ k: 'buyFood', harbour: h?.id })) { this.audio.play('coin', 0.6); break; } if (this.w.buyFood(this.me, h ?? undefined)) this.audio.play('coin', 0.6); else this.say('Provisions cost 90 amber', 'bad'); break;
       case 'researchGroup': this.group = d.v as artillery.Group; break;
       case 'research': {
         if (!h) break;
+        if (this.sendCmd({ k: 'fortAction', harbour: h.id, action: 'research', group: this.group, stat: d.v as artillery.Improvement })) { this.say('Research ordered'); break; }
         const no = artillery.research(this.w,h,this.group,d.v as artillery.Improvement);
         if (no) this.say(no,'bad'); else this.say('Research applied to existing and future units','good');
         break;
@@ -827,7 +969,9 @@ export class Game {
       case 'foundry': if (h) this.foundryAt = this.foundryAt === h.id ? undefined : h.id; break;
       case 'produce': {
         if (!h) break;
-        const m = d.v as artillery.Machine, no = artillery.produce(this.w,h,m);
+        const m = d.v as artillery.Machine;
+        if (this.sendCmd({ k: 'fortAction', harbour: h.id, action: 'produce', machine: m })) { this.say(`Ordering ${artillery.machines[m][0]} at ${h.name}`); break; }
+        const no = artillery.produce(this.w,h,m);
         if (no) this.say(no,'bad'); else this.say(`${artillery.machines[m][0]} ready at ${h.name}`, 'good');
         break;
       }
@@ -836,6 +980,8 @@ export class Game {
         if (a === 'equipment') this.loading = this.loading === ship.id ? undefined : ship.id;
         else {
           const m = d.v as artillery.Machine;
+          const port = dockedAt(this.w, ship);
+          if (port && this.sendCmd({ k: 'fortAction', harbour: port.id, action: a === 'unloadArms' ? 'unload' : a === 'loadArms' ? 'load' : 'pack', ship: ship.id, machine: m })) { this.loading = undefined; break; }
           const no = a === 'unloadArms' ? artillery.unload(this.w,ship,m) : artillery.pack(this.w,ship,m,a === 'loadArms');
           if (no) this.say(no,'bad'); else this.loading = undefined;
         }
@@ -845,6 +991,15 @@ export class Game {
       case 'refit': case 'fortFit': case 'scrap': case 'install': case 'expand': case 'unfocus': {
         const fort = this.selectedFort(); if (!fort) break;
         const {h,p} = fort, b = artillery.battery(p);
+        if (this.isGuest && a !== 'refit') {
+          if (a === 'repairFort' || a === 'replenishFort') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: a === 'repairFort' ? 'repair' : 'replenish' });
+          else if (a === 'unfocus') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'unfocus' });
+          else if (a === 'scrap') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'scrap', index: Number(d.v) });
+          else if (a === 'expand') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'expand' });
+          else if (a === 'fortFit') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'fit', machine: d.v as artillery.Machine, source: d.source === 'stock' ? 'stock' : undefined });
+          else if (a === 'install') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'install', machine: d.v as artillery.Machine, ship: Number(d.id) });
+          break;
+        }
         let no: string | undefined;
         if (a === 'repairFort' || a === 'replenishFort') no = artillery.service(this.w,h,a === 'repairFort' ? 'repair' : 'replenish');
         if (a === 'refit') this.refit = this.refit === p.id ? undefined : p.id;
@@ -859,15 +1014,15 @@ export class Game {
         if (no) this.say(no,'bad');
         break;
       }
-      case 'hire': if (h) { const no = this.w.canHire(1, h); if (no) this.say(no, 'bad'); else { this.w.hire(1, h); this.audio.play('order'); } } break;
-      case 'chart': { const no = this.w.canChart(1), b = no ? null : this.w.chart(1); if (b) { this.view.look(b.x, b.z); this.ping(b, GOLD); this.audio.play('coin', 0.6); } else this.say(no ?? '', 'bad'); break; }
-      case 'shot': if (this.shot() !== d.v) this.load(d.v as (typeof SHOTS)[number]); break; case 'back': this.port = null; break; case 'halt': if (h) this.w.cancelWorks(h); break;
-      case 'craft': { const c = d.v as Craft, no = this.w.canCraft(1, c); if (no) this.say(no, 'bad'); else { this.w.craft(1, c); this.say(`${CRAFTS[c].name} fitted to every ship`, 'good'); this.audio.play('ram', 0.4); } break; }
-      case 'power': { const v = d.v as Power, no = this.w.canCall(1, v); if (no) this.say(no, 'bad'); else if (POWERS[v].radius) this.setMode(v as 'wrath' | 'mending'); else this.w.call(1, v, this.view.at); break; }
+      case 'hire': if (h) { const no = this.w.canHire(this.me, h); if (no) this.say(no, 'bad'); else { if (!this.sendCmd({ k: 'hire', harbour: h.id })) this.w.hire(this.me, h); this.audio.play('order'); } } break;
+      case 'chart': { const no = this.w.canChart(this.me); if (!no && this.sendCmd({ k: 'chart' })) { this.audio.play('coin', 0.6); break; } const b = no ? null : this.w.chart(this.me); if (b) { this.view.look(b.x, b.z); this.ping(b, GOLD); this.audio.play('coin', 0.6); } else this.say(no ?? '', 'bad'); break; }
+      case 'shot': if (this.shot() !== d.v) this.load(d.v as (typeof SHOTS)[number]); break; case 'back': this.port = null; break; case 'halt': if (h && !this.sendCmd({ k: 'cancelWorks', harbour: h.id })) this.w.cancelWorks(h); break;
+      case 'craft': { const c = d.v as Craft, no = this.w.canCraft(this.me, c); if (no) this.say(no, 'bad'); else { if (!this.sendCmd({ k: 'craft', craft: c })) this.w.craft(this.me, c); this.say(`${CRAFTS[c].name} fitted to every ship`, 'good'); this.audio.play('ram', 0.4); } break; }
+      case 'power': { const v = d.v as Power, no = this.w.canCall(this.me, v); if (no) this.say(no, 'bad'); else if (POWERS[v].radius) this.setMode(v as 'wrath' | 'mending'); else if (!this.sendCmd({ k: 'power', power: v, at: { x: this.view.at.x, z: this.view.at.z } })) this.w.call(this.me, v, this.view.at); break; }
       case 'town': { const q = this.w.harbours[Number(d.v)]; this.sel.clear(); this.foe = null; this.port = q.id; this.tab = (d.n as Tab) ?? 'buildings'; { const want = ({ ships: 'yard', smithy: 'smithy', workshop: 'workshop', powers: 'war' } as Partial<Record<Tab, Building>>)[this.tab], y = want && !(want === 'yard' && ['boat', 'trader', 'scout'].includes(this.step?.focus ?? '') && !q.yard) && q.plots.find((x) => x.what === want && q.works?.plot !== x); this.site = y ? { h: q.id, id: y.id } : null; } this.view.follow = null; this.view.look(q.x + Math.sin(q.dir) * 4, q.z + Math.cos(q.dir) * 4, 130); break; }
-      case 'next': { const q = this.step; if (!q) break; if (q.tab && this.w.harbours.some((x) => x.faction === 1)) this.act('town', { v: String(this.capital()?.id ?? 0), n: q.tab }); else { if (q.select) { this.port = null; this.sel = new Set(this.w.fleet(1).filter((x) => (q.ship ? x.id === q.ship : q.select!.includes(x.role))).map((x) => x.id)); } if (q.at) this.view.look(q.at.x, q.at.z, 170); } break; }
+      case 'next': { const q = this.step; if (!q) break; if (q.tab && this.w.harbours.some((x) => x.faction === this.me)) this.act('town', { v: String(this.capital()?.id ?? 0), n: q.tab }); else { if (q.select) { this.port = null; this.sel = new Set(this.w.fleet(this.me).filter((x) => (q.ship ? x.id === q.ship : q.select!.includes(x.role))).map((x) => x.id)); } if (q.at) this.view.look(q.at.x, q.at.z, 170); } break; }
       case 'sheet': { const v: Sheet = d.v === 'orders' || d.v === 'add' ? d.v : Number(d.v); this.show(this.sheet === v ? null : v); break; } case 'set': this.set(d.k!, d.v === 'true' ? true : d.v === 'false' ? false : d.n ? Number(d.n) : d.v ?? null); break;
-      case 'assign': { const doc = this.rt.library.get(d.id!)!, needs = Object.values(doc.hooks?.params ?? {}).some((p) => p.type === 'region'); if (needs && !this.w.regions.length) { this.show(null); this.pendingRegion = d.id; this.setMode('region'); this.say('Drag a circle to assign this zone. Esc cancels.'); break; } const fleet = !!doc.hooks?.admiral || !this.sel.size; const x = this.rt.assign(d.id!, { ships: fleet ? undefined : this.sel }); if (x.priority < DIRECT && !fleet) for (const s of this.ships()) s.orders = []; this.show(null); this.hinted.doctrine = true; this.say(`${doc.name} assigned to ${fleet ? 'the whole fleet' : `${this.sel.size} ship${this.sel.size > 1 ? 's' : ''}`}`, 'good'); break; }
+      case 'assign': { const doc = this.rt.library.get(d.id!)!, needs = Object.values(doc.hooks?.params ?? {}).some((p) => p.type === 'region'); if (needs && !this.w.regions.length) { this.show(null); this.pendingRegion = d.id; this.setMode('region'); this.say('Drag a circle to assign this zone. Esc cancels.'); break; } const fleet = !!doc.hooks?.admiral || !this.sel.size; const x = this.rt.assign(d.id!, { ships: fleet ? undefined : this.sel }); if (x.priority < DIRECT && !fleet) { for (const s of this.ships()) s.orders = []; this.sendCmd({ k: 'clearOrders', ships: this.ships().map((s) => s.id) }); } this.show(null); this.hinted.doctrine = true; this.say(`${doc.name} assigned to ${fleet ? 'the whole fleet' : `${this.sel.size} ship${this.sel.size > 1 ? 's' : ''}`}`, 'good'); break; }
       case 'toggle': if (L) { L.enabled = !L.enabled; this.railKey = ''; } break; case 'drop': if (L) { this.rt.unassign(L); this.show(null); this.say(`${L.doctrine.name} removed`); } break;
       case 'code': this.show(null); this.openEditor(d.id ?? this.editing ?? this.stack().find((q) => !q.system)?.doctrine.id ?? 'protect-region'); break; case 'closeEditor': this.closeEditor(); break;
       case 'new': this.create(TEMPLATE); break; case 'fork': this.create(this.ed!.get().replace(/name: '([^']*)'/, "name: '$1 (mine)'")); break; case 'erase': { const q = this.rt.library.get(this.editing!); if (!q || q.builtin) { this.say('Built-in doctrines stay. Duplicate one to change it.', 'bad'); break; } this.rt.remove(q.id); const s = this.saved(); delete s[q.id]; localStorage.setItem(KEY, JSON.stringify(s)); this.openEditor('protect-region'); break; } case 'save': this.save(); break;
@@ -875,7 +1030,7 @@ export class Game {
     }
     this.ui = 0;
   }
-  private stack(): Assignment[] { return this.sel.size ? this.rt.stackFor(this.sel) : this.rt.assignments.filter((a) => a.faction === 1); }
+  private stack(): Assignment[] { return this.sel.size ? this.rt.stackFor(this.sel) : this.rt.assignments.filter((a) => a.faction === this.me); }
   private fmt(k: string | undefined, v: number) { return k === 'percent' ? `${Math.round(v * 100)}%` : String(v); }
 
   // ---------- editor
@@ -890,24 +1045,25 @@ export class Game {
   private store(id: string, src: string) { const s = this.saved(); s[id] = src; localStorage.setItem(KEY, JSON.stringify(s)); }
   private save() {
     const src = this.ed!.get(); let id = this.editing!, d = this.rt.library.get(id)!;
-    if (d.builtin && src !== d.source) { const using = this.rt.assignments.filter((a) => a.doctrine === d && a.faction === 1); id = this.create(src.replace(/name: '([^']*)'/, (m, n) => (n === d.name ? `name: '${n} (mine)'` : m))); d = this.rt.library.get(id)!; for (const a of using) a.doctrine = d; }
+    if (d.builtin && src !== d.source) { const using = this.rt.assignments.filter((a) => a.doctrine === d && a.faction === this.me); id = this.create(src.replace(/name: '([^']*)'/, (m, n) => (n === d.name ? `name: '${n} (mine)'` : m))); d = this.rt.library.get(id)!; for (const a of using) a.doctrine = d; }
     else { d = this.rt.define(id, src, d.builtin); if (!id.startsWith('order-') && !d.builtin) this.store(id, src); }
     if (d.error) { this.stat(`Line ${d.error.line}: ${d.error.message}`, 'bad'); this.ed!.jump(d.error.line); return; }
-    const on = this.rt.assignments.some((a) => a.doctrine === d && a.faction === 1); if (!on) { this.rt.assign(id, { ships: this.sel.size && !d.hooks?.admiral ? this.sel : undefined }); if ((d.hooks?.priority ?? 50) < DIRECT) for (const s of this.ships()) s.orders = []; }
+    const on = this.rt.assignments.some((a) => a.doctrine === d && a.faction === this.me); if (!on) { this.rt.assign(id, { ships: this.sel.size && !d.hooks?.admiral ? this.sel : undefined }); if ((d.hooks?.priority ?? 50) < DIRECT) for (const s of this.ships()) s.orders = []; }
     this.openEditor(id); this.stat(on ? 'Updated in the running battle.' : `Running on ${this.sel.size && !d.hooks?.admiral ? `${this.sel.size} selected ships` : 'the whole fleet'}.`, 'good'); this.html.delete('sheet');
   }
 
   // ---------- hud
   private get quill() { return $('quill').querySelector('input')!; }
   private hud() {
-    const w = this.w, q = w.realms[1], t = Math.floor(w.time), n = (x: number) => Math.floor(x).toLocaleString(), free = this.m.id === 'proving', d = w.wind.dir, hour = this.view.env.hour; light(hour);
+    const w = this.w, q = w.realms[this.me], t = Math.floor(w.time), n = (x: number) => Math.floor(x).toLocaleString(), free = this.m.id === 'proving', d = w.wind.dir, hour = this.view.env.hour; light(hour);
     const wind = WINDS[Math.round((Math.atan2(-Math.sin(d), Math.cos(d)) / Math.PI) * 4 + 8) % 8], force = ['calm', 'light', 'fresh', 'strong', 'a gale'][Math.min(4, Math.floor(w.wind.strength * 5))];
     const cell = (i: string, v: string, tip: string) => `<span data-tip="${tip}">${i}<b>${v}</b></span>`;
-    const carried = (kind: 'fish' | 'amber') => Math.ceil(w.fleet(1).reduce((n, s) => n + aboard(s,kind), 0));
-    this.put('top', `${cell(ic('amber'), free ? '∞' : n(q.amber), `Amber · ${carried('amber')} still at sea`)}${cell(ic('jar'), free ? '∞' : n(q.fish), `Fish · ${carried('fish')} still at sea`)}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Fleet capacity · build a Moorage for more')}`);
+    const carried = (kind: 'fish' | 'amber') => Math.ceil(w.fleet(this.me).reduce((n, s) => n + aboard(s,kind), 0));
+    this.put('top', `${cell(ic('amber'), free ? '∞' : n(q.amber), `Amber · ${carried('amber')} still at sea`)}${cell(ic('jar'), free ? '∞' : n(q.fish), `Fish · ${carried('fish')} still at sea`)}${cell(ic('hull'), `${w.fleet(this.me).length}/${w.fleetCap(this.me)}`, 'Fleet capacity · build a Moorage for more')}`);
     const sun = hour >= 5 && hour < 19.5;
     this.put('wind', `<span data-tip="${wind}, strength ${Math.round(w.wind.strength * 10)} (${force}). Sailing with the wind is faster.">${compass(this.view.at.yaw, d)}</span>`);
-    this.put('time', `<span data-tip="A full day lasts eighteen minutes."><svg viewBox="0 0 24 24">${sun ? '<circle cx="12" cy="12" r="6" fill="var(--red)"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="var(--red)" stroke-width="2"/>' : '<path d="M15 2.500A9.500 9.500 0 1 0 21.500 15 8 8 0 0 1 15 2.500z" fill="var(--ink)"/>'}</svg></span><b>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b><button data-act="pause" data-tip="${this.paused ? 'Resume' : 'Pause'} (Space)"><svg viewBox="0 0 14 14"><path d="${this.paused ? 'M3 1l10 6-10 6z' : 'M2 1h3.500v12H2zM8.500 1H12v12H8.500z'}" fill="currentColor"/></svg></button><button data-act="speed" data-v="${this.speed >= 4 ? 1 : this.speed * 2}" data-tip="Speed (+ and −)">${this.speed}×</button><button data-act="full" data-tip="Full screen (F11)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z" fill="currentColor"/></svg></button><button data-act="help" data-tip="Goals, sound and shortcuts (?)" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z" fill="currentColor"/></svg></button>`);
+    const mp = this.mpActive ? `<span class="mp-badge" data-tip="Peer-to-peer · you are ${this.mp.role === 'host' ? 'hosting' : 'the guest'}">${this.mp.status === 'playing' ? `P2P${this.mp.rttMs !== null ? ` ${this.mp.rttMs} ms` : ''}` : 'Offline'}</span>` : '';
+    this.put('time', `${mp}<span data-tip="A full day lasts eighteen minutes."><svg viewBox="0 0 24 24">${sun ? '<circle cx="12" cy="12" r="6" fill="var(--red)"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="var(--red)" stroke-width="2"/>' : '<path d="M15 2.500A9.500 9.500 0 1 0 21.500 15 8 8 0 0 1 15 2.500z" fill="var(--ink)"/>'}</svg></span><b>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b><button data-act="pause" class="${this.mpActive ? 'hide' : ''}" data-tip="${this.paused ? 'Resume' : 'Pause'} (Space)"><svg viewBox="0 0 14 14"><path d="${this.paused ? 'M3 1l10 6-10 6z' : 'M2 1h3.500v12H2zM8.500 1H12v12H8.500z'}" fill="currentColor"/></svg></button><button data-act="speed" class="${this.mpActive ? 'hide' : ''}" data-v="${this.speed >= 4 ? 1 : this.speed * 2}" data-tip="Speed (+ and −)">${this.speed}×</button><button data-act="full" data-tip="Full screen (F11)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z" fill="currentColor"/></svg></button><button data-act="help" data-tip="Goals, sound and shortcuts (?)" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z" fill="currentColor"/></svg></button>`);
     if (this.m.id === 'lessons') {
       this.pupil.sel = this.ships();
       const was = this.pupil.mem.n;
@@ -919,7 +1075,7 @@ export class Game {
       }
     } else this.step = this.m.id === 'cyclades' ? guide(w) : null;
     // A harbour the guide sends you to has to be in sight, or there is nothing to click.
-    const goal = this.step?.at; if (goal && w.harbours.includes(goal as Harbour) && !this.charted(goal)) w.unveil(1, goal, 90);
+    const goal = this.step?.at; if (goal && w.harbours.includes(goal as Harbour) && !this.charted(goal)) w.unveil(this.me, goal, 90);
     this.task(); this.info();
     $('sand').classList.toggle('hide', !free); if (free) this.put('sand', ([1, 2] as FactionId[]).map((f) => `<h4>${f === 1 ? 'Add to your side' : 'Add to the enemy'}</h4><div>${(['mix', 'ram', 'boarder', 'bomber', 'fire', 'scout', ...(f === 2 ? ['monster'] : ['flagship'])] as string[]).map((v) => `<button data-act="spawn" data-f="${v === 'monster' ? 4 : f}" data-v="${v}">${v === 'mix' ? 'Mixed fleet' : v === 'monster' ? 'Kraken' : `3 ${CLASSES[v as Role].plural.toLowerCase()}`}</button>`).join('')}<button class="red" data-act="clear" data-f="${f}">Remove all</button></div>`).join('') + `<h4>Enemy doctrine</h4><select data-change="mind" aria-label="Enemy doctrine"><option value="">None: standard orders</option>${[...this.rt.library.values()].filter((q) => q.hooks && !q.id.startsWith('order-')).map((q) => `<option value="${q.id}" ${this.rt.assignments.some((x) => x.faction === 2 && !x.system && x.doctrine === q) ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>`);
     this.context(); if (this.sheet !== null) this.page(); this.minimap();
@@ -942,7 +1098,7 @@ export class Game {
     $('rail').classList.toggle('hide', !doc);
     let q = '';
     if (doc) q = `<header><button data-act="pane" data-tip="Back">‹</button><h3>Doctrines</h3></header>`;
-    else if (this.foe !== null && this.w.get(this.foe) && this.w.get(this.foe)!.faction !== 1 && this.w.sees(1, this.w.get(this.foe)!)) q = this.enemy(this.w.get(this.foe)!);
+    else if (this.foe !== null && this.w.get(this.foe) && this.w.get(this.foe)!.faction !== this.me && this.w.sees(this.me, this.w.get(this.foe)!)) q = this.enemy(this.w.get(this.foe)!);
     else if (this.placing) {
       const { h: base, b } = this.placing;
       q = `<header><h3>${base.name} · ${BUILDINGS[b].name}</h3></header><p>Click a green footprint inside this district. To build on another island, select its settlement or found one with an empty boat.</p><button class="deal" data-act="autoPlace">Choose a free site for me</button><button class="more" data-act="cancelPlace">Cancel · Esc</button>`;
@@ -951,9 +1107,9 @@ export class Game {
     else if (s.length) q = this.crew(s);
     else if (this.bed !== null) {
       const b = this.w.shoals.find(k => k.id === this.bed)!, risk = this.w.passage?.patrolRisk(b);
-      const n = this.w.fleet(1).filter(k => k.orders[0]?.k === 'fish' && k.orders[0].shoal === b.id).length;
+      const n = this.w.fleet(this.me).filter(k => k.orders[0]?.k === 'fish' && k.orders[0].shoal === b.id).length;
       q = `<header><h3>${b.kind === 'amber' ? 'Amber beach' : 'Fishing ground'}</h3></header>` + (!b.fish ? `<p>${this.volume(b)}. Try another site.</p>` :
-        `<p>${this.volume(b)} · ${n} assigned<br>Unload at ${this.w.port(1,b)?.name ?? 'a new settlement'}</p>
+        `<p>${this.volume(b)} · ${n} assigned<br>Unload at ${this.w.port(this.me,b)?.name ?? 'a new settlement'}</p>
         ${risk ? `<p class="foe">${risk} · escort advised</p>` : ''}
         <button class="go" data-act="work" data-v="1" data-tip="The nearest idle boat will work here until the site runs out">Send idle boat</button>`);
     }
@@ -978,7 +1134,7 @@ export class Game {
       const bed = this.w.shoals.find(b => b.id === job.shoal);
       if (bed) {
         const action = this.paused ? 'Paused' : this.moorage(s) ?? (s.helm?.v.k === 'dock' ? 'Returning' : bed.kind === 'fish' ? 'Fishing' : 'Digging amber');
-        return `${action} · ${Math.ceil(bed.fish)} left → ${this.w.port(1,bed)?.name ?? 'No port'}`;
+        return `${action} · ${Math.ceil(bed.fish)} left → ${this.w.port(this.me,bed)?.name ?? 'No port'}`;
       }
     }
     if (job?.k === 'dock') return `${job.unload ? 'Unload' : dockedAt(this.w,s)?.id === job.harbour ? 'Docked' : 'Dock for cargo'} · ${this.w.harbours[job.harbour].name}${this.paused ? ' · paused' : ''}`;
@@ -1001,7 +1157,7 @@ export class Game {
     const mode = (art: 'move' | 'explore' | 'amber' | 'fish' | 'escort' | 'patrol', label: string, key = '') =>
       tile(art,label,MODE_TEXT[art],'mode',art,key,this.mode === art);
     const found = (fort: boolean) => {
-      const cost = w.settleCost(1,fort), needsHome = fort && !w.harbours.some(h => h.faction === 1 && !h.outpost);
+      const cost = w.settleCost(this.me,fort), needsHome = fort && !w.harbours.some(h => h.faction === this.me && !h.outpost);
       const tip = needsHome ? 'Found a settlement first.' : `${words(cost)}. Keep the ship. ${fort ? 'Supply weapons and ammunition by sea.' : 'Build a quay with local stores.'}`;
       return tile(fort ? 'fort' : 'town',fort ? 'Fortress' : 'Settle',tip,'found',fort ? 'fort' : 'town','',this.mode === 'settle' && this.foundingFort === fort,needsHome);
     };
@@ -1019,7 +1175,7 @@ export class Game {
         if (s.some(q => q.cls.ram)) tiles.push(tile('ram','Ram',MODE_TEXT.ram,'attack','ram','R',this.mode === 'ram'));
         tiles.push(mode('patrol','Patrol','T'));
         if (s.length > 2) tiles.push(tile('shape','Form',`Change formation. Now: ${this.shape}.`,'shape','','V'));
-        if (w.has(1,'sea') && s.some(q => q.role === 'bomber' || q.role === 'flagship'))
+        if (w.has(this.me,'sea') && s.some(q => q.role === 'bomber' || q.role === 'flagship'))
           tiles.push(tile('ammo','Shot',`Cycle ammunition. Now: ${SHOT_NAME[shot]}.`,'ammo','','C',shot !== 'stone'));
         if (loaded) tiles.push(unload);
       }
@@ -1029,8 +1185,8 @@ export class Game {
     const orders = `<div class="commands">${tiles.join('')}</div>`;
     const conversion = one?.role === 'trader' && this.capital() && this.mode === 'settle' && !this.foundingFort ?
       `<button class="deal" data-act="found" data-v="convert">${this.convertMerchant ? 'Cancel conversion' : `Give up ${esc(one.name)} instead · save 100 amber`}</button>` : '';
-    const gear = work ? conversion : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
-    const powers = !work && w.has(1, 'war') ? `<div class="grid four">${POWER_KEYS.map(([k, key]) => { const wait = Math.max(0, w.realms[1].ready[k] - w.time); return `<button class="met ${this.mode === k || w.realms[1].until[k] > w.time ? 'on' : ''} ${w.canCall(1, k) ? 'no' : ''}" data-act="power" data-v="${k}" data-tip="${POWERS[k].name} (${key}), ${POWERS[k].amber} amber. ${POWERS[k].blurb}">${wait ? `<b>${Math.ceil(wait)}</b>` : em(k)}</button>`; }).join('')}</div>` : '';
+    const gear = work ? conversion : w.passage ? '' : w.has(this.me, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(this.me, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
+    const powers = !work && w.has(this.me, 'war') ? `<div class="grid four">${POWER_KEYS.map(([k, key]) => { const wait = Math.max(0, w.realms[this.me].ready[k] - w.time); return `<button class="met ${this.mode === k || w.realms[this.me].until[k] > w.time ? 'on' : ''} ${w.canCall(this.me, k) ? 'no' : ''}" data-act="power" data-v="${k}" data-tip="${POWERS[k].name} (${key}), ${POWERS[k].amber} amber. ${POWERS[k].blurb}">${wait ? `<b>${Math.ceil(wait)}</b>` : em(k)}</button>`; }).join('')}</div>` : '';
     const role = one ? `<p class="kind"><b>${one.cls.name}</b>${w.passage ? deepHull(one) ? ' · deep' : ' · shallow' : ''}<br>${purpose(one,!!w.passage)}</p>` : '';
     const portrait = kinds.length === 1 ? vessel(kinds[0]) : '';
     const burning = s.filter(q => q.burning > 0).length;
@@ -1088,38 +1244,38 @@ export class Game {
   }
   /** A town, or the one building you picked in it. */
   private town(h: Harbour) {
-    const w = this.w, r = { ...w.realms[1], ...h.stores };
-    const islands = w.harbours.filter(o => o.faction === 1 && o !== h);
+    const w = this.w, r = { ...w.realms[this.me], ...h.stores };
+    const islands = w.harbours.filter(o => o.faction === this.me && o !== h);
     const workshop = h.workshop ? `<button class="more" data-act="town" data-v="${h.id}" data-n="workshop" data-tip="Improve range, damage or fire rate for your ships and forts">Open Workshop</button>` : '';
     const switchPort = islands.length ? `<button data-act="town" data-v="${islands.find(o => o.id > h.id)?.id ?? islands[0].id}" data-tip="Visit the next settlement or fort" aria-label="Next island">›</button>` : '';
-    const moored = w.fleet(1).filter(s => dockedAt(w,s) === h);
+    const moored = w.fleet(this.me).filter(s => dockedAt(w,s) === h);
     const manifest = moored.length ? `<div class="roll">${moored.map(s => `<button data-act="pickship" data-id="${s.id}"><b>${esc(s.name)}<small>${s.cls.name}</small></b><span>${s.grain ? 'Grain' : 'Transfer cargo'}</span></button>`).join('')}</div>` : '';
     const local = `<div class="stocks" data-tip="${h.stores ? 'Local stores' : 'Stores'} at ${h.name}">
       <span>Amber<b>${Math.floor(r.amber)}</b></span><span>Fish<b>${Math.floor(r.fish)}</b></span>
       <span>Shots<b>${h.shot ?? 0}</b></span></div>`;
-    if (h.outpost && h.faction === 1) {
+    if (h.outpost && h.faction === this.me) {
       const p = artillery.forts(h)[0];
       return `<header><h3>${h.name}</h3>${switchPort}</header>${batteryPanel(w,h,p,this.refit === p.id)}
         <p>Deliver Workshop weapons and ammunition here via Dock for cargo.</p>${manifest}`;
     }
-    if (h.faction !== 1 && this.site?.h === h.id) {
+    if (h.faction !== this.me && this.site?.h === h.id) {
       const f = w.enemyFort(h,this.site.id);
-      if (f && !w.visible(1,f.p.x,f.p.z)) return `<header><h3>${h.name}</h3></header><p>Out of sight</p>`;
+      if (f && !w.visible(this.me,f.p.x,f.p.z)) return `<header><h3>${h.name}</h3></header><p>Out of sight</p>`;
       if (f && h !== w.passage?.fort) return `<header><h3>${f.name}</h3></header><p>${this.fortInfo(h,f.p.id)}</p><p>Select a warship and right-click the tower to bombard it.</p>`;
     }
     if (h === w.passage?.fort && h.faction === 2) return `<header><h3>${h.name}</h3></header><p>${w.passage.armed ? 'Break both weapons to open the route.' : 'Disarmed'}</p>${w.passage.mounts.map(m => `<p>${m.name} · ${m.hp > 0 ? `${Math.ceil(m.hp)} HP · range ${m.weapon.min}–${m.weapon.range}` : 'broken'}</p>`).join('')}`;
-    if (h.faction !== 1) return `<header><h3>${h.name}</h3></header><p>${FACTIONS[h.faction].name}. ${h.faction ? '' : 'Trade with it, or take it.'}</p><span class="groove" data-tip="Walls"><i style="width:${Math.round((h.hp / h.maxHp) * 100)}%"></i></span><p>Garrison of ${Math.ceil(h.garrison)}</p>`;
+    if (h.faction !== this.me) return `<header><h3>${h.name}</h3></header><p>${FACTIONS[h.faction].name}. ${h.faction ? '' : 'Trade with it, or take it.'}</p><span class="groove" data-tip="Walls"><i style="width:${Math.round((h.hp / h.maxHp) * 100)}%"></i></span><p>Garrison of ${Math.ceil(h.garrison)}</p>`;
     const done = (v: number) => `<span class="groove"><i style="width:${Math.round(v * 50) * 2}%"></i></span>`;
     /** The price as it is printed on a button. What you cannot afford is red. */
     const cost = (c: Partial<Price> & { fish?: number }, funds: Price = r) => `<span class="cost">${c.amber ? `<i class="${funds.amber < c.amber ? 'red' : ''}">${ic('amber')}${c.amber}</i>` : ''}${c.fish ? `<i class="${r.fish < c.fish ? 'red' : ''}">${ic('jar')}${c.fish}</i>` : ''}</span>`;
     const cell = (act: string, v: string, pic: string, tip: string, o: { no?: string | null; cls?: string; extra?: string; name?: string; cost?: Partial<Price> | null } = {}) => `<button class="cell ${o.no ? 'no' : ''} ${o.cls ?? ''}" data-act="${act}" data-v="${v}" data-tip="${esc(tip)}">${pic}${o.extra ?? ''}${o.name ? `<small>${o.name}</small>` : ''}${o.cost && !o.no?.startsWith('Needs a') ? cost(o.cost, act === 'upgrade' ? w.buildingFunds(h) : r) : ''}</button>`;
     const deal = (act: string, v: string, label: string, c: Partial<Price> | null, tip: string, no?: string | null, cls = '') => `<button class="deal ${no ? 'no' : ''} ${cls}" data-act="${act}" data-v="${v}" data-tip="${esc(tip)}${no ? ` ${no}.` : ''}"><span>${label}</span>${c ? cost(c, act === 'upgrade' ? w.buildingFunds(h) : r) : ''}</button>`;
-    const raise = (b: Building, label: string) => { const c = w.upgradeCost(h, b), no = w.canRaise(1, h, b); return h.works?.what === b ? `<button class="deal" data-act="halt" data-tip="Stop work and get everything back"><span>Building, ${Math.ceil(h.works!.t)} s</span></button>` : c ? deal('upgrade', b, label, c, BUILDINGS[b].gives, no, this.step?.focus === b ? 'hint' : '') : ''; };
+    const raise = (b: Building, label: string) => { const c = w.upgradeCost(h, b), no = w.canRaise(this.me, h, b); return h.works?.what === b ? `<button class="deal" data-act="halt" data-tip="Stop work and get everything back"><span>Building, ${Math.ceil(h.works!.t)} s</span></button>` : c ? deal('upgrade', b, label, c, BUILDINGS[b].gives, no, this.step?.focus === b ? 'hint' : '') : ''; };
     const ships = (l: Role[]) => `${h.queue[0] ? `<p>${h.queue[0].t <= 0 ? 'Launch blocked · clear the slip or a berth' : `${h.queue.length} ordered · ${Math.ceil(h.queue[0].t / (h.yard > 1 ? 1.3 : 1))} s to launch`}</p>` : ''}${h.rally ? '<button class="more" data-act="unrally">Clear rally point</button>' : ''}<div class="grid">${l.map((k) => {
-      const c = w.price(1,k,h), no = w.canBuild(1,h,k), n = h.queue.filter(x => x.cls === k).length, now = h.queue[0]?.cls === k ? h.queue[0] : null;
+      const c = w.price(this.me,k,h), no = w.canBuild(this.me,h,k), n = h.queue.filter(x => x.cls === k).length, now = h.queue[0]?.cls === k ? h.queue[0] : null;
       return cell('build', k, vessel(k), `${w.passage ? standardFit(k)?.cls.name : CLASSES[k].name}, ${words(c)}. ${w.passage ? 'Standard fit.' : CLASSES[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: w.passage ? (standardFit(k)?.cls.name.split(' ')[0] ?? k) : SHORT[k] ?? CLASSES[k].name, cls: this.step?.focus === k ? 'hint' : '', extra: `${n ? `<b>${n}</b>` : ''}${now ? done(1 - now.t / CLASSES[k].time) : ''}` });
     }).join('')}</div>${h.queue.length ? `<button class="more" data-act="cancel" data-v="${h.queue.length - 1}" data-tip="Cancel the last ship and get everything back">Cancel last</button>` : ''}`;
-    const crafts = (at: 'smithy' | 'workshop') => `<div class="grid">${(Object.keys(CRAFTS) as Craft[]).filter((k) => CRAFT_AT[k] === at).map((k) => { const c = w.craftCost(1, k), no = w.canCraft(1, k), n = r.craft[k]; return cell('craft', k, `<span class="met">${em({ armour: 'escort', speed: 'wind', ram: 'ram', power: 'fight', range: 'patrol' }[k])}</span>`, `${CRAFTS[k].name}${c ? `, ${words(c)}` : ''}. ${CRAFTS[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: { armour: 'Armour', speed: 'Speed', ram: 'Rams', power: 'Power', range: 'Range' }[k], extra: n ? `<b>${n}</b>` : '' }); }).join('')}</div>`;
+    const crafts = (at: 'smithy' | 'workshop') => `<div class="grid">${(Object.keys(CRAFTS) as Craft[]).filter((k) => CRAFT_AT[k] === at).map((k) => { const c = w.craftCost(this.me, k), no = w.canCraft(this.me, k), n = r.craft[k]; return cell('craft', k, `<span class="met">${em({ armour: 'escort', speed: 'wind', ram: 'ram', power: 'fight', range: 'patrol' }[k])}</span>`, `${CRAFTS[k].name}${c ? `, ${words(c)}` : ''}. ${CRAFTS[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: { armour: 'Armour', speed: 'Speed', ram: 'Rams', power: 'Power', range: 'Range' }[k], extra: n ? `<b>${n}</b>` : '' }); }).join('')}</div>`;
     const L = this.lot(), q = L?.p;
     if (q) {
       const back = `<header><button data-act="tab" data-v="buildings" data-tip="The whole town" aria-label="Back to the town">‹</button><img src="${this.art[q.what]}" alt=""><h3>${q.what === 'yard' && h.yard > 1 ? 'Dock' : BUILDINGS[q.what].name}</h3></header>`;
@@ -1137,22 +1293,22 @@ export class Game {
         case 'market': return `${back}<p>This harbour earns ${(w.incomeAt(h) * 60).toFixed(0)} amber a minute.</p>${deal('food', '', 'Buy 60 provisions', { amber: 90 }, 'Ships need provisions to launch.', r.amber < 90 ? 'Not enough amber' : null)}`;
         case 'workshop': return `${back}${foundry(w,h,this.foundryAt === h.id)}${armoury(w,h)}${laboratory(w,this.group)}${ships(['bomber'])}${crafts('workshop')}<p>To arm a ship you already have, select it and choose a weapon.</p>`;
         case 'smithy': return `${back}<p>Each upgrade goes to every ship you have.</p>${crafts('smithy')}`;
-        case 'tower': return `${back}${batteryPanel(w,h,q,this.refit === q.id)}${deal('hire', '', 'Hire 12 guards', { amber: 60 }, 'More guards make the harbour harder to storm.', w.canHire(1, h))}`;
+        case 'tower': return `${back}${batteryPanel(w,h,q,this.refit === q.id)}${deal('hire', '', 'Hire 12 guards', { amber: 60 }, 'More guards make the harbour harder to storm.', w.canHire(this.me, h))}`;
         case 'sea': return `${back}<p>What your catapults throw:</p><div class="grid">${SHOTS.map((k) => cell('shot', k, `<span class="met">${em({ stone: 'fight', 'fire-pots': 'pots', quicklime: 'lime' }[k])}</span>`, { stone: 'Stones break hulls and walls.', 'fire-pots': 'Fire pots set ships burning.', quicklime: 'Quicklime burns crews and spares hulls, so ships are easier to board.' }[k], { name: SHOT_NAME[k], cls: this.shot() === k ? 'on' : '' })).join('')}</div>${ships(['fire'])}`;
-        case 'war': return `${back}<div class="grid">${POWER_KEYS.map(([k, key]) => cell('power', k, `<span class="met">${em(k)}</span>`, `${POWERS[k].name} (${key}). ${POWERS[k].blurb}`, { no: w.canCall(1, k), name: POWERS[k].name.replace(' of the Sea', ''), cost: { amber: POWERS[k].amber } as Price })).join('')}</div>`;
-        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Find fish or amber', { amber: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(1))}`;
+        case 'war': return `${back}<div class="grid">${POWER_KEYS.map(([k, key]) => cell('power', k, `<span class="met">${em(k)}</span>`, `${POWERS[k].name} (${key}). ${POWERS[k].blurb}`, { no: w.canCall(this.me, k), name: POWERS[k].name.replace(' of the Sea', ''), cost: { amber: POWERS[k].amber } as Price })).join('')}</div>`;
+        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Find fish or amber', { amber: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(this.me))}`;
       }
     }
     if (this.tab === 'ships' && !h.yard) return `<header><button data-act="tab" data-v="buildings" aria-label="Back to the town">‹</button><h3>Boats</h3></header>${ships(['boat', 'trader', 'scout'])}`;
     // The town itself: what can still be built here. Buildings that stand are picked in the town.
     return `<header><h3>${h.name}</h3>${switchPort}</header>${local}${stockpile(h)}<div class="grid">${BUILDING_LIST.filter((b) => (!w.passage || !!district[b]) && (h.hall || h[b] || !BUILDINGS[b].needs?.includes('hall')) && (!h[b] || repeats(b))).map((b) => {
-      const B = BUILDINGS[b], c = w.upgradeCost(h, b), no = w.canRaise(1, h, b), on = h.works?.what === b ? h.works : null;
+      const B = BUILDINGS[b], c = w.upgradeCost(h, b), no = w.canRaise(this.me, h, b), on = h.works?.what === b ? h.works : null;
       return cell(on ? 'halt' : 'upgrade', b, `<img src="${this.art[b]}" alt="${B.name}" draggable="false">`, on ? `${B.name}, ${Math.ceil(on.t)} s left. Click to stop work and get everything back.` : `${B.name}${c ? `, ${words(c)}` : ''}. ${B.gives}${no && c ? ` ${no}.` : ''}`, { no: on ? null : no, cost: on ? null : c, cls: !on && this.step?.focus === b ? 'hint' : '', name: { sea: 'Sea Temple', war: 'War Temple', school: 'School' }[b as string] ?? B.name, extra: on ? done(1 - on.t / on.total) : h[b] ? `<b>${h[b]}</b>` : '' });
     }).join('')}</div>${h.hall ? '' : raise('hall', 'Become a town')}<button class="deal ${['boat', 'trader', 'scout'].includes(this.step?.focus ?? '') ? 'hint' : ''}" data-act="ships" data-tip="Fishing boats, merchants and scouts${h.yard ? ', and warships' : ''}"><span>Build ${h.yard ? 'ships' : 'boats'}</span></button>${workshop}${h.stores ? '<p>Construction uses local stores first, then the home treasury.</p>' : '<p>Select a boat or merchant to build a fortress or settlement on another coast.</p>'}${manifest}`;
   }
   /** Ships that need a pier and are not on their way to one. */
-  private hurt() { return this.w.fleet(1).filter((s) => s.hull < s.maxHull * 0.9 && !s.grapple && s.helm?.v.k !== 'dock'); }
-  private shot() { return SHOTS.find((k) => k !== 'stone' && this.rt.assignments.some((a) => a.faction === 1 && a.doctrine.id === k)) ?? 'stone'; }
+  private hurt() { return this.w.fleet(this.me).filter((s) => s.hull < s.maxHull * 0.9 && !s.grapple && s.helm?.v.k !== 'dock'); }
+  private shot() { return this.isGuest ? this.guestShot : (SHOTS.find((k) => k !== 'stone' && this.rt.assignments.some((a) => a.faction === this.me && a.doctrine.id === k)) ?? 'stone'); }
   // ---------- doctrines
   private open() { return this.rt.assignments.find((a) => a.id === this.sheet); }
   private show(v: Sheet) { this.sheet = v; this.railKey = ''; this.html.delete('sheet'); $('sheet').classList.toggle('hide', v === null); if (v !== null) this.page(true); }
@@ -1185,7 +1341,7 @@ export class Game {
   }
   /** Rewrites priorities to match a new order on the thread, leaving doctrines that are not shown where they were. */
   private arrange(shown: string[]) {
-    const all = this.rt.assignments.filter((a) => a.faction === 1 && !a.system), ids = all.map((a) => String(a.id)), cutAt = all.findIndex((a) => a.priority < DIRECT); ids.splice(cutAt < 0 ? ids.length : cutAt, 0, 'orders');
+    const all = this.rt.assignments.filter((a) => a.faction === this.me && !a.system), ids = all.map((a) => String(a.id)), cutAt = all.findIndex((a) => a.priority < DIRECT); ids.splice(cutAt < 0 ? ids.length : cutAt, 0, 'orders');
     const want = shown.filter((k) => !this.fixed(k)), set = new Set(want); let n = 0; const next = ids.map((k) => (set.has(k) ? want[n++] : k)), e = next.indexOf('orders');
     next.forEach((k, i) => { const a = all.find((q) => String(q.id) === k); if (a) a.priority = i < e ? DIRECT + (e - i) * 10 : DIRECT - ((i - e) * 90) / (next.length - e); }); this.rt.sort();
   }
@@ -1216,7 +1372,7 @@ export class Game {
     if (v === 'add') b = `<h2>${st('Add a doctrine', 14)}</h2><div class="scroll">${[...this.rt.library.values()].filter((d) => d.hooks && !d.id.startsWith('order-') && !['kraken-mind', 'standard-orders', 'merchant-routine'].includes(d.id)).sort((p, q) => Number(p.builtin) - Number(q.builtin)).map((d) => `<button class="lib" data-act="assign" data-id="${d.id}"><span class="met">${em(DOCTRINE_EMBLEM[d.id] ?? 'eye')}</span><span><b>${esc(d.name)}</b><small>${esc(d.hooks!.description ?? '')}</small></span></button>`).join('')}</div><div class="acts"><button data-act="new">Write a new one</button></div>`;
     else if (v === 'orders') b = `<h2>${st('Your orders', 14)}</h2><p class="lead">Everything you command by hand sits at the red block. Drag it up or down: doctrines above it can overrule you, those below it cannot.</p>`;
     else {
-      const a = this.open(); if (!a) return this.show(null); const D = a.doctrine, P = D.hooks?.params ?? {}, live = [...a.ships].filter((i) => this.w.get(i)?.faction === 1).length; y = $('rail').getBoundingClientRect().top + (this.slots.get(String(a.id)) ?? 40) - 17;
+      const a = this.open(); if (!a) return this.show(null); const D = a.doctrine, P = D.hooks?.params ?? {}, live = [...a.ships].filter((i) => this.w.get(i)?.faction === this.me).length; y = $('rail').getBoundingClientRect().top + (this.slots.get(String(a.id)) ?? 40) - 17;
       b = `<h2>${st(D.name.slice(0, 22), 13.5)}</h2><p class="lead">${esc(D.hooks?.description ?? D.name)} ${a.scope === 'fleet' ? 'For the whole fleet.' : `For ${live} ship${live === 1 ? '' : 's'}.`}</p>${Object.entries(P).map(([k, p]) => this.dial(a, k, p)).join('')}${a.error ? `<p class="red">Line ${a.error.line}: ${esc(a.error.message)}</p>` : ''}<div class="acts"><button data-act="code" data-id="${D.id}">Open the code</button>${a.system ? '' : `<button data-act="toggle" data-a="${a.id}">Switch ${a.enabled ? 'off' : 'on'}</button><button data-act="drop" data-a="${a.id}">Remove</button>`}</div>`;
     }
     this.put('sheet', b, force); e.style.top = `${clamp(y, 62, Math.max(62, innerHeight - e.offsetHeight - 150))}px`;
@@ -1247,10 +1403,10 @@ export class Game {
   private info() {
     this.hover = this.mouse.in ? document.elementFromPoint(this.mouse.x, this.mouse.y)?.closest('[data-tip]')?.getAttribute('data-tip') ?? '' : '';
     const v = this.placing && this.mouse.in ? survey(this.w.map, this.w.harbours, this.placing.h, this.placing.b, this.view.land(this.mouse.x, this.mouse.y)) : null;
-    let q = this.placing ? `<b>${BUILDINGS[this.placing.b].name}</b> ${v && 'no' in v ? v.no : 'Click to build here'}. Esc cancels.` : this.mode === 'settle' && this.mouse.in ? ((c) => `<b>${this.foundingFort ? 'Build fortress' : 'New settlement'}</b> ${c ?? (this.convertMerchant ? `Give up ${esc(this.ships()[0].name)} for this settlement` : 'Click to build · keep the ship')}. Esc cancels.`)(this.ships()[0] ? this.w.canSettle(1, this.ships()[0], this.view.land(this.mouse.x, this.mouse.y), this.foundingFort, this.convertMerchant) : 'Select a boat first') : this.mode === 'ram' || this.mode === 'board' ? ((t) => (t ? `<b>${this.mode === 'ram' ? 'Ram' : 'Board'} ${esc(t.name)}</b> ${this.odds(this.mode as 'ram', t)}` : `${MODE_TEXT[this.mode!]}. Esc cancels.`))(this.mouse.in ? this.prey(this.mouse.x, this.mouse.y) : undefined) : this.mode ? `${MODE_TEXT[this.mode]}. Esc cancels.` : esc(this.hover);
+    let q = this.placing ? `<b>${BUILDINGS[this.placing.b].name}</b> ${v && 'no' in v ? v.no : 'Click to build here'}. Esc cancels.` : this.mode === 'settle' && this.mouse.in ? ((c) => `<b>${this.foundingFort ? 'Build fortress' : 'New settlement'}</b> ${c ?? (this.convertMerchant ? `Give up ${esc(this.ships()[0].name)} for this settlement` : 'Click to build · keep the ship')}. Esc cancels.`)(this.ships()[0] ? this.w.canSettle(this.me, this.ships()[0], this.view.land(this.mouse.x, this.mouse.y), this.foundingFort, this.convertMerchant) : 'Select a boat first') : this.mode === 'ram' || this.mode === 'board' ? ((t) => (t ? `<b>${this.mode === 'ram' ? 'Ram' : 'Board'} ${esc(t.name)}</b> ${this.odds(this.mode as 'ram', t)}` : `${MODE_TEXT[this.mode!]}. Esc cancels.`))(this.mouse.in ? this.prey(this.mouse.x, this.mouse.y) : undefined) : this.mode ? `${MODE_TEXT[this.mode]}. Esc cancels.` : esc(this.hover);
     if (!q && this.mouse.in && !this.drag && this.playing) {
-      const s = this.under(this.mouse.x, this.mouse.y, () => true), g = s ? null : this.view.ground(this.mouse.x, this.mouse.y), b = g && this.w.shoals.find((k) => this.w.known(1, k) && dist(k, g) < k.r), h = g && !b && this.harbourAt(g);
-      if (s) q = `<b>${esc(s.name)}</b> ${s.cls.name}, hull ${Math.ceil((s.hull / s.maxHull) * 100)}%`; else if (this.hoverSite) q = `<b>${this.hoverSite.b === 'yard' && this.hoverSite.h.yard > 1 ? 'Dock' : BUILDINGS[this.hoverSite.b].name}</b>`; else if (b) q = `<b>${b.kind === 'amber' ? 'Amber' : 'Fish'}</b> ${Math.floor(b.fish)} left`; else if (h && this.w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) q = `<b>${h.name}</b> ${FACTIONS[h.faction].name}, walls ${Math.ceil((h.hp / h.maxHp) * 100)}%, garrison ${Math.ceil(h.garrison)}`;
+      const s = this.under(this.mouse.x, this.mouse.y, () => true), g = s ? null : this.view.ground(this.mouse.x, this.mouse.y), b = g && this.w.shoals.find((k) => this.w.known(this.me, k) && dist(k, g) < k.r), h = g && !b && this.harbourAt(g);
+      if (s) q = `<b>${esc(s.name)}</b> ${s.cls.name}, hull ${Math.ceil((s.hull / s.maxHull) * 100)}%`; else if (this.hoverSite) q = `<b>${this.hoverSite.b === 'yard' && this.hoverSite.h.yard > 1 ? 'Dock' : BUILDINGS[this.hoverSite.b].name}</b>`; else if (b) q = `<b>${b.kind === 'amber' ? 'Amber' : 'Fish'}</b> ${Math.floor(b.fish)} left`; else if (h && this.w.realms[this.me].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) q = `<b>${h.name}</b> ${FACTIONS[h.faction].name}, walls ${Math.ceil((h.hp / h.maxHp) * 100)}%, garrison ${Math.ceil(h.garrison)}`;
     }
     if (!this.mode && this.mouse.in && !this.drag && document.elementFromPoint(this.mouse.x, this.mouse.y)?.id === 'gl') {
       const chest = this.treasureAt(this.mouse.x, this.mouse.y);
@@ -1266,7 +1422,7 @@ export class Game {
   }
   private minimap() {
     const c = $('map').querySelector('canvas')!, g = c.getContext('2d')!, S = c.width, k = S / WORLD;
-    const X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[1], { land, fog, mask, tmp } = this.chart;
+    const X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[this.me], { land, fog, mask, tmp } = this.chart;
     const m = mask.getContext('2d')!, im = m.createImageData(VIS, VIS), t = tmp.getContext('2d')!;
     for (let i = 0; i < VIS * VIS; i++) im.data[i * 4 + 3] = r.visible[i] ? 255 : r.explored[i] ? 150 : 0;
     m.putImageData(im, 0, 0);
@@ -1295,9 +1451,9 @@ export class Game {
   private rings(dt: number) {
     const out: View['rings'] = []; if (!this.playing) return out; const over = this.drag ? undefined : this.under(this.mouse.x, this.mouse.y, () => true);
     const mark = (s: Ship, color: string, a: number) => { const q = this.view.ships.get(s.id)?.root; out.push({ k: 'hull', x: q?.position.x ?? s.x, z: q?.position.z ?? s.z, h: s.h, w: this.view.beamOf(s.id) + 3.7, l: s.cls.length / 2 + 3.6, color, a, v: s.hull / s.maxHull }); };
-    if (over && !this.sel.has(over.id)) mark(over, over.faction === 1 ? '#fbf1db' : '#ff3b1f', 0.9);
+    if (over && !this.sel.has(over.id)) mark(over, over.faction === this.me ? '#fbf1db' : '#ff3b1f', 0.9);
     const aim = this.mode === 'ram' || this.mode === 'board' ? this.prey(this.mouse.x, this.mouse.y) : undefined, pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160);
-    for (const s of this.w.ships) if (s.alive && s.faction !== 1 && this.w.sees(1, s) && (s.id === this.foe || this.mode === 'focus' || this.mode === 'ram' || this.mode === 'fight' || (this.mode === 'board' && s.role !== 'monster'))) mark(s, '#ff3b1f', s === aim || s.id === this.foe ? 1.6 : pulse);
+    for (const s of this.w.ships) if (s.alive && s.faction !== this.me && this.w.sees(this.me, s) && (s.id === this.foe || this.mode === 'focus' || this.mode === 'ram' || this.mode === 'fight' || (this.mode === 'board' && s.role !== 'monster'))) mark(s, '#ff3b1f', s === aim || s.id === this.foe ? 1.6 : pulse);
     const star = (p: Vec, r: number, color: string, a = 1) => out.push({ k: 'star', x: p.x, z: p.z, h: performance.now() * 0.0004, w: r, l: r, color, a });
     if (this.port !== null && !this.sel.size) { const h = this.w.harbours[this.port]; if (h.rally) star(h.rally, 3.5, '#ffd98a'); }
     this.pings = this.pings.filter((p) => (p.t += dt * 1.3) < 1); for (const p of this.pings) star(p, 3 + 5 * (1 - p.t), p.c, 1 - p.t * p.t);
@@ -1319,8 +1475,8 @@ export class Game {
         for (const r of [m.weapon.range,m.weapon.min]) if (r) circle(p.fort, r, col, '', [7,10]);
       }
       if (fort.on) text(p.armed ? p.mounts.filter(m => m.hp).map(m => m.name).join(' · ') : 'Disarmed',fort.x,fort.y-26,BONE);
-      for (const s of p.grain) if (s.alive && w.sees(1,s)) {
-        const a = P(s, 14); if (a.on) text(s.faction === 1 ? '◆' : 'Recapture',a.x,a.y,s.faction === 1 ? GOLD : '#ff8060');
+      for (const s of p.grain) if (s.alive && w.sees(this.me,s)) {
+        const a = P(s, 14); if (a.on) text(s.faction === this.me ? '◆' : 'Recapture',a.x,a.y,s.faction === this.me ? GOLD : '#ff8060');
       }
       const route = document.elementFromPoint(this.mouse.x, this.mouse.y)?.closest<HTMLElement>('[data-act=route]')?.dataset.v as Channel | undefined;
       if (route) {
@@ -1341,7 +1497,7 @@ export class Game {
       const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; g.beginPath(); C.forEach(([ax, az], n) => { const [bx, bz] = C[(n + 1) % 4]; for (let i = 0; i < 6; i++) { const lx = (ax + ((bx - ax) * i) / 6) * R, lz = (az + ((bz - az) * i) / 6) * R, x = c.x + lx * cs + lz * sn, z = c.z - lx * sn + lz * cs, q = this.view.project(x, Math.max(0.5, w.map.h(x, z) + 0.4), z); g.lineTo(q.x, q.y); } });
       g.closePath(); g.fillStyle = ok ? 'rgba(90,220,120,.3)' : 'rgba(230,60,40,.3)'; g.fill(); g.lineWidth = 3; g.strokeStyle = ok ? '#7dff9c' : '#ff5a3c'; g.stroke();
     }
-    if (this.mode === 'settle' && this.mouse.in) { const p = this.view.land(this.mouse.x, this.mouse.y), c = coast(w.map, w.harbours, p, this.foundingFort), ok = 'r' in c && this.ships()[0] && !w.canSettle(1, this.ships()[0], p, this.foundingFort, this.convertMerchant); g.lineWidth = 3; circle('r' in c ? { x: c.x - Math.sin(c.r) * 12, z: c.z - Math.cos(c.r) * 12 } : p, 24, ok ? '#7dff9c' : '#ff5a3c', ok ? 'rgba(90,220,120,.25)' : 'rgba(230,60,40,.25)'); }
+    if (this.mode === 'settle' && this.mouse.in) { const p = this.view.land(this.mouse.x, this.mouse.y), c = coast(w.map, w.harbours, p, this.foundingFort), ok = 'r' in c && this.ships()[0] && !w.canSettle(this.me, this.ships()[0], p, this.foundingFort, this.convertMerchant); g.lineWidth = 3; circle('r' in c ? { x: c.x - Math.sin(c.r) * 12, z: c.z - Math.cos(c.r) * 12 } : p, 24, ok ? '#7dff9c' : '#ff5a3c', ok ? 'rgba(90,220,120,.25)' : 'rgba(230,60,40,.25)'); }
     const out = this.mouse.in && document.elementFromPoint(this.mouse.x, this.mouse.y)?.id === 'gl'; this.hoverSite = out && !this.drag && (!this.mode || this.mode === 'fight') ? this.siteAt(this.mouse.x, this.mouse.y) : null;
     const foot = (x: number, z: number, r: number, col: string, fill: string) => { g.beginPath(); for (let i = 0; i <= 40; i++) { const X = x + Math.sin(i * 0.15708) * r, Z = z + Math.cos(i * 0.15708) * r, q = this.view.project(X, Math.max(0.6, w.map.h(X, Z) + 0.4), Z); g.lineTo(q.x, q.y); } g.fillStyle = fill; g.fill(); g.strokeStyle = INK; g.lineWidth = 5; g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2.5; g.stroke(); };
     if (this.placing) {
@@ -1358,7 +1514,7 @@ export class Game {
         g.globalAlpha = .55; circle(fort.p,gun.min,shade(model),'',[4,6]);
       }
       g.globalAlpha = 1;
-      if (target && w.sees(1,target)) circle(target, target.cls.length*.7,RED);
+      if (target && w.sees(this.me,target)) circle(target, target.cls.length*.7,RED);
       g.restore();
     }
     const lot = this.sel.size ? null : this.lot(); if (lot) foot(lot.p.x, lot.p.z, ROOM[lot.p.what] + 1, GOLD, 'rgba(255,206,106,.16)'); if (this.hoverSite && this.hoverSite.id !== lot?.p.id) foot(this.hoverSite.p.x, this.hoverSite.p.z, ROOM[this.hoverSite.b] + 1, BONE, 'rgba(255,246,225,.12)');
@@ -1375,7 +1531,7 @@ export class Game {
       }
     }
     if (this.view.at.d > 155 && !this.mode) for (const t of w.treasures) {
-      if (!w.visible(1, t.x, t.z) || this.aim?.at === t) continue;
+      if (!w.visible(this.me, t.x, t.z) || this.aim?.at === t) continue;
       const p = P(t, 1);
       if (!p.on) continue;
       const r = this.sel.size ? 9 : 6;
@@ -1384,7 +1540,7 @@ export class Game {
       g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
       g.strokeStyle = GOLD; g.lineWidth = 1.5; g.stroke();
     }
-    if (this.sel.size && ((!this.mode && this.view.at.d < 330) || this.mode === 'fish' || this.mode === 'amber') && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if ((!this.mode || this.mode === b.kind) && b.fish > 0 && w.known(1, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
+    if (this.sel.size && ((!this.mode && this.view.at.d < 330) || this.mode === 'fish' || this.mode === 'amber') && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if ((!this.mode || this.mode === b.kind) && b.fish > 0 && w.known(this.me, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
     if (this.aim) {
       const a = this.aim, col = a.foe ? '#ff8a66' : '#ffe2a6';
       if (!a.hull && a.r) {
@@ -1396,14 +1552,14 @@ export class Game {
       text(w.passage && !w.treasures.some(t => t === a.at) ? `Right-click · ${a.say}` : a.say, x, y, col, '700 21px "GFS Neohellenic"');
       if (a.more) text(a.more, x, y + 20, '#fff3d4', '700 16px "GFS Neohellenic"');
     }
-    if (this.hoverSite && this.hoverSite.h.faction !== 1) {
+    if (this.hoverSite && this.hoverSite.h.faction !== this.me) {
       const {h,id} = this.hoverSite, f = w.enemyFort(h,id);
       if (f && !this.aim) {
         const x = clamp(this.mouse.x,155,$('side').offsetLeft-155), y = this.mouse.y > H-150 ? this.mouse.y-64 : this.mouse.y+44;
         text(f.name,x,y,'#ffbc99'); text(this.fortInfo(h,id),x,y+21,BONE);
       }
     } else if (this.hoverSite) { const { b, p: q } = this.hoverSite, p = this.view.project(q.x, q.y + 11, q.z); text(b === 'yard' && this.hoverSite.h.yard > 1 ? 'Dock' : BUILDINGS[b].name, p.x, p.y, '#ffe2a6', '700 20px "GFS Neohellenic"'); } else if (lot && !this.drag) { const p = this.view.project(lot.p.x, Math.max(1, w.map.h(lot.p.x, lot.p.z)) + 11, lot.p.z); if (p.on && lot.h.works?.plot !== lot.p) text(lot.p.what === 'yard' && lot.h.yard > 1 ? 'Dock' : BUILDINGS[lot.p.what].name, p.x, p.y, GOLD, '700 20px "GFS Neohellenic"'); }
-    for (const h of w.harbours) if (h.faction === 1 && h.works) { const q = h.works.plot ?? h.plots.find((k) => k.what === h.works!.what), p = q && this.view.project(q.x, Math.max(1, w.map.h(q.x, q.z)) + 12, q.z); if (p?.on) { const v = 1 - h.works.t / h.works.total; text(`${BUILDINGS[h.works.what].name}, ${Math.ceil(h.works.t)} s`, p.x, p.y - 8, '#fff3d4'); g.fillStyle = INK; g.fillRect(p.x - 37, p.y - 1, 74, 8); g.fillStyle = GOLD; g.fillRect(p.x - 35, p.y + 1, 70 * v, 4); } }
+    for (const h of w.harbours) if (h.faction === this.me && h.works) { const q = h.works.plot ?? h.plots.find((k) => k.what === h.works!.what), p = q && this.view.project(q.x, Math.max(1, w.map.h(q.x, q.z)) + 12, q.z); if (p?.on) { const v = 1 - h.works.t / h.works.total; text(`${BUILDINGS[h.works.what].name}, ${Math.ceil(h.works.t)} s`, p.x, p.y - 8, '#fff3d4'); g.fillStyle = INK; g.fillRect(p.x - 37, p.y - 1, 74, 8); g.fillStyle = GOLD; g.fillRect(p.x - 35, p.y + 1, 70 * v, 4); } }
     const stroke = (x0: number, y0: number, x1: number, y1: number, col: string, wd: number) => { g.lineCap = 'round'; g.strokeStyle = INK; g.globalAlpha = 0.8; g.lineWidth = wd + 3; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = wd; g.stroke(); };
     // Courses are inked as dashes that bow slightly, ending in the emblem of the order.
     g.globalAlpha = 1; const drawn = new Set<string>(), EMBLEM: Record<string, string> = { attack: 'fight', assault: 'fight', bombard:'fight', board: 'board', ram: 'ram', escort: 'escort', patrol: 'patrol', repair: 'repair', move: '', fish: '' }; void VIOLET;
@@ -1411,26 +1567,26 @@ export class Game {
     let aimed = -1;
     if ((this.mode === 'ram' || this.mode === 'board') && this.mouse.in) { const t = this.prey(this.mouse.x, this.mouse.y); if (t) { aimed = t.id; const p = P(t, 9); text(`${this.mode === 'ram' ? 'Ram' : 'Board'} ${t.name}`, p.x, p.y - 40, '#ffd0b8', '700 22px "GFS Neohellenic"'); text(this.odds(this.mode, t), p.x, p.y - 20, '#fff3d4'); } }
     const far = this.view.at.d > 330, over = this.drag || !this.mouse.in ? undefined : this.under(this.mouse.x, this.mouse.y, () => true); const tags: { x: number; y: number }[] = [];
-    for (const h of w.harbours) { if (!w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) continue; const p = this.view.project(h.x, 27, h.z); if (!p.on) continue; text(h.name, p.x, p.y, FACTIONS[h.faction].css, `700 ${this.port === h.id ? 26 : 21}px "GFS Neohellenic"`); if (w.visible(1, h.x, h.z) && (h.hp < h.maxHp || h.garrison < h.maxGarrison)) { if (h.hp > 0) stroke(p.x - 32, p.y + 9, p.x - 32 + (64 * h.hp) / h.maxHp, p.y + 9, BONE, 3); if (h.garrison > 0) stroke(p.x - 32, p.y + 16, p.x - 32 + (64 * h.garrison) / h.maxGarrison, p.y + 16, VIOLET, 2); } if (h.faction === 1 && h.queue[0]) { const q = h.queue[0]; stroke(p.x - 32, p.y + 23, p.x - 32 + 64 * (1 - q.t / CLASSES[q.cls].time), p.y + 23, GOLD, 2.5); } }
+    for (const h of w.harbours) { if (!w.realms[this.me].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) continue; const p = this.view.project(h.x, 27, h.z); if (!p.on) continue; text(h.name, p.x, p.y, FACTIONS[h.faction].css, `700 ${this.port === h.id ? 26 : 21}px "GFS Neohellenic"`); if (w.visible(this.me, h.x, h.z) && (h.hp < h.maxHp || h.garrison < h.maxGarrison)) { if (h.hp > 0) stroke(p.x - 32, p.y + 9, p.x - 32 + (64 * h.hp) / h.maxHp, p.y + 9, BONE, 3); if (h.garrison > 0) stroke(p.x - 32, p.y + 16, p.x - 32 + (64 * h.garrison) / h.maxGarrison, p.y + 16, VIOLET, 2); } if (h.faction === this.me && h.queue[0]) { const q = h.queue[0]; stroke(p.x - 32, p.y + 23, p.x - 32 + 64 * (1 - q.t / CLASSES[q.cls].time), p.y + 23, GOLD, 2.5); } }
     for (const s of w.ships) {
-      if (!s.alive || !w.sees(1, s) || s.id === aimed) continue;
+      if (!s.alive || !w.sees(this.me, s) || s.id === aimed) continue;
       const sel = this.sel.has(s.id), label = sel && markShip(g,this.view,s);
       const top = s.cls.length * (far ? 0.3 : 0.78) + 3, p = label || this.view.project(s.x, top, s.z);
       if ('on' in p && !p.on) continue;
       const hp = s.hull / s.maxHull, bw = clamp(5200 / this.view.at.d, 16, 44) * (s.role === 'flagship' || s.role === 'monster' ? 1.4 : 1);
       const hot = over?.id === s.id && this.mode !== 'ram' && this.mode !== 'board';
-      if (hp < .995 || (s.faction !== 1 && !far) || s.grapple) {
-        if (!label) stroke(p.x - bw / 2, p.y + 1, p.x - bw / 2 + bw * hp, p.y + 1, s.faction === 1 ? (hp > 0.35 ? BONE : RED) : FACTIONS[s.faction].css, 3);
+      if (hp < .995 || (s.faction !== this.me && !far) || s.grapple) {
+        if (!label) stroke(p.x - bw / 2, p.y + 1, p.x - bw / 2 + bw * hp, p.y + 1, s.faction === this.me ? (hp > 0.35 ? BONE : RED) : FACTIONS[s.faction].css, 3);
         if ((!label || s.grapple) && s.crew < s.maxCrew * .98) stroke(p.x - bw / 2, p.y + 8, p.x - bw / 2 + (bw * s.crew) / s.maxCrew, p.y + 8, '#e8dabd', 1.5);
       }
       if (hot || (sel && this.sel.size === 1 && hp < .3)) {
-        const state = s.burning > 0 ? 'Burning' : s.faction === 1 && s.helm ? s.say?.text ?? this.verb(s) : '';
+        const state = s.burning > 0 ? 'Burning' : s.faction === this.me && s.helm ? s.say?.text ?? this.verb(s) : '';
         text(`${s.name} · ${s.cls.name}, hull ${Math.ceil(hp * 100)}%`, p.x, p.y - (state ? 26 : 8), hp < .3 ? '#ff9a78' : BONE, '700 19px "GFS Neohellenic"');
         if (state) text(state, p.x, p.y - 8, s.burning > 0 ? '#ff9a78' : GOLD, 'italic 700 17px "GFS Neohellenic"');
         continue;
       }
-      if (s.berth && s.berth.stage && s.faction === 1 && !s.grapple && !far && (sel || this.view.at.d < 125)) { const busy = s.berth.stage === 2 && s.hull < s.maxHull * 0.99, v = busy ? s.hull / s.maxHull : s.berth.stage === 2 && s.cargo && s.cargo.kind !== 'trade' ? s.cargo.amount / w.hold(s) : 0; text(this.moorage(s) ?? '', p.x, p.y - 8, busy ? '#9dffd0' : '#ffe2a6', '700 15px "GFS Neohellenic"'); if (v) stroke(p.x - 24, p.y, p.x - 24 + 48 * v, p.y, '#7fe0b0', 3); continue; }
-      if (s.grapple) { const t = w.get(s.grapple); if (t && s.faction === 1 && !tags.some((q) => Math.abs(q.x - p.x) < 90 && Math.abs(q.y - p.y) < 20) && tags.push(p)) text('Fighting on deck', p.x, p.y - 6, '#ffe2a6'); } else if (s.say && s.faction === 1 && !far && s.orders[0]?.k !== 'hold') text(s.say.text, p.x, p.y - 6, '#fff3d4');
+      if (s.berth && s.berth.stage && s.faction === this.me && !s.grapple && !far && (sel || this.view.at.d < 125)) { const busy = s.berth.stage === 2 && s.hull < s.maxHull * 0.99, v = busy ? s.hull / s.maxHull : s.berth.stage === 2 && s.cargo && s.cargo.kind !== 'trade' ? s.cargo.amount / w.hold(s) : 0; text(this.moorage(s) ?? '', p.x, p.y - 8, busy ? '#9dffd0' : '#ffe2a6', '700 15px "GFS Neohellenic"'); if (v) stroke(p.x - 24, p.y, p.x - 24 + 48 * v, p.y, '#7fe0b0', 3); continue; }
+      if (s.grapple) { const t = w.get(s.grapple); if (t && s.faction === this.me && !tags.some((q) => Math.abs(q.x - p.x) < 90 && Math.abs(q.y - p.y) < 20) && tags.push(p)) text('Fighting on deck', p.x, p.y - 6, '#ffe2a6'); } else if (s.say && s.faction === this.me && !far && s.orders[0]?.k !== 'hold') text(s.say.text, p.x, p.y - 6, '#fff3d4');
     }
     this.floats = this.floats.filter((f) => (f.t += dt * 0.6) < 1); for (const f of this.floats) { const p = this.view.project(f.x, 8 + f.t * 10, f.z); g.globalAlpha = 1 - f.t * f.t; text(f.text, p.x, p.y, f.c, 'italic 700 20px "GFS Neohellenic"'); } g.globalAlpha = 1;
     if (this.drag?.k === 'box' && this.drag.moved && this.box(this.drag).scout) { poly(this.quad(this.drag), false); text('Scout this area', (this.drag.x + this.mouse.x) / 2, (this.drag.y + this.mouse.y) / 2, '#c9f3f6', '700 22px "GFS Neohellenic"'); }

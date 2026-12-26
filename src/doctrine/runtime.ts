@@ -46,6 +46,8 @@ export class Runtime {
   logs: LogLine[] = [];
   /** Rolling cost of one brain pass, in milliseconds. */
   cost = 0;
+  /** Optional command forwarder for multiplayer Guests so realm actions reach the Host. */
+  onRemoteCommand: ((cmd: import('../net/protocol').NetCommand) => void) | null = null;
   private world!: World;
   private hosts!: Record<number, { host: Host; world: WorldView; realm: RealmView }>;
   private pending: SimEvent[] = [];
@@ -61,12 +63,17 @@ export class Runtime {
     this.assignments = []; this.logs = []; this.pending = []; this.nextId = 1;
     this.hosts = {};
     for (const f of [1, 2, 3, 4] as FactionId[]) {
-      const host: Host = { world, faction: f, by: '' };
+      const host: Host = { world, faction: f, by: '', send: (cmd) => this.onRemoteCommand?.(cmd) };
       this.hosts[f] = { host, world: new WorldView(host), realm: new RealmView(host) };
     }
     const emit = world.emit.bind(world);
-    world.emit = (e) => { emit(e); if (e.k === 'hit' || e.k === 'sunk' || e.k === 'captured') this.pending.push(e); };
+    world.emit = (e) => { emit(e); this.onEvent(e); };
     world.brain = () => this.think();
+  }
+
+  /** Queue combat events for doctrine hooks (also used by multiplayer Guests for host-streamed events). */
+  onEvent(e: SimEvent) {
+    if (e.k === 'hit' || e.k === 'sunk' || e.k === 'captured') this.pending.push(e);
   }
 
   /** Add or hot-swap a doctrine. A version that fails to compile leaves the running one in place. */
@@ -107,7 +114,7 @@ export class Runtime {
     const d = this.library.get(id);
     if (!d) throw new Error(`No doctrine called ${id}`);
     const a: Assignment = {
-      id: this.nextId++, doctrine: d, faction: o.faction ?? 1, priority: o.priority ?? d.hooks?.priority ?? 50,
+      id: this.nextId++, doctrine: d, faction: o.faction ?? this.world?.me ?? 1, priority: o.priority ?? d.hooks?.priority ?? 50,
       scope: o.ships ? 'ships' : 'fleet', ships: new Set(o.ships ?? []), params: this.defaults(d, o.params),
       enabled: true, system: !!o.system, mem: {}, started: false, strikes: 0, error: null, marks: [],
     };
@@ -123,8 +130,9 @@ export class Runtime {
     return s.faction === a.faction && (a.scope === 'fleet' || a.ships.has(s.id)) && (!roles || roles.includes(s.role));
   }
   stackFor(ids: Iterable<number>) {
-    const ships = [...ids].map((i) => this.world.get(i)).filter((s): s is Ship => !!s && s.faction === 1);
-    return this.assignments.filter((a) => a.faction === 1 && ships.some((s) => this.covers(a, s)));
+    const me = this.world.me;
+    const ships = [...ids].map((i) => this.world.get(i)).filter((s): s is Ship => !!s && s.faction === me);
+    return this.assignments.filter((a) => a.faction === me && ships.some((s) => this.covers(a, s)));
   }
 
   log(from: string, text: string, error = false, line?: number) {
@@ -162,7 +170,7 @@ export class Runtime {
     try { f(); }
     catch (e) {
       a.strikes++; a.error = locate(e);
-      if (a.faction === 1) this.log(a.doctrine.name, a.error.message + (a.strikes >= 3 ? ' Suspended until edited.' : ''), true, a.error.line);
+      if (a.faction === this.world.me) this.log(a.doctrine.name, a.error.message + (a.strikes >= 3 ? ' Suspended until edited.' : ''), true, a.error.line);
       else console.warn(a.doctrine.name, a.error.message, a.error.line);
     }
   }
@@ -197,7 +205,66 @@ export class Runtime {
       if (k.tick) for (const u of members) this.run(a, () => k.tick!(u, ctx));
     }
     if (!direct) this.directOrders();
+    for (const [id, rc] of w.remoteClaims) {
+      if (rc.until < w.time) { w.remoteClaims.delete(id); continue; }
+      const s = w.get(id);
+      if (!s || !s.alive || s.faction !== rc.faction) { w.remoteClaims.delete(id); continue; }
+      if (rc.helm) s.helm = rc.helm;
+      if (rc.guns) s.guns = rc.guns;
+      if (rc.sprint) s.sprint = rc.sprint;
+      if (rc.ammo) s.ammoClaim = rc.ammo;
+    }
     this.cost = this.cost * 0.9 + (performance.now() - t0) * 0.1;
+  }
+
+  /** Run local doctrines for one faction (used by multiplayer Guests) and return resulting ship claims. */
+  thinkFor(faction: FactionId) {
+    const t0 = performance.now();
+    const w = this.world;
+    const mine = w.ships.filter((s) => s.alive && s.faction === faction);
+    for (const s of mine) { s.helm = s.guns = s.sprint = s.ammoClaim = null; s.speedCap = Infinity; }
+    const events = this.pending; this.pending = [];
+    let direct = false;
+    for (const a of this.assignments) {
+      if (a.faction !== faction) continue;
+      if (!direct && a.priority < DIRECT) {
+        direct = true;
+        for (const s of mine) if (s.orders.length) this.follow(s, s.orders[0], 'Your orders');
+      }
+      const k = a.doctrine.hooks;
+      if (!a.enabled || !k || a.strikes >= 3) { a.marks = []; continue; }
+      const h = this.hosts[a.faction];
+      const members = mine.filter((s) => this.covers(a, s)).map((s) => view(h.host, s));
+      if (!members.length && !k.admiral) continue;
+      a.marks = [];
+      const ctx = this.context(a), group = Fleet.of2(members);
+      if (!a.started) { a.started = true; if (k.start) this.run(a, () => k.start!(group, ctx)); }
+      for (const e of events) {
+        if (e.k === 'hit' && k.onHit) { const u = members.find((m) => m.id === e.ship), by = w.get(e.by); if (u) this.run(a, () => k.onHit!(u, by ? view(h.host, by) : null, ctx)); }
+        if (e.k === 'sunk') {
+          const s = w.byId.get(e.ship);
+          if (s && k.onLost && this.covers(a, s)) this.run(a, () => k.onLost!(view(h.host, s), ctx));
+          const u = k.onKill && members.find((m) => m.id === e.by);
+          if (s && u) this.run(a, () => k.onKill!(u, view(h.host, s), ctx));
+        }
+      }
+      if (k.admiral) this.run(a, () => k.admiral!(h.realm, ctx));
+      if (k.squad) this.run(a, () => k.squad!(group, ctx));
+      if (k.tick) for (const u of members) this.run(a, () => k.tick!(u, ctx));
+    }
+    if (!direct) for (const s of mine) if (s.orders.length) this.follow(s, s.orders[0], 'Your orders');
+    this.cost = this.cost * 0.9 + (performance.now() - t0) * 0.1;
+    const out: { id: number; helm?: NonNullable<Ship['helm']>['v'] | null; guns?: NonNullable<Ship['guns']>['v'] | null; sprint?: boolean | null; ammo?: NonNullable<Ship['ammoClaim']>['v'] | null }[] = [];
+    for (const s of mine) {
+      const helm = s.helm && s.helm.by !== 'Your orders' ? s.helm.v : undefined;
+      const guns = s.guns && s.guns.by !== 'Your orders' ? s.guns.v : undefined;
+      const sprint = s.sprint && s.sprint.by !== 'Your orders' ? s.sprint.v : undefined;
+      const ammo = s.ammoClaim && s.ammoClaim.by !== 'Your orders' ? s.ammoClaim.v : undefined;
+      if (helm !== undefined || guns !== undefined || sprint !== undefined || ammo !== undefined) {
+        out.push({ id: s.id, helm, guns, sprint, ammo });
+      }
+    }
+    return out;
   }
 
   private directOrders() {
@@ -254,7 +321,7 @@ export class Runtime {
       case 'assault': case 'bombard': {
         const h = w.harbours[o.harbour];
         if (civil(s.role) || h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0) || (h === w.passage?.fort && !w.passage.armed)) { s.post = { x: s.x, z: s.z }; return done(); }
-        if (o.fort !== undefined && (!w.enemyFort(h,o.fort)?.hp || !w.siegeGun(s))) return done();
+        if (o.fort !== undefined && (!w.enemyFort(h, o.fort, s.faction)?.hp || !w.siegeGun(s))) return done();
         guns({ k: 'harbour', id: h.id, fort:o.fort });
         return helm({ k: 'assault', harbour: h.id, fort:o.fort });
       }

@@ -50,9 +50,13 @@ export class World {
   events: SimEvent[] = [];
   brain: (() => void) | null = null;
   onTick: (() => void) | null = null;
+  /** Local player faction (defaults to 1 in single-player; 2 for P2P guest). */
+  me: FactionId = 1;
+  /** Latest doctrine claims submitted by a remote player (keyed by ship id). */
+  remoteClaims = new Map<number, { faction: FactionId; helm?: Ship['helm']; guns?: Ship['guns']; sprint?: Ship['sprint']; ammo?: Ship['ammoClaim']; until: number }>();
   /** Sandbox: the player sees the whole map. */
   revealed = false;
-  over: { won: boolean; text: string } | null = null;
+  over: { won: boolean; text: string; winner?: FactionId } | null = null;
   private nextId = 1;
   private windGoal = { dir: 0.7, strength: 0.6 };
   private names: Record<number, number> = {};
@@ -448,14 +452,14 @@ export class World {
   private updateVision() {
     for (const f of [1, 2, 3, 4] as FactionId[]) {
       const r = this.realms[f];
-      if (f === 1 && this.revealed) { r.visible.fill(1); r.explored.fill(1); continue; }
+      if (f === this.me && this.revealed) { r.visible.fill(1); r.explored.fill(1); continue; }
       const sage = this.has(f, 'school') > 0, before = this.shoals.filter((s) => this.known(f, s));
       r.visible.fill(0);
       const reveal = (x: number, z: number, rad: number) => {
         const c = (x + HALF) / VCELL, d = (z + HALF) / VCELL, q = rad / VCELL;
         for (let j = Math.max(0, Math.floor(d - q)); j <= Math.min(VIS - 1, d + q); j++)
           for (let i = Math.max(0, Math.floor(c - q)); i <= Math.min(VIS - 1, c + q); i++)
-            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
+            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; if (f === this.me) this.seen[k] = this.time; }
       };
       for (const s of this.ships) if (s.alive && s.faction === f) reveal(s.x, s.z, s.cls.vision * (sage ? 1.25 : 1));
       for (const h of this.harbours) if (h.faction === f) reveal(h.x, h.z, 125);
@@ -605,7 +609,7 @@ export class World {
       case 'assault': {
         const h = this.harbours[helm.harbour];
         if (helm.fort !== undefined) {
-          const fort = this.enemyFort(h,helm.fort), gun = this.siegeGun(s);
+          const fort = this.enemyFort(h,helm.fort,s.faction), gun = this.siegeGun(s);
           if (!fort?.hp || !gun) break;
           const distance = dist(s,fort.p), max = gun.range + ROOM.tower;
           if (distance > max || distance < gun.min) {
@@ -834,7 +838,7 @@ export class World {
 
   private fire(s: Ship) {
     const guns = s.guns?.v ?? FREE;
-    const special: Ammo = s.ammoClaim?.v ?? 'stone'; s.ammo = this.has(s.faction, 'sea') || !this.harbours.some((h) => h.faction === s.faction) ? special : 'stone';
+    const special: Ammo = s.ammoClaim?.v ?? s.ammoPref ?? 'stone'; s.ammo = this.has(s.faction, 'sea') || !this.harbours.some((h) => h.faction === s.faction) ? special : 'stone';
     const vet = 1 + Math.min(5, s.kills) * 0.05;
     let rate = vet * (0.5 + 0.5 * Math.min(1, (s.crew / s.maxCrew) * 1.6));
     if (s.role !== 'flagship' && this.ships.some((o) => o.alive && o.role === 'flagship' && o.faction === s.faction && dist(o, s) < 75)) rate *= 1.18;
@@ -848,7 +852,7 @@ export class World {
       const heavy = w.kind === 'stone' || w.kind === 'bolt' || w.kind === 'flame';
       const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
       if (h && heavy && guns.k === 'harbour' && guns.fort !== undefined) {
-        const fort = this.enemyFort(h,guns.fort);
+        const fort = this.enemyFort(h,guns.fort,s.faction);
         if (!fort?.hp) return;
         const d = dist(s,fort.p);
         if (d < w.min || d > w.range + ROOM.tower) return;
@@ -901,8 +905,8 @@ export class World {
     this.emit({ k: 'shot', x: o.x, z: o.z, kind, faction, h: angTo(o, { x: x1, z: z1 }), tx: x1, tz: z1 });
   }
 
-  private damageWalls(h: Harbour, damage: number, crew: number, id?: number) {
-    const fort = id === undefined ? undefined : this.enemyFort(h,id);
+  private damageWalls(h: Harbour, damage: number, crew: number, id?: number, attacker?: FactionId) {
+    const fort = id === undefined ? undefined : this.enemyFort(h, id, attacker ?? (h.faction === 1 ? 2 : 1));
     if (id !== undefined && !fort?.hp) return;
     this.hitHarbour(h);
     if (h === this.passage?.fort && this.passage.armed) return this.passage.hit(damage);
@@ -1071,9 +1075,9 @@ export class World {
     this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
   }
 
-  enemyFort(h: Harbour, id: number) {
+  enemyFort(h: Harbour, id: number, faction: FactionId = this.me) {
     const towers = forts(h), index = towers.findIndex(p => p.id === id);
-    if (index < 0 || h.faction === 1) return;
+    if (index < 0 || h.faction === faction) return;
     const p = towers[index], name = `${h.name}${towers.length > 1 ? ` · Fort ${index+1}` : ''}`;
     if (h === this.passage?.fort) {
       const mounts = this.passage.mounts.filter(m => m.hp > 0);

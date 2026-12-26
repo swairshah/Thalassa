@@ -1,12 +1,15 @@
 import { BUILDABLE, BUILDINGS, civil, CLASSES, CRAFTS, GEAR, POWERS, type Upgrade } from '../sim/defs';
 import { TOWER_DOWN, type World } from '../sim/world';
 import { angTo, clamp, dist, type Craft, type Gear, type FactionId, type Guns, type Power, type Harbour, type Helm, type Region, type Role, type Ship, type Vec } from '../sim/types';
+import type { NetCommand } from '../net/protocol';
 
 export interface Host {
   world: World;
   faction: FactionId;
   /** Name of the doctrine currently running, used to attribute claims. */
   by: string;
+  /** Optional command forwarder used when a Guest runs doctrines locally. */
+  send?: (cmd: NetCommand) => void;
 }
 
 const isPoint = (p: any): p is Vec => p && Number.isFinite(p.x) && Number.isFinite(p.z);
@@ -176,7 +179,7 @@ export function view(h: Host, s: Ship): Unit {
   let m = cache.get(h);
   if (!m) cache.set(h, (m = new Map()));
   let e = m.get(s.id);
-  if (!e) m.set(s.id, (e = { s, u: new Unit(h, s) }));
+  if (!e || e.s !== s) m.set(s.id, (e = { s, u: new Unit(h, s) }));
   return e.u;
 }
 
@@ -228,13 +231,13 @@ export class RealmView {
     this.cost(role);
     const w = this.#h.world, f = this.#h.faction;
     const c = at ? [w.harbours[at.id]] : w.harbours.filter((q) => q.faction === f).sort((a, b) => a.queue.length - b.queue.length);
-    for (const q of c) if (w.build(f, q, role)) return true;
+    for (const q of c) if (w.build(f, q, role)) { this.#h.send?.({ k: 'buildShip', harbour: q.id, role }); return true; }
     return false;
   }
   /** Fleet upgrades from the Smithy: armour, speed or ram. */
-  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); return this.#h.world.craft(this.#h.faction, what); }
+  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); if (!this.#h.world.craft(this.#h.faction, what)) return false; this.#h.send?.({ k: 'craft', craft: what }); return true; }
   /** Powers from the Temple of War: wrath, mending, fury or wind. */
-  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
+  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); const p = { x: at.x, z: at.z }; if (!this.#h.world.call(this.#h.faction, what, p)) return false; this.#h.send?.({ k: 'power', power: what, at: p }); return true; }
   /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
-  upgrade(at: HarbourView, what: Upgrade, where?: Vec) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where); }
+  upgrade(at: HarbourView, what: Upgrade, where?: Vec) { const p = where ? { x: where.x, z: where.z } : undefined; if (!this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, p)) return false; this.#h.send?.({ k: 'upgrade', harbour: at.id, building: what, at: p }); return true; }
 }

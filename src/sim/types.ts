@@ -110,6 +110,7 @@ export interface Ship {
   guns: Claim<Guns> | null;
   sprint: Claim<boolean> | null;
   ammoClaim: Claim<Ammo> | null;
+  ammoPref?: Ammo;
   speedCap: number;
   path: Vec[];
   pathGoal: Vec | null;

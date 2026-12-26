@@ -9,7 +9,7 @@ const names = {light:'Light', heavy:'Heavy', marines:'Marines'};
 const labels = {range:'Range +10%', damage:'Damage +15%', reload:'Fire rate +20%'};
 
 export function laboratory(w: World, group: A.Group) {
-  const tech = w.realms[1].research?.[group];
+  const tech = w.realms[w.me].research?.[group];
   const tabs = A.groups.map(g => `<button class="${g === group ? 'on' : ''}" data-act="researchGroup" data-v="${g}">${names[g]}</button>`).join('');
   const effects = A.improvements.map(k => {
     const n = tech?.[k] ?? 0;
@@ -68,7 +68,7 @@ export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
       ${open ? `<button data-act="scrap" data-v="${i}" data-tip="Discard this weapon without refund">Scrap</button>` :
         `<small>${!stock || down ? 'Idle' : ready > w.time ? Math.ceil(ready-w.time)+'s' : 'Ready'}</small>`}</div>`;
   }).join('');
-  const deliveries = w.fleet(1).filter(s => s.machines?.length && dockedAt(w,s) === h).flatMap(s =>
+  const deliveries = w.fleet(w.me).filter(s => s.machines?.length && dockedAt(w,s) === h).flatMap(s =>
     [...new Set(s.machines)].map(m => `<button class="deal" data-act="install" data-id="${s.id}" data-v="${m}">Install ${A.machines[m][0]} · ${s.name}</button>`)).join('');
   const stored = available(h).map(m => `<button class="deal" data-act="fortFit" data-v="${m}" data-source="stock">Install ${A.machines[m][0]} · ${h.arsenal![m]} in store</button>`).join('');
   const expand = b.size < 2 ? `<button class="deal" data-act="expand" data-tip="${A.allowance(w,h)}/15 fort points used. Expansion costs one more.">Grow to ${A.sizes[b.size+1].name} · ${A.sizes[b.size+1].spaces} spaces <small>${A.expansionPrice(b)} amber</small></button>` : '';

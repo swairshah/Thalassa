@@ -56,7 +56,7 @@ export function shimmer(g: CanvasRenderingContext2D, view: View) {
   const {w} = view, t = performance.now() / 1000;
   g.save();
   for (const b of w.shoals) {
-    if (b.kind !== 'amber' || b.fish <= 0 || !w.known(1,b)) continue;
+    if (b.kind !== 'amber' || b.fish <= 0 || !w.known(w.me,b)) continue;
     const p = view.project(b.x, w.map.h(b.x,b.z) + .3, b.z);
     if (!p.on) continue;
     const far = clamp((view.at.d - 120)/270, 0, 1);

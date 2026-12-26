@@ -125,7 +125,7 @@ export class Env {
     u.uHaze.value = d.haze; u.uGlow.value = d.glow; u.uOvercast.value = d.overcast;
     this.flash *= Math.exp(-dt * 7);
     this.u.uFlash.value = this.flash;
-    const r = w.realms[1], k = instant ? 1 : 1 - Math.exp(-dt * 2.2), F = this.fogF, B = this.fog;
+    const r = w.realms[w.me], k = instant ? 1 : 1 - Math.exp(-dt * 2.2), F = this.fogF, B = this.fog;
     for (let i = 0; i < VIS * VIS; i++) {
       F[i * 2] += (r.visible[i] - F[i * 2]) * k; F[i * 2 + 1] += (w.clearAt(i) - F[i * 2 + 1]) * k * (instant ? 1 : 0.6);
       B[i * 4] = F[i * 2] * 255; B[i * 4 + 1] = F[i * 2 + 1] * 255;

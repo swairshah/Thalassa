@@ -87,7 +87,7 @@ export function chartWindow(center?: Vec) {
 
 export function chartMarkers(w: World, selected: ReadonlySet<number>, size: number, frame = chartWindow()) {
   const { left, top, span } = frame;
-  const ships = w.ships.filter(s => s.alive && s.x >= left && s.x <= left+span && s.z >= top && s.z <= top+span && w.sees(1, s)).map(s => ({
+  const ships = w.ships.filter(s => s.alive && s.x >= left && s.x <= left+span && s.z >= top && s.z <= top+span && w.sees(w.me, s)).map(s => ({
     s, x: (s.x-left)*size/span, y: (s.z-top)*size/span, dx: 0, dy: 0,
   }));
   // Small groups can spread out. Tight formations need narrower pennants too.
@@ -147,7 +147,7 @@ export function chartShips(g: CanvasRenderingContext2D, w: World, selected: Read
         g.rotate(Math.PI / 4);
         g.fillStyle = '#101518';
         g.fillRect(-4, -4, 8, 8);
-        g.fillStyle = s.faction === 1 ? '#ffcc56' : '#ff6959';
+        g.fillStyle = s.faction === w.me ? '#ffcc56' : '#ff6959';
         g.fillRect(-3, -3, 6, 6);
       }
     }
