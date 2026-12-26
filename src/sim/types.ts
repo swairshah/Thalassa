@@ -146,6 +146,7 @@ export interface Harbour extends Record<Building, number> {
   outpost?: boolean;
   stores?: Record<Good, number>;
   shot?: number;
+  supplied?: boolean;
   arsenal?: Partial<Record<import('./artillery').Machine, number>>;
   id: number;
   name: string;

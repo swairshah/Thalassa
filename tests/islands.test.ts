@@ -4,7 +4,7 @@ import { MISSIONS, startMission } from '../src/sim/missions';
 import { found } from './settle';
 import { passage } from '../src/sim/passage';
 import { dist, type Ship, type Harbour } from '../src/sim/types';
-import { BATCH, dockedAt, makeShot, transfer } from '../src/sim/supplies';
+import { BATCH, dockedAt, lowStock, magazine, makeShot, transfer } from '../src/sim/supplies';
 import { DT, type World } from '../src/sim/world';
 import * as A from '../src/sim/artillery';
 
@@ -168,6 +168,7 @@ test('an isolated fort only fires delivered rounds, and the same boat can reload
   expect(w.fleetCap(1)).toBe(cap);
   expect(w.canBuild(1,fort,'boat')).toMatch(/fort/i);
   expect(makeShot(w,fort)).toBe(false);
+  expect(A.service(w,fort,'replenish')).toMatch(/ship/);
   dock(w,ship,home);
   expect(transfer(w,ship,home,'shot',true,12)).toBe(0);
   const amber = w.realms[1].amber;
@@ -193,6 +194,36 @@ test('an isolated fort only fires delivered rounds, and the same boat can reload
   dock(w,ship,home);
   expect(transfer(w,ship,home,'shot',true,BATCH)).toBe(BATCH - 2);
   expect(home.shot).toBe(0);
+  expect(A.service(w,fort,'replenish')).toBeUndefined();
+  expect(fort.shot).toBe(BATCH);
+});
+
+test.each([true,false])('town strengthens local forts, town first=%s', townFirst => {
+  const w = game(), h = w.harbours[0];
+  const raise = (b: 'tower'|'hall') => {
+    expect(w.upgrade(1,h,b)).toBe(true);
+    run(w,40,()=>!h.works);
+  };
+  raise(townFirst ? 'hall' : 'tower');
+  const hp = h.maxHp;
+  raise(townFirst ? 'tower' : 'hall');
+  const p = A.forts(h)[0];
+  expect(A.battery(p).size).toBe(1);
+  expect(h.maxHp-hp).toBe(townFirst ? 1500 : 600);
+  expect(magazine(h)).toBe(36);
+  h.shot = 9;
+  h.hp -= 400;
+  expect(lowStock(h)).toBe(true);
+  const funds = w.realms[1].amber;
+  expect(A.service(w,h,'repair')).toBeUndefined();
+  expect(h.hp).toBe(h.maxHp);
+  expect(A.service(w,h,'repair')).toBeTruthy();
+  expect(A.service(w,h,'replenish')).toBeUndefined();
+  expect(w.realms[1].amber).toBe(funds-160-60);
+  expect(lowStock(h)).toBe(false);
+  w.realms[1].amber = 0;
+  expect(A.service(w,h,'replenish')).toBeTruthy();
+  expect(h.shot).toBe(21);
 });
 
 test('Workshop upgrades existing weapons by class, independently of other factions', () => {

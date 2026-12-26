@@ -723,10 +723,12 @@ export class Game {
         }
         break;
       }
+      case 'repairFort': case 'replenishFort':
       case 'refit': case 'fortFit': case 'scrap': case 'install': case 'expand': case 'unfocus': {
         const fort = this.selectedFort(); if (!fort) break;
         const {h,p} = fort, b = artillery.battery(p);
         let no: string | undefined;
+        if (a === 'repairFort' || a === 'replenishFort') no = artillery.service(this.w,h,a === 'repairFort' ? 'repair' : 'replenish');
         if (a === 'refit') this.refit = this.refit === p.id ? undefined : p.id;
         if (a === 'unfocus') delete b.focus;
         if (a === 'scrap') b.mounts.splice(Number(d.v),1);
@@ -1186,7 +1188,7 @@ export class Game {
       foot(base.x - Math.sin(base.dir)*17, base.z - Math.cos(base.dir)*17, 42, 'rgba(220,225,170,.55)', 'rgba(200,220,130,.06)');
     }
     const fort = this.selectedFort();
-    if (fort && fort.h.hp > fort.h.maxHp*TOWER_DOWN) {
+    if (fort && fort.h.shot && fort.h.hp > fort.h.maxHp*TOWER_DOWN) {
       const b = artillery.battery(fort.p), target = artillery.priority(w,fort.h,b);
       g.save(); g.lineWidth = 1.4;
       for (const model of new Set(b.mounts.map(m => m.model))) {

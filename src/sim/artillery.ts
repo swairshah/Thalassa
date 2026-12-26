@@ -1,5 +1,5 @@
 import { dist, type Harbour, type Plot, type Realm, type Ship, type WeaponDef } from './types';
-import { dockedAt } from './supplies';
+import { BATCH, dockedAt, magazine } from './supplies';
 import type { World } from './world';
 
 export const machines = {
@@ -83,9 +83,37 @@ export function expand(w: World, h: Harbour, p: Plot) {
   if (b.size >= 2 || allowance(w,h) >= 15) return 'Fort limit reached';
   const no = spend(w,h,expansionPrice(b));
   if (no) return no;
+  grow(h,b);
+}
+function grow(h: Harbour, b: Battery) {
   const gain = sizes[b.size+1].hp - sizes[b.size].hp;
   b.size++;
   h.hp += gain; h.maxHp += gain;
+  h.maxGarrison += 10;
+}
+export function townForts(w: World, h: Harbour) {
+  if (!h.hall || h.outpost) return;
+  for (const p of forts(h)) {
+    if (allowance(w,h) >= 15) break;
+    const b = battery(p);
+    if (!b.size) grow(h,b);
+  }
+}
+export function serviceQuote(w: World, h: Harbour) {
+  const rounds = Math.min(BATCH, magazine(h) - (h.shot ?? 0));
+  const repair = Math.ceil((h.maxHp - h.hp) * (w.passage ? .4 : .14));
+  const replenish = rounds * (w.passage ? 5 : 2) * (h.outpost ? 3 : 1);
+  return { repair, replenish, rounds };
+}
+export function service(w: World, h: Harbour, action: 'repair'|'replenish') {
+  if (h.faction !== 1 || !forts(h).length) return 'Select a finished fortress';
+  if (action === 'replenish' && h.outpost && !h.supplied) return 'Deliver the first ammunition by ship';
+  const quote = serviceQuote(w,h), cost = quote[action];
+  if (!(cost > 0)) return 'Already full';
+  const no = spend(w,h,cost);
+  if (no) return no;
+  if (action === 'repair') h.hp = h.maxHp;
+  else h.shot = (h.shot ?? 0) + quote.rounds;
 }
 export function produce(w: World, h: Harbour, m: Machine) {
   if (h.faction !== 1 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';

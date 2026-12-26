@@ -1,6 +1,6 @@
 import { deepHull, district, shallow, standardFit, type Passage } from './passage';
-import { space } from './supplies';
-import { allowance, battery, forts, improved, priority, sizes, weapon } from './artillery';
+import { BATCH, magazine, space } from './supplies';
+import { allowance, battery, forts, improved, priority, sizes, townForts, weapon } from './artillery';
 import { berthsOf, fits, slipway, solidsOf, type Berth } from './berths';
 import { coast, pickSpot, repeats, survey, SHORE } from './plots';
 import { CRAFT_AT, GEAR, SETTLE, BUILDABLE, BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
@@ -70,6 +70,10 @@ export class World {
     for (const s of def.amber ?? []) this.addBed('amber', s);
     for (const c of def.chests ?? []) this.dropTreasure(c, 250, Infinity);
     for (const h of this.harbours) for (const b of BUILDING_LIST) for (let i = 0; i < (repeats(b) ? h[b] : Math.min(1, h[b])); i++) { const p = pickSpot(this.map, this.harbours, h, b); if (p) h.plots.push(this.plot(b, p)); }
+    for (const h of this.harbours) if (h.tower) {
+      townForts(this,h);
+      h.shot = magazine(h);
+    }
     this.wind.dir = this.windGoal.dir = this.rng.range(-3, 3);
   }
 
@@ -371,7 +375,11 @@ export class World {
   }
   private raise(h: Harbour) {
     const u = h.works!.what; h.works = null; h[u]++;
-    if (u === 'tower') { h.maxHp += sizes[0].hp; h.hp += sizes[0].hp; h.maxGarrison += 10; }
+    if (u === 'tower') {
+      h.maxHp += sizes[0].hp; h.hp += sizes[0].hp; h.maxGarrison += 10;
+      h.shot = Math.min(magazine(h),(h.shot ?? 0) + BATCH);
+    }
+    if (u === 'hall' || u === 'tower') townForts(this,h);
     this.emit({ k: 'upgraded', harbour: h.id, what: u === 'yard' && h.yard > 1 ? 'Dock' : BUILDINGS[u].name });
   }
   craftCost(f: FactionId, c: Craft) { const n = this.realms[f].craft[c]; return n >= CRAFTS[c].max ? null : this.cut(f, CRAFTS[c].cost[n]); }
@@ -950,7 +958,7 @@ export class World {
     const b = battery(p), preferred = priority(this,h,b);
     if (!preferred) delete b.focus;
     for (const m of b.mounts) {
-      if (m.ready > this.time || (h.outpost && !h.shot)) continue;
+      if (m.ready > this.time || !h.shot) continue;
       const gun = weapon(this,m.model,h.faction);
       let best: Ship | undefined, nearest = Infinity;
       for (const s of this.ships) {
@@ -963,7 +971,9 @@ export class World {
       if (!best) continue;
       m.ready = this.time + gun.reload;
       h.reload = gun.reload;
-      if (h.outpost && !--h.shot!) this.emit({ k:'alarm', text:`${h.name} is out of ammunition. Send supplies.`, x:h.x,z:h.z });
+      h.shot--;
+      if (!h.shot || h.shot === magazine(h) / 4) this.emit({ k:'alarm',
+        text:`${h.name} · ${h.shot ? `${h.shot} shots left` : 'out of ammunition'}. Send supplies.`, x:h.x,z:h.z });
       const flight = nearest / gun.speed;
       this.launch(p,gun.kind as Projectile['kind'],h.faction,-1-h.id,14,
         best.x + Math.sin(best.h)*best.speed*flight, best.z + Math.cos(best.h)*best.speed*flight,gun,best.id,1);
@@ -974,7 +984,10 @@ export class World {
     const r = this.realms[h.faction];
     if (!this.passage && h.faction && !h.outpost) { const g = (1.1 + (h.hq ? 1.4 : 0) + h.market * 0.9) * DT; (h.stores ?? r).gold += g; r.earned += g; (h.stores ?? r).fish += (h.hq ? 0.35 : 0.12) * DT; }
     const calm = this.time - h.lastHitAt;
-    if (calm > (h.hp <= 0 ? 30 : 12)) { h.hp = Math.min(h.maxHp, h.hp + 5 * DT); h.garrison = Math.min(h.maxGarrison, h.garrison + 0.5 * DT); }
+    if (calm > (h.hp <= 0 ? 30 : 12)) {
+      if (!h.tower || h.faction !== 1) h.hp = Math.min(h.maxHp, h.hp + 5 * DT);
+      h.garrison = Math.min(h.maxGarrison, h.garrison + 0.5 * DT);
+    }
     if (h.works && this.time - h.lastHitAt > 5 && (h.works.t -= DT) <= 0) this.raise(h);
     const q = h.queue[0];
     if (q && (q.t -= DT * (h.yard > 1 ? 1.3 : 1)) <= 0) {
