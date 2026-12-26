@@ -4,6 +4,8 @@ import { VIS, type World } from '../sim/world';
 import type { HarbourSnap, RealmSnap, ShipSnap, ShoalSnap, WorldSnapshot } from './protocol';
 
 const BYTES = Math.ceil((VIS * VIS) / 8);
+const safeName = (v: unknown, fallback: string) =>
+  String(v ?? fallback).replace(/[<>&"'`]/g, '').trim().slice(0, 48) || fallback;
 
 /** Pack a 0/1 Uint8Array(10000) fog grid into a compact base64 string (~1.6 KB). */
 export function packGrid(grid: Uint8Array): string {
@@ -101,6 +103,7 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
       cargo: s.cargo ? { ...s.cargo } : null,
       freight: s.freight ? { ...s.freight } : undefined,
       docked: s.docked,
+      berth: s.faction === guest ? s.berth : null,
       gear: s.gear,
       refit: s.refit ? { ...s.refit } : null,
       firePolicy: s.firePolicy,
@@ -114,6 +117,7 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
 
   const harbours: HarbourSnap[] = w.harbours.map((h) => {
     const own = h.faction === guest;
+    const seen = own || w.visible(guest, h.x, h.z);
     const out: HarbourSnap = {
       id: h.id,
       name: h.name,
@@ -125,29 +129,29 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
       z: h.z,
       dock: { ...h.dock },
       dir: h.dir,
-      hp: h.hp,
+      hp: seen ? h.hp : h.maxHp,
       maxHp: h.maxHp,
-      garrison: h.garrison,
+      garrison: seen ? h.garrison : h.maxGarrison,
       maxGarrison: h.maxGarrison,
-      works: h.works,
-      plots: h.plots,
-      queue: own || w.visible(guest, h.x, h.z) ? h.queue : [],
+      works: seen ? h.works : null,
+      plots: seen ? h.plots : [],
+      queue: seen ? h.queue : [],
       rally: own ? h.rally : null,
       stores: own ? h.stores : undefined,
-      shot: h.shot,
-      supplied: h.supplied,
+      shot: seen ? h.shot : undefined,
+      supplied: seen ? h.supplied : undefined,
       arsenal: own ? h.arsenal : undefined,
-      lastHitAt: h.lastHitAt,
-      moorage: h.moorage,
-      yard: h.yard,
-      workshop: h.workshop,
-      smithy: h.smithy,
-      tower: h.tower,
-      market: h.market,
-      sea: h.sea,
-      war: h.war,
-      school: h.school,
-      hall: h.hall,
+      lastHitAt: seen ? h.lastHitAt : undefined,
+      moorage: seen ? h.moorage : 0,
+      yard: seen ? h.yard : 0,
+      workshop: seen ? h.workshop : 0,
+      smithy: seen ? h.smithy : 0,
+      tower: seen ? h.tower : 0,
+      market: seen ? h.market : 0,
+      sea: seen ? h.sea : 0,
+      war: seen ? h.war : 0,
+      school: seen ? h.school : 0,
+      hall: seen ? h.hall : 0,
     };
     return out;
   });
@@ -244,7 +248,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
         cls,
         role: s.role,
         faction: s.faction,
-        name: s.name,
+        name: safeName(s.name, 'Vessel'),
         x: s.x,
         z: s.z,
         h: s.h,
@@ -288,7 +292,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
         say: null,
         mem: {},
         docked: s.docked,
-        berth: null,
+        berth: s.berth ?? null,
         way: { x: s.x, z: s.z, t: snap.time, free: 0 },
         luck: 1,
         gear: s.gear,
@@ -327,6 +331,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
       cur.cargo = s.cargo;
       cur.freight = s.freight;
       cur.docked = s.docked;
+      cur.berth = s.berth ?? null;
       cur.gear = s.gear;
       cur.refit = s.refit;
       cur.firePolicy = s.firePolicy;
@@ -349,6 +354,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
     if (!h) {
       h = {
         ...hs,
+        name: safeName(hs.name, 'Harbour'),
         reload: 0,
       };
       w.harbours.push(h);

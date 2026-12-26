@@ -64,6 +64,7 @@ export interface ShipSnap {
   cargo: Ship['cargo'];
   freight?: Ship['freight'];
   docked: boolean;
+  berth?: Ship['berth'];
   gear: Gear | null;
   refit: Ship['refit'];
   firePolicy?: Ship['firePolicy'];
