@@ -2,7 +2,7 @@ import { deepHull, district, shallow, standardFit, type Passage } from './passag
 import { BATCH, dockedAt, magazine, space, supplies, transfer } from './supplies';
 import { allowance, battery, forts, improved, priority, sizes, townForts, weapon } from './artillery';
 import { berthsOf, fits, slipway, solidsOf, type Berth } from './berths';
-import { coast, pickSpot, repeats, survey, SHORE } from './plots';
+import { coast, pickSpot, repeats, ROOM, survey, SHORE } from './plots';
 import { CRAFT_AT, GEAR, SETTLE, BUILDABLE, BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
 import { GameMap, HALF, type MapDef } from './map';
 import { Rng } from './rng';
@@ -198,6 +198,20 @@ export class World {
   }
   siegeGun(s: Ship) {
     return this.arms(s).filter(w => ['stone','bolt','flame'].includes(w.kind)).sort((a,b) => b.range-a.range)[0];
+  }
+  private firingPoint(s: Ship, tower: Vec, min: number, max: number) {
+    const a = angTo(tower,s), stand = Math.max(min+6,max*.8);
+    const usable = (p: Vec) => dist(p,tower) >= min && dist(p,tower) <= max &&
+      !(this.passage && deepHull(s) && shallow(p.x,p.z)) && this.map.joined(s,p);
+    const near = this.map.nearestOpen({ x:tower.x+Math.sin(a)*stand, z:tower.z+Math.cos(a)*stand });
+    if (usable(near)) return near;
+    const shore = this.map.nearestOpen(tower);
+    if (usable(shore)) return shore;
+    for (let i = 1; i <= 32; i++) {
+      const angle = a + (i%2 ? 1 : -1)*Math.ceil(i/2)*Math.PI/16;
+      const p = { x:tower.x+Math.sin(angle)*(max-1), z:tower.z+Math.cos(angle)*(max-1) };
+      if (!this.map.isBlocked(p.x,p.z) && usable(p)) return p;
+    }
   }
   canFit(f: FactionId, s: Ship, g: Gear): string | null {
     if (s.faction !== f || civil(s.role) || s.role === 'monster') return 'Only warships carry weapons';
@@ -592,11 +606,19 @@ export class World {
         if (helm.fort !== undefined) {
           const fort = this.enemyFort(h,helm.fort), gun = this.siegeGun(s);
           if (!fort?.hp || !gun) break;
-          const distance = dist(s,fort.p), stand = Math.max(gun.min+6,gun.range*.8);
-          if (distance > gun.range || distance < gun.min) {
-            const a = angTo(fort.p,s);
-            const to = this.map.nearestOpen({ x:fort.p.x+Math.sin(a)*stand, z:fort.p.z+Math.cos(a)*stand });
-            go(Math.abs(dist(to,fort.p)-stand) < gun.range*.18 ? to : this.landing(h,s.id), 4);
+          const distance = dist(s,fort.p), max = gun.range + ROOM.tower;
+          if (distance > max || distance < gun.min) {
+            const aim = this.firingPoint(s,fort.p,gun.min,max);
+            if (!aim) {
+              const order = s.orders[0];
+              if ((order?.k === 'bombard' || order?.k === 'assault') && order.fort === helm.fort) {
+                s.orders.shift();
+                if (s.faction === 1) this.emit({k:'message',text:`${s.name}: no firing position. Use a longer-range weapon.`});
+              }
+              break;
+            }
+            const radius = dist(aim,fort.p);
+            go(aim,Math.min(4,(max-radius)/2,(radius-gun.min)/2));
           } else { want = angTo(s,fort.p); thr = 0; }
           break;
         }
@@ -826,8 +848,12 @@ export class World {
       const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
       if (h && heavy && guns.k === 'harbour' && guns.fort !== undefined) {
         const fort = this.enemyFort(h,guns.fort);
-        if (fort?.hp && dist(s,fort.p) >= w.min && dist(s,fort.p) <= w.range)
-          this.shoot(s,w,i,fort.p,0,h,fort.p.id);
+        if (!fort?.hp) return;
+        const d = dist(s,fort.p);
+        if (d < w.min || d > w.range + ROOM.tower) return;
+        // At the limit of range the near wall is reachable before the tower centre.
+        const k = d > w.range ? w.range/d : 1;
+        this.shoot(s,w,i,{ x:lerp(s.x,fort.p.x,k), z:lerp(s.z,fort.p.z,k) },0,h,fort.p.id);
         return;
       }
       if (h && heavy && dist(s, h) >= w.min && h.faction !== s.faction && h.hp > 0 && dist(s, h) < w.range + 12) return this.shoot(s, w, i, h, 0,h);

@@ -7,6 +7,19 @@ import { forts } from '../src/sim/artillery';
 
 const game = () => startMission(MISSIONS.find(m => m.id === 'cyclades')!, new Runtime(), 7);
 
+test.each([0,1])('a Fire Siphon closes to the wall of Rival tower %i', index => {
+  const w = startMission(MISSIONS.find(m => m.id === 'proving')!,new Runtime(),7);
+  const h = w.harbours[1], tower = forts(h)[index];
+  const ship = w.spawn('fire',1,{ x:h.dock.x,z:h.dock.z+55 });
+  const before = w.enemyFort(h,tower.id)!.hp;
+  ship.orders = [{ k:'bombard',harbour:h.id,fort:tower.id }];
+  for (let i=0; i<1200 && w.enemyFort(h,tower.id)!.hp === before; i++) w.step();
+  expect(w.enemyFort(h,tower.id)!.hp).toBeLessThan(before);
+  const shot = w.events.find(e => e.k === 'shot' && e.kind === 'flame' && e.faction === 1);
+  expect(shot).toBeDefined();
+  if (shot?.k === 'shot') expect(dist(shot,{ x:shot.tx!,z:shot.tz! })).toBeLessThanOrEqual(w.siegeGun(ship)!.range + 1e-6);
+});
+
 test('a siege order silences the chosen tower without damaging its neighbour', () => {
   const w = game(), h = w.harbours.find(h => h.tower === 3)!;
   const [other,chosen] = forts(h);
