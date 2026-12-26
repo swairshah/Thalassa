@@ -1,7 +1,7 @@
 {
   "name": "thalassa",
   "productName": "Thalassa",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "A naval strategy game where fleets are commanded with code.",
   "author": "Swair Shah",
   "private": true,

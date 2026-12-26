@@ -44,8 +44,17 @@ const complete = (c: CompletionContext) => {
   const dot = w.text.lastIndexOf('.');
   return { from: dot >= 0 ? w.from + dot + 1 : w.from, options: [...words.map((label) => ({ label, type: 'property' })), snippetCompletion('tick(ship, { world, params, mem }) {\n  ${}\n},', { label: 'tick', detail: 'hook', type: 'function' }), snippetCompletion('squad(group, { world, params, draw }) {\n  for (const ship of group) {\n    ${}\n  }\n},', { label: 'squad', detail: 'hook', type: 'function' })] };
 };
-const theme = EditorView.theme({ '&': { backgroundColor: 'transparent', color: 'var(--ink)' }, '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--soft)', border: 'none' }, '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'rgba(152,29,18,.08)' }, '.cm-cursor': { borderLeftColor: 'var(--red)', borderLeftWidth: '2px' }, '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'rgba(152,29,18,.22) !important' }, '.cm-tooltip': { backgroundColor: 'var(--stone-lit)', border: '1px solid var(--side)', color: 'var(--ink)' }, '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--red)', color: '#fff3e2' }, '.cm-matchingBracket': { backgroundColor: 'rgba(152,29,18,.25) !important', color: 'var(--ink) !important' } }, { dark: false });
-const hl = HighlightStyle.define([{ tag: [t.keyword, t.controlKeyword], color: 'var(--red)' }, { tag: [t.string, t.special(t.string)], color: '#5a4300' }, { tag: [t.number, t.bool, t.null], color: 'var(--red)' }, { tag: t.comment, color: 'var(--soft)' }, { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--violet)' }, { tag: t.propertyName, color: 'var(--ink)' }, { tag: t.operator, color: 'var(--soft)' }]);
+const theme = EditorView.theme({
+  '&': { backgroundColor: 'transparent', color: 'var(--ink)' },
+  '.cm-gutters': { backgroundColor: '#1c1b1c', color: 'var(--soft)', border: 'none' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#fff5dc12' },
+  '.cm-cursor': { borderLeftColor: 'var(--red)', borderLeftWidth: '2px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#485363 !important' },
+  '.cm-tooltip': { backgroundColor: 'var(--stone-lit)', border: '1px solid var(--side)', color: 'var(--ink)' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--red)', color: 'var(--ground)' },
+  '.cm-matchingBracket': { backgroundColor: '#634e29 !important', color: 'var(--ink) !important' },
+}, { dark: true });
+const hl = HighlightStyle.define([{ tag: [t.keyword, t.controlKeyword], color: 'var(--red)' }, { tag: [t.string, t.special(t.string)], color: '#ace0b2' }, { tag: [t.number, t.bool, t.null], color: 'var(--red)' }, { tag: t.comment, color: '#b7b1a8' }, { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--violet)' }, { tag: t.propertyName, color: 'var(--ink)' }, { tag: t.operator, color: 'var(--soft)' }]);
 
 export function makeEditor(parent: HTMLElement, onSave: () => void) {
   const v = new EditorView({ parent, state: EditorState.create({ extensions: [
