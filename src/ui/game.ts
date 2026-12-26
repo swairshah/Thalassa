@@ -524,7 +524,16 @@ export class Game {
       return { say: `Dock at ${dock.name}`, more: dock.outpost ? 'Weapons and ammunition' : 'Load or unload cargo', at: dock, r: 16,
         run: queue => this.dockAt(dock, queue) };
     }
-    if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id))) || site) return null;
+    if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id)))) return null;
+    const trade = (h: Harbour): Intent | null => {
+      const buy = work.filter(q => q.role === 'trader');
+      if (!buy.length || w.passage || h.outpost || w.hostile(1,h.faction)) return null;
+      return { say: `Trade with ${h.name}`, more: `${many(buy)}, back and forth. Longer trips pay more`, at:h, r:30, run: queue => {
+        this.order(k => buy.includes(k) ? { k:'trade', harbour:h.id } : null, queue);
+        this.ping(h.dock,GOLD);
+      } };
+    };
+    if (site) return site.h.faction === 0 && !war.length ? trade(site.h) : null;
     const bed = this.bedAt(x, y); if (bed && !work.length && s.some(q => q.grain)) return { say: 'Sealed grain for Naxos', at: bed, r: 12, run: () => this.say('Use a boat to gather. The grain is sealed.', 'bad') };
     if (bed && work.length) {
       if (!bed.fish) return { say: this.volume(bed), more: 'Choose another site on the chart', at: bed, r: bed.r, run: () => this.say('This site is depleted', 'bad') };
@@ -541,8 +550,7 @@ export class Game {
     const pier = this.pierAt(this.view.ground(x, y)), h = pier?.faction === 1 ? pier : this.townAt(x, y); if (!h || !this.charted(h)) return null;
     if (h.faction === 1) { if (!pier) return null; const hurt = s.some((q) => q.hull < q.maxHull * 0.98 || q.crew < q.maxCrew * 0.97), load = s.some((q) => q.cargo); if (!war.length && !hurt && (!load || !work.some((q) => q.cargo && !q.orders.some((o) => o.k === 'fish' || o.k === 'trade')))) return null; return { say: `${hurt ? 'Repair' : load ? 'Unload' : 'Tie up'} at ${h.name}`, at: { x: h.x + Math.sin(h.dir) * 12, z: h.z + Math.cos(h.dir) * 12 }, r: 22, run: (q) => { const jobs = new Map(work.map((k) => [k.id, k.orders.filter((o) => o.k === 'fish' || o.k === 'trade')])); this.order(() => ({ k: 'repair', harbour: h.id }), q); for (const k of work) if (!q) k.orders.push(...jobs.get(k.id)!); this.ping(h.dock, GOLD); } }; }
     if (war.length) return { say: `Attack ${h.name}`, more: h.hp > h.maxHp * 0.15 && !s.some((q) => q.role === 'bomber' || q.role === 'flagship' || q.gear === 'catapult') ? 'You have no catapults to break the walls' : h.faction ? undefined : 'A free city. Take it and it earns for you', at: h, r: 30, foe: true, run: (q) => { this.order((k) => (civil(k.role) ? null : { k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } };
-    if (w.passage) return null;
-    const buy = work.filter((q) => q.role === 'trader'); return buy.length && !w.hostile(1, h.faction) ? { say: `Trade with ${h.name}`, more: `${many(buy)}, back and forth. Longer trips pay more`, at: h, r: 30, run: (q) => { this.order((k) => (k.role === 'trader' ? { k: 'trade', harbour: h.id } : null), q); this.ping(h.dock, GOLD); } } : null;
+    return trade(h);
   }
   private charted(h: Vec) { return !!this.w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]; }
   /** Your ships inside a dragged box. With ships in hand and none in the box, the box is an area to scout. */
