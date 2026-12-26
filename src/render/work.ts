@@ -8,7 +8,7 @@ import { tint, type Env } from './env';
 import { Kit } from './kit';
 import { ShipView, type Crowd } from './ships';
 
-const LOAD = { fish: 0x9fc4cc, amber: 0xff9a1c, gold: 0xb58a4a, plank: 0x8d6f4c };
+const LOAD = { fish: 0x9fc4cc, amber: 0xff9a1c, trade: 0xb58a4a, plank: 0x8d6f4c };
 const MEN = [0xd8432a, 0xf6ead2, 0x7a94a8];
 
 interface Site { job: object; ship: ShipView; frame: THREE.Mesh; props: THREE.Mesh; at: ReturnType<typeof slipway>; y: number; land: boolean; L: number; staging: number }
@@ -81,7 +81,7 @@ export class Work {
     const trade = !!manual || (s.role === 'trader' && auto && s.orders[0]?.k === 'trade');
     const mend = !w.harbours[s.berth!.b.harbour].outpost && (s.hull < s.maxHull * 0.99 || !!s.refit);
     if (!out && !trade && !mend) return;
-    const men = out || trade ? 5 : 3, run = b.distanceTo(c), all = gap + run, col = out ? LOAD[kind as 'fish' | 'amber'] : trade ? LOAD.gold : LOAD.plank, inward = manual?.load ?? (!out && (mend || !kind));
+    const men = out || trade ? 5 : 3, run = b.distanceTo(c), all = gap + run, col = out ? LOAD[kind as 'fish' | 'amber'] : trade ? LOAD.trade : LOAD.plank, inward = manual?.load ?? (!out && (mend || !kind));
     for (let i = 0; i < men; i++) { const u = (t * 0.95 / Math.max(1, all) + i / men) % 1, go = u < 0.5, d = (go ? u * 2 : 2 - u * 2) * all, k = d < gap ? d / gap : (d - gap) / run, A = d < gap ? a : b, B = d < gap ? b : c, off = 0.42, h = Math.atan2(B.x - A.x, B.y - A.y) + (go ? 0 : Math.PI), x = A.x + (B.x - A.x) * k + Math.cos(h) * off, z = A.y + (B.y - A.y) * k - Math.sin(h) * off, yy = top + (d < gap ? 0.2 : 0.05) + Math.abs(Math.sin(t * 6 + i)) * 0.035; this.crowd.man(x, yy, z, h, MEN[(i + 1) % 3]); if (go !== inward) this.box(x + Math.sin(h) * 0.35, yy + 0.95, z + Math.cos(h) * 0.35, col === LOAD.plank ? 0.25 : 0.62, col === LOAD.plank ? 0.12 : 0.5, col === LOAD.plank ? 1.9 : 0.62, h, col); }
     // What has been landed piles up at the end of the pier until the hold is empty.
     if (out) { const n = Math.min(9, Math.floor(Number(s.mem.landed ?? 0) / 5)); for (let i = 0; i < n; i++) this.box(c.x + ((i % 3) - 1) * 0.8, 2.6 + Math.floor(i / 6) * 0.6, c.y + (Math.floor(i / 3) % 2) * 0.8, 0.7, 0.6, 0.7, i * 0.2, col); }

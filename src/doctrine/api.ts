@@ -104,7 +104,7 @@ export class Unit {
   get kills() { return this.#s.kills; }
   get cargo() { return this.#s.cargo ? { kind: this.#s.cargo.kind, amount: this.#s.cargo.amount } : null; }
   get freight() { return { ...this.#s.freight }; }
-  get full() { return this.#s.cargo?.kind === 'gold' || (this.#s.cargo?.amount ?? 0) + Object.values(this.freight).reduce((n, v) => n + v, 0) >= this.#h.world.hold(this.#s) - 1e-6; }
+  get full() { return this.#s.cargo?.kind === 'trade' || (this.#s.cargo?.amount ?? 0) + Object.values(this.freight).reduce((n, v) => n + v, 0) >= this.#h.world.hold(this.#s) - 1e-6; }
   get capacity() { return this.#h.world.hold(this.#s); }
   /** The extra weapon aboard, or on order. */
   get gear() { return this.#s.gear; }
@@ -119,7 +119,7 @@ export class Unit {
   get beingBoarded() { return this.#h.world.isGrappled(this.#s); }
   get canRam() { return this.#s.cls.ram > 0; }
   get ramReady() { return this.#s.cls.ram > 0 && this.#s.ramCooldown <= 0; }
-  get strength() { return (this.#s.cls.gold / 100) * (0.3 + 0.7 * this.hull); }
+  get strength() { return (this.#s.cls.amber / 100) * (0.3 + 0.7 * this.hull); }
   get post(): Vec { return { ...this.#s.post }; }
   set post(p: Vec) { if (this.mine) { need(p, 'post'); this.#s.post = { x: p.x, z: p.z }; } }
   get mem() { return this.mine ? this.#s.mem : {}; }
@@ -198,7 +198,7 @@ export class WorldView {
   get treasures() {
     const w = this.#h.world;
     return w.treasures.filter(t => w.visible(this.#h.faction, t.x, t.z))
-      .map(t => ({ x: t.x, z: t.z, gold: w.passage ? 0 : t.amount, amber: w.passage ? t.amount : 0 }));
+      .map(t => ({ x: t.x, z: t.z, amber: t.amount }));
   }
   #beds(kind: 'fish' | 'amber') { const w = this.#h.world; return w.shoals.filter((s) => s.kind === kind && w.known(this.#h.faction, s)).map((s) => ({ id: s.id, kind, x: s.x, z: s.z, left: s.fish, fish: s.fish })); }
   /** Fishing grounds and amber beds appear once someone has seen them. */
@@ -217,7 +217,6 @@ export class WorldView {
 export class RealmView {
   #h: Host;
   constructor(h: Host) { this.#h = h; }
-  get gold() { return this.#h.world.realms[this.#h.faction].gold; }
   get fish() { return this.#h.world.realms[this.#h.faction].fish; }
   get amber() { return this.#h.world.realms[this.#h.faction].amber; }
   get income() { return this.#h.world.income(this.#h.faction); }
@@ -236,8 +235,6 @@ export class RealmView {
   craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); return this.#h.world.craft(this.#h.faction, what); }
   /** Powers from the Temple of War: wrath, mending, fury or wind. */
   call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
-  /** Sells 40 amber for gold. */
-  sell() { return this.#h.world.sell(this.#h.faction); }
   /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
   upgrade(at: HarbourView, what: Upgrade, where?: Vec) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where); }
 }

@@ -3,14 +3,14 @@ export interface Vec { x: number; z: number }
 export type FactionId = 0 | 1 | 2 | 3 | 4;
 export type Role = 'siege' | 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
 export type Ammo = 'stone' | 'fire' | 'lime';
-export type Good = 'gold' | 'fish' | 'amber';
+export type Good = 'fish' | 'amber';
 export type Supply = Good | 'shot';
 export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school' | 'hall';
 /** A weapon from the workshop, fitted to a ship besides its own. */
 export type Gear = 'catapult' | 'scorpion';
 export type Craft = 'armour' | 'speed' | 'ram' | 'power' | 'range';
 export type Power = 'wrath' | 'fury' | 'mending' | 'wind';
-export interface Price { gold: number; amber: number }
+export interface Price { amber: number }
 export type ProjectileKind = 'arrows' | 'bolt' | 'stone' | 'fire' | 'lime';
 
 export interface WeaponDef {
@@ -41,7 +41,7 @@ export interface ShipClass {
   ram: number;
   boarding: number;
   weapons: WeaponDef[];
-  gold: number;
+  amber: number;
   fish: number;
   time: number;
   yard: number;
@@ -120,7 +120,7 @@ export interface Ship {
   lastHitAt: number;
   lastHitBy: number;
   kills: number;
-  cargo: { kind: Good; amount: number } | null;
+  cargo: { kind: Good | 'trade'; amount: number } | null;
   /** Manually loaded goods stay aboard until the player unloads them. */
   freight?: Partial<Record<Supply, number>>;
   handling?: { kind: Supply; load: boolean; until: number; harbour: number };
@@ -166,7 +166,7 @@ export interface Harbour extends Record<Building, number> {
   plots: Plot[];
   reload: number;
   lastHitAt: number;
-  queue: { cls: Role; t: number; paid: { gold: number; fish: number; amber: number } }[];
+  queue: { cls: Role; t: number; paid: { fish: number; amber: number } }[];
   rally: Vec | null;
 }
 
@@ -202,7 +202,6 @@ export interface Region { name: string; x: number; z: number; r: number }
 export interface Realm {
   research?: import('./artillery').Research;
   faction: FactionId;
-  gold: number;
   fish: number;
   amber: number;
   craft: Record<Craft, number>;
@@ -233,7 +232,7 @@ export type SimEvent =
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
   | { k: 'power'; what: Power; x: number; z: number; faction: FactionId }
   | { k: 'scouted'; ship: number; faction: FactionId }
-  | { k: 'treasure'; x: number; z: number; amount: number; resource: 'amber' | 'gold'; faction: FactionId; ship: number }
+  | { k: 'treasure'; x: number; z: number; amount: number; resource: 'amber'; faction: FactionId; ship: number }
   | { k: 'delivered'; ship: number; amount: number; what: Good; faction: FactionId; x: number; z: number }
   | { k: 'hit'; ship: number; by: number }
   | { k: 'harbourHit'; harbour: number; faction: FactionId }

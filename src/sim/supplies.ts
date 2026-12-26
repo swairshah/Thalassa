@@ -1,7 +1,7 @@
 import type { Harbour, Ship, Supply } from './types';
 import type { World } from './world';
 
-export const supplies: Supply[] = ['fish', 'amber', 'gold', 'shot'];
+export const supplies: Supply[] = ['fish', 'amber', 'shot'];
 export const MAGAZINE = 24;
 export const BATCH = 12;
 
@@ -15,13 +15,13 @@ export function lowStock(h: Harbour) {
 }
 
 export function aboard(s: Ship, kind: Supply) {
-  // A trade contract is not a purse of spendable gold.
-  const gathered = kind !== 'gold' && s.cargo?.kind === kind ? s.cargo.amount : 0;
+  // A trade contract is not a purse of spendable amber.
+  const gathered = s.cargo?.kind === kind ? s.cargo.amount : 0;
   return (s.freight?.[kind] ?? 0) + gathered;
 }
 
 export function space(w: World, s: Ship, kind: Supply) {
-  if (s.grain || s.cargo?.kind === 'gold' || s.role === 'monster') return 0;
+  if (s.grain || s.cargo?.kind === 'trade' || s.role === 'monster') return 0;
   const used = supplies.reduce((n, k) => n + aboard(s, k), 0);
   const room = w.hold(s) - used;
   const limit = s.role === 'trader' ? 4 * BATCH : s.role === 'boat' ? BATCH : MAGAZINE;
@@ -38,7 +38,7 @@ export function dockedAt(w: World, s: Ship) {
 }
 
 export function transferable(w: World, s: Ship, h: Harbour, kind: Supply, load: boolean) {
-  if (s.grain || dockedAt(w, s) !== h || (h.outpost && kind !== 'shot') || (w.passage && kind === 'gold')) return 0;
+  if (s.grain || dockedAt(w, s) !== h || (h.outpost && kind !== 'shot')) return 0;
   const from = load ? ashore(w, h, kind) : aboard(s, kind);
   const room = load ? space(w, s, kind) : kind === 'shot' ? magazine(h) - (h.shot ?? 0) : Infinity;
   const n = Math.min(from, room);
@@ -75,9 +75,9 @@ export function transfer(w: World, s: Ship, h: Harbour, kind: Supply, load: bool
 
 export function makeShot(w: World, h: Harbour) {
   if ((!h.yard && !h.workshop) || h.outpost || (h.shot ?? 0) + BATCH > magazine(h)) return false;
-  const stock = w.stock(h), kind = w.passage ? 'amber' : 'gold', cost = w.passage ? 60 : 24;
-  if (stock[kind] < cost) return false;
-  stock[kind] -= cost;
+  const stock = w.stock(h), cost = w.passage ? 60 : 24;
+  if (stock.amber < cost) return false;
+  stock.amber -= cost;
   h.shot = (h.shot ?? 0) + BATCH;
   return true;
 }

@@ -11,7 +11,7 @@ import { Runtime, DIRECT, type Assignment } from '../doctrine/runtime';
 import { BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFT_AT, CRAFTS, FACTIONS, GEAR, POWERS } from '../sim/defs';
 import { HALF, WORLD } from '../sim/map';
 import { MISSIONS, spawnGroup, startMission, type Mission } from '../sim/missions';
-import { LOT, DT, VIS, TOWER_DOWN, type Formation, type World } from '../sim/world';
+import { DT, VIS, TOWER_DOWN, type Formation, type World } from '../sim/world';
 import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, type Price, type FactionId, type Harbour, type Order, type Role, type Ship, type SimEvent, type Vec } from '../sim/types';
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { slipway } from '../sim/berths';
@@ -31,7 +31,7 @@ type Gfx = 'auto' | 'full' | 'low'; const GFX = 'thalassa.gfx';
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const KEY = 'thalassa.doctrines', SHAPES: Formation[] = ['line', 'wedge', 'column'], GREEK = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa'];
 const WINDS = ['Boreas', 'Kaikias', 'Apeliotes', 'Euros', 'Notos', 'Lips', 'Zephyros', 'Skiron'];
-const words = (c: Partial<Price> & { fish?: number }) => [c.gold && `${c.gold} gold`, c.amber && `${c.amber} amber`, c.fish && `${c.fish} fish`].filter(Boolean).join(', ');
+const words = (c: Partial<Price> & { fish?: number }) => [c.amber && `${c.amber} amber`, c.fish && `${c.fish} fish`].filter(Boolean).join(', ');
 const paintings = ['move','stop','cargo','explore','amber','fish','town','fort','fight','board','ram','escort','repair','patrol','shape','ammo'] as const;
 function tile(art: typeof paintings[number], label: string, tip: string, act: string, value = '', key = '', on = false, dim = false) {
   const i = paintings.indexOf(art);
@@ -41,7 +41,7 @@ function tile(art: typeof paintings[number], label: string, tip: string, act: st
 const POWER_KEYS: [Power, string][] = [['wrath', 'P'], ['mending', 'O'], ['fury', 'I'], ['wind', 'U']];
 const SHOTS = ['stone', 'fire-pots', 'quicklime'] as const, SHOT_NAME = { stone: 'Stone', 'fire-pots': 'Fire pots', quicklime: 'Quicklime' };
 const DOCTRINE_EMBLEM: Record<string, string> = { 'repair-when-hurt': 'repair', 'board-and-bombard': 'board', 'standard-orders': 'standard', 'merchant-routine': 'coin', quartermaster: 'yard', 'protect-region': 'escort', 'fire-pots': 'pots', quicklime: 'lime', 'kraken-mind': 'trident' };
-const WHAT = { gold: 'gold', fish: 'provisions', amber: 'amber' };
+const WHAT = { fish: 'provisions', amber: 'amber' };
 
 /** What the doctrine sheet shows: one assignment, your own orders, or the library. */
 type Sheet = number | 'orders' | 'add' | null;
@@ -516,7 +516,7 @@ export class Game {
     const site = this.siteAt(x,y);
     if (site && site.h.faction !== 1 && war.length) {
       const f = w.enemyFort(site.h,site.id);
-      if (f) return { say:`${f.hp ? 'Bombard' : 'Disarmed'} · ${f.name}`, more:this.fortInfo(site.h,site.id), at:f.p, r:7, foe:true,
+      if (f) return { say:`${f.hp ? 'Bombard' : site.h === w.passage?.fort || site.h.hp > site.h.maxHp*TOWER_DOWN ? 'Disarmed' : 'Land troops'} · ${f.name}`, more:this.fortInfo(site.h,site.id), at:f.p, r:7, foe:true,
         run: queue => this.bombard(site.h,site.id,queue) };
     }
     const dock = site ? (w.passage || order ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
@@ -554,7 +554,14 @@ export class Game {
   }
   private bombard(h: Harbour, id: number, queue: boolean) {
     const f = this.w.enemyFort(h,id);
-    if (!f?.hp) return this.say('Fort disarmed. Attack the port to land troops.', 'bad');
+    if (!f) return;
+    if (!f.hp) {
+      if (h === this.w.passage?.fort) return this.say('South Fort is disarmed. The channel is open.');
+      if (h.hp > h.maxHp*TOWER_DOWN) return this.say('Tower down. Target a remaining tower or attack the harbour.');
+      this.order(s => civil(s.role) ? null : { k:'assault', harbour:h.id },queue);
+      this.ping(h,RED);
+      return this.say(`Land troops at ${h.name}`);
+    }
     if (!this.ships().some(s => this.w.siegeGun(s))) return this.say('Use a ship with a catapult, ballista or fire weapon.', 'bad');
     this.order(s => this.w.siegeGun(s) ? { k:'bombard', harbour:h.id, fort:id } : null,queue);
     this.ping(f.p,RED);
@@ -562,7 +569,10 @@ export class Game {
   }
   private fortInfo(h: Harbour, id: number) {
     const f = this.w.enemyFort(h,id);
-    return f && this.w.visible(1,f.p.x,f.p.z) ? `${Math.ceil(f.hp)}/${Math.ceil(f.max)} HP · ${f.power ? `${f.power} damage/volley · range ${f.range}` : 'Disarmed'}` : '';
+    if (!f || !this.w.visible(1,f.p.x,f.p.z)) return '';
+    const ammo = h.outpost ? ` · ${h.shot ?? 0} shots` : '';
+    const fire = f.power ? `${f.power} damage/volley · range ${f.range}` : 'Disarmed';
+    return `${Math.ceil(f.hp)}/${Math.ceil(f.max)} HP · ${fire}${ammo}`;
   }
   private siteAt(x: number, y: number) {
     // A building counts from its foot to its roof, so tall ones are as easy to hit as wide ones.
@@ -767,7 +777,6 @@ export class Game {
       case 'role': this.port = null; this.sel = new Set(this.w.fleet(1).filter((s) => (d.v === 'war' ? !civil(s.role) : s.role === d.v) && (!d.in || this.sel.has(s.id))).map((s) => s.id)); break;
       case 'build': if (h && !this.w.build(1, h, d.v as Role)) this.say(this.w.canBuild(1, h, d.v as Role) ?? '', 'bad'); break; case 'cancel': if (h) this.w.cancelBuild(h, Number(d.v)); break; case 'upgrade': if (h) { const no = this.w.canRaise(1, h, d.v as Building); if (no) this.say(no, 'bad'); else if (d.v !== 'hall' && (!h[d.v as Building] || repeats(d.v as Building))) { this.setMode('place'); this.placing = { h, b: d.v as Building }; this.info(); } else { this.w.upgrade(1, h, d.v as Building); this.audio.play('order'); } } break;
       case 'pane': this.pane = this.pane === 'main' ? 'doctrines' : 'main'; this.show(null); break;
-      case 'sell': if (this.w.sell(1, h ?? undefined)) this.audio.play('coin', 0.6); break;
       case 'strike': { const t = this.foe !== null ? this.w.get(this.foe) : undefined; if (t) this.strike(d.v as 'ram' | 'board' | 'attack', t); break; }
       case 'fit': { let n = 0, no: string | null = null; for (const q of this.ships()) { const e = this.w.canFit(1, q, d.v as Gear); if (e) no ??= e; else { this.w.fit(1, q, d.v as Gear); n++; } } if (n) { this.audio.play('order'); this.say(`${n} ${n > 1 ? 'ships are' : 'ship is'} sailing in to be fitted`); } else if (no) this.say(no, 'bad'); break; }
       case 'work': {
@@ -790,7 +799,7 @@ export class Game {
       case 'tab': this.tab = d.v as Tab; this.site = null; break;
       case 'ships': { this.tab = 'ships'; const y = h?.plots.find((q) => q.what === 'yard' && h.works?.plot !== q); if (h && y) this.site = { h: h.id, id: y.id }; break; }
       case 'mend': { const l = this.hurt(); this.w.order(l.map((s) => s.id), () => ({ k: 'repair', harbour: this.w.port(1, l[0])!.id })); this.audio.play('order'); break; }
-      case 'food': if (this.w.buyFood(1, h ?? undefined)) this.audio.play('coin', 0.6); else this.say('Provisions cost 90 gold', 'bad'); break;
+      case 'food': if (this.w.buyFood(1, h ?? undefined)) this.audio.play('coin', 0.6); else this.say('Provisions cost 90 amber', 'bad'); break;
       case 'researchGroup': this.group = d.v as artillery.Group; break;
       case 'research': {
         if (!h) break;
@@ -878,7 +887,7 @@ export class Game {
     const wind = WINDS[Math.round((Math.atan2(-Math.sin(d), Math.cos(d)) / Math.PI) * 4 + 8) % 8], force = ['calm', 'light', 'fresh', 'strong', 'a gale'][Math.min(4, Math.floor(w.wind.strength * 5))];
     const cell = (i: string, v: string, tip: string) => `<span data-tip="${tip}">${i}<b>${v}</b></span>`;
     const carried = (kind: 'fish' | 'amber') => Math.ceil(w.fleet(1).reduce((n, s) => n + aboard(s,kind), 0));
-    this.put('top', w.passage ? `${cell(ic('amber'), n(q.amber), `Amber · ${carried('amber')} still at sea`)}${cell(ic('jar'), n(q.fish), `Fish · ${carried('fish')} still at sea`)}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Fleet capacity')}` : `${cell(ic('coin'), free ? '∞' : n(q.gold), `Gold. Your harbours earn ${(w.income(1) * 60).toFixed(0)} a minute, and merchants bring more.`)}${cell(ic('amber'), n(q.amber), 'Amber. Boats gather it. Better buildings, upgrades and powers need it.')}${cell(ic('jar'), free ? '∞' : n(q.fish), 'Provisions. Boats catch fish. Ships need them to launch.')}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Ships, and how many you have room for. A Moorage makes room for more.')}`);
+    this.put('top', `${cell(ic('amber'), free ? '∞' : n(q.amber), `Amber · ${carried('amber')} still at sea`)}${cell(ic('jar'), free ? '∞' : n(q.fish), `Fish · ${carried('fish')} still at sea`)}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Fleet capacity · build a Moorage for more')}`);
     const sun = hour >= 5 && hour < 19.5;
     this.put('wind', `<span data-tip="${wind}, strength ${Math.round(w.wind.strength * 10)} (${force}). Sailing with the wind is faster.">${compass(this.view.at.yaw, d)}</span>`);
     this.put('time', `<span data-tip="A full day lasts eighteen minutes."><svg viewBox="0 0 24 24">${sun ? '<circle cx="12" cy="12" r="6" fill="var(--red)"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="var(--red)" stroke-width="2"/>' : '<path d="M15 2.500A9.500 9.500 0 1 0 21.500 15 8 8 0 0 1 15 2.500z" fill="var(--ink)"/>'}</svg></span><b>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b><button data-act="pause" data-tip="${this.paused ? 'Resume' : 'Pause'} (Space)"><svg viewBox="0 0 14 14"><path d="${this.paused ? 'M3 1l10 6-10 6z' : 'M2 1h3.500v12H2zM8.500 1H12v12H8.500z'}" fill="currentColor"/></svg></button><button data-act="speed" data-v="${this.speed >= 4 ? 1 : this.speed * 2}" data-tip="Speed (+ and −)">${this.speed}×</button><button data-act="full" data-tip="Full screen (F11)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z" fill="currentColor"/></svg></button><button data-act="help" data-tip="Goals, sound and shortcuts (?)" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z" fill="currentColor"/></svg></button>`);
@@ -963,6 +972,10 @@ export class Game {
     if (s.helm?.v.k === 'dock' && s.cargo && !s.berth) return `${this.moorage(s) ?? `Returning to ${this.w.harbours[s.helm.v.harbour].name}`} · ${Math.floor(s.cargo.amount)} ${s.cargo.kind}`;
     if (s.helm?.v.k === 'fish' && s.cargo) return `${this.verb(s)} · ${Math.floor(s.cargo.amount)}/${this.w.hold(s)}`;
     const activity = this.moorage(s) || (s.refit ? 'Going in to be fitted' : s.helm ? this.verb(s) : 'Waiting for orders');
+    if (s.cargo && !s.grain && !s.docked) {
+      const goods = s.cargo.kind === 'trade' ? 'Trade goods' : `${Math.floor(s.cargo.amount)} ${s.cargo.kind}`;
+      return `${activity} · ${goods}`;
+    }
     const source = s.helm?.by;
     return source && source !== 'Your orders' ? `${activity} · ${esc(source)}` : activity;
   }
@@ -998,8 +1011,8 @@ export class Game {
     tiles.push(tile('repair','Repair','Go to the nearest friendly dock.','repair','','X'),mode('escort','Escort','G'));
     const orders = `<div class="commands">${tiles.join('')}</div>`;
     const conversion = one?.role === 'trader' && this.capital() && this.mode === 'settle' && !this.foundingFort ?
-      `<button class="deal" data-act="found" data-v="convert">${this.convertMerchant ? 'Cancel conversion' : `Give up ${esc(one.name)} instead · save 100 ${w.passage ? 'amber' : 'gold'}`}</button>` : '';
-    const gear = work ? conversion : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.gold} gold, ${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
+      `<button class="deal" data-act="found" data-v="convert">${this.convertMerchant ? 'Cancel conversion' : `Give up ${esc(one.name)} instead · save 100 amber`}</button>` : '';
+    const gear = work ? conversion : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
     const powers = !work && w.has(1, 'war') ? `<div class="grid four">${POWER_KEYS.map(([k, key]) => { const wait = Math.max(0, w.realms[1].ready[k] - w.time); return `<button class="met ${this.mode === k || w.realms[1].until[k] > w.time ? 'on' : ''} ${w.canCall(1, k) ? 'no' : ''}" data-act="power" data-v="${k}" data-tip="${POWERS[k].name} (${key}), ${POWERS[k].amber} amber. ${POWERS[k].blurb}">${wait ? `<b>${Math.ceil(wait)}</b>` : em(k)}</button>`; }).join('')}</div>` : '';
     const role = one ? `<p class="kind"><b>${one.cls.name}</b>${w.passage ? deepHull(one) ? ' · deep' : ' · shallow' : ''}<br>${purpose(one,!!w.passage)}</p>` : '';
     const portrait = kinds.length === 1 ? vessel(kinds[0]) : '';
@@ -1052,9 +1065,9 @@ export class Game {
   /** The hold, one square for every ten it can carry. */
   private cargo(s: Ship) {
     if (s.grain) return '<p>Sealed grain · Naxos</p>';
-    if (s.freight || dockedAt(this.w, s)) return s.cargo?.kind === 'gold' ? '<p>Trade goods · sell at the next port</p>' : '';
-    const size = this.w.passage ? 100 : 10, n = Math.ceil(this.w.hold(s) / size), c = s.cargo, full = !c ? 0 : c.kind === 'gold' ? n : Math.ceil(c.amount / size), icon = c ? ic({ gold: 'coin', fish: 'jar', amber: 'amber' }[c.kind]) : '';
-    return `<div class="hold" data-tip="${c ? (c.kind === 'gold' ? 'Trade goods, sold at the next port' : `${Math.floor(c.amount)} ${WHAT[c.kind]} of ${this.w.hold(s)}`) : `Empty. Holds ${this.w.hold(s)}.`}">${Array.from({ length: n }, (_, i) => `<i>${i < full ? icon : ''}</i>`).join('')}</div>`;
+    if (s.freight || dockedAt(this.w, s)) return s.cargo?.kind === 'trade' ? '<p>Trade goods · sell at the next port</p>' : '';
+    const size = this.w.passage ? 100 : 10, n = Math.ceil(this.w.hold(s) / size), c = s.cargo, full = !c ? 0 : c.kind === 'trade' ? n : Math.ceil(c.amount / size), icon = c ? ic({ trade: 'coin', fish: 'jar', amber: 'amber' }[c.kind]) : '';
+    return `<div class="hold" data-tip="${c ? (c.kind === 'trade' ? 'Trade goods, sold at the next port' : `${Math.floor(c.amount)} ${WHAT[c.kind]} of ${this.w.hold(s)}`) : `Empty. Holds ${this.w.hold(s)}.`}">${Array.from({ length: n }, (_, i) => `<i>${i < full ? icon : ''}</i>`).join('')}</div>`;
   }
   /** A town, or the one building you picked in it. */
   private town(h: Harbour) {
@@ -1066,7 +1079,7 @@ export class Game {
     const manifest = moored.length ? `<div class="roll">${moored.map(s => `<button data-act="pickship" data-id="${s.id}"><b>${esc(s.name)}<small>${s.cls.name}</small></b><span>${s.grain ? 'Grain' : 'Transfer cargo'}</span></button>`).join('')}</div>` : '';
     const local = `<div class="stocks" data-tip="${h.stores ? 'Local stores' : 'Stores'} at ${h.name}">
       <span>Amber<b>${Math.floor(r.amber)}</b></span><span>Fish<b>${Math.floor(r.fish)}</b></span>
-      ${w.passage ? '' : `<span>Gold<b>${Math.floor(r.gold)}</b></span>`}<span>Shots<b>${h.shot ?? 0}</b></span></div>`;
+      <span>Shots<b>${h.shot ?? 0}</b></span></div>`;
     if (h.outpost && h.faction === 1) {
       const p = artillery.forts(h)[0];
       return `<header><h3>${h.name}</h3>${switchPort}</header>${batteryPanel(w,h,p,this.refit === p.id)}
@@ -1081,13 +1094,13 @@ export class Game {
     if (h.faction !== 1) return `<header><h3>${h.name}</h3></header><p>${FACTIONS[h.faction].name}. ${h.faction ? '' : 'Trade with it, or take it.'}</p><span class="groove" data-tip="Walls"><i style="width:${Math.round((h.hp / h.maxHp) * 100)}%"></i></span><p>Garrison of ${Math.ceil(h.garrison)}</p>`;
     const done = (v: number) => `<span class="groove"><i style="width:${Math.round(v * 50) * 2}%"></i></span>`;
     /** The price as it is printed on a button. What you cannot afford is red. */
-    const cost = (c: Partial<Price> & { fish?: number }, funds: Price = r) => `<span class="cost">${c.gold ? `<i class="${funds.gold < c.gold ? 'red' : ''}">${ic('coin')}${c.gold}</i>` : ''}${c.amber ? `<i class="${funds.amber < c.amber ? 'red' : ''}">${ic('amber')}${c.amber}</i>` : ''}${c.fish ? `<i class="${r.fish < c.fish ? 'red' : ''}">${ic('jar')}${c.fish}</i>` : ''}</span>`;
+    const cost = (c: Partial<Price> & { fish?: number }, funds: Price = r) => `<span class="cost">${c.amber ? `<i class="${funds.amber < c.amber ? 'red' : ''}">${ic('amber')}${c.amber}</i>` : ''}${c.fish ? `<i class="${r.fish < c.fish ? 'red' : ''}">${ic('jar')}${c.fish}</i>` : ''}</span>`;
     const cell = (act: string, v: string, pic: string, tip: string, o: { no?: string | null; cls?: string; extra?: string; name?: string; cost?: Partial<Price> | null } = {}) => `<button class="cell ${o.no ? 'no' : ''} ${o.cls ?? ''}" data-act="${act}" data-v="${v}" data-tip="${esc(tip)}">${pic}${o.extra ?? ''}${o.name ? `<small>${o.name}</small>` : ''}${o.cost && !o.no?.startsWith('Needs a') ? cost(o.cost, act === 'upgrade' ? w.buildingFunds(h) : r) : ''}</button>`;
     const deal = (act: string, v: string, label: string, c: Partial<Price> | null, tip: string, no?: string | null, cls = '') => `<button class="deal ${no ? 'no' : ''} ${cls}" data-act="${act}" data-v="${v}" data-tip="${esc(tip)}${no ? ` ${no}.` : ''}"><span>${label}</span>${c ? cost(c, act === 'upgrade' ? w.buildingFunds(h) : r) : ''}</button>`;
     const raise = (b: Building, label: string) => { const c = w.upgradeCost(h, b), no = w.canRaise(1, h, b); return h.works?.what === b ? `<button class="deal" data-act="halt" data-tip="Stop work and get everything back"><span>Building, ${Math.ceil(h.works!.t)} s</span></button>` : c ? deal('upgrade', b, label, c, BUILDINGS[b].gives, no, this.step?.focus === b ? 'hint' : '') : ''; };
     const ships = (l: Role[]) => `${h.queue[0] ? `<p>${h.queue[0].t <= 0 ? 'Launch blocked · clear the slip or a berth' : `${h.queue.length} ordered · ${Math.ceil(h.queue[0].t / (h.yard > 1 ? 1.3 : 1))} s to launch`}</p>` : ''}${h.rally ? '<button class="more" data-act="unrally">Clear rally point</button>' : ''}<div class="grid">${l.map((k) => {
       const c = w.price(1,k,h), no = w.canBuild(1,h,k), n = h.queue.filter(x => x.cls === k).length, now = h.queue[0]?.cls === k ? h.queue[0] : null;
-      return cell('build', k, vessel(k), `${w.passage ? standardFit(k)?.cls.name : CLASSES[k].name}, ${words(c)}. ${w.passage ? 'Standard fit.' : CLASSES[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: w.passage ? c : { gold: c.gold }, name: w.passage ? (standardFit(k)?.cls.name.split(' ')[0] ?? k) : SHORT[k] ?? CLASSES[k].name, cls: this.step?.focus === k ? 'hint' : '', extra: `${n ? `<b>${n}</b>` : ''}${now ? done(1 - now.t / CLASSES[k].time) : ''}` });
+      return cell('build', k, vessel(k), `${w.passage ? standardFit(k)?.cls.name : CLASSES[k].name}, ${words(c)}. ${w.passage ? 'Standard fit.' : CLASSES[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: w.passage ? (standardFit(k)?.cls.name.split(' ')[0] ?? k) : SHORT[k] ?? CLASSES[k].name, cls: this.step?.focus === k ? 'hint' : '', extra: `${n ? `<b>${n}</b>` : ''}${now ? done(1 - now.t / CLASSES[k].time) : ''}` });
     }).join('')}</div>${h.queue.length ? `<button class="more" data-act="cancel" data-v="${h.queue.length - 1}" data-tip="Cancel the last ship and get everything back">Cancel last</button>` : ''}`;
     const crafts = (at: 'smithy' | 'workshop') => `<div class="grid">${(Object.keys(CRAFTS) as Craft[]).filter((k) => CRAFT_AT[k] === at).map((k) => { const c = w.craftCost(1, k), no = w.canCraft(1, k), n = r.craft[k]; return cell('craft', k, `<span class="met">${em({ armour: 'escort', speed: 'wind', ram: 'ram', power: 'fight', range: 'patrol' }[k])}</span>`, `${CRAFTS[k].name}${c ? `, ${words(c)}` : ''}. ${CRAFTS[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: { armour: 'Armour', speed: 'Speed', ram: 'Rams', power: 'Power', range: 'Range' }[k], extra: n ? `<b>${n}</b>` : '' }); }).join('')}</div>`;
     const L = this.lot(), q = L?.p;
@@ -1104,13 +1117,13 @@ export class Game {
       switch (q.what) {
         case 'yard': return `${back}${local}${ships(['boat', 'trader', 'scout', 'boarder', 'ram', 'bomber', w.passage ? 'siege' : 'fire', 'flagship'])}${armoury(w,h)}${h.yard === 1 ? raise('yard', 'Turn into a Dock') : ''}${manifest}`;
         case 'moorage': return `${back}${local}<p>${used} of ${berths.length} berths in use. Ships unload at the nearest one.</p>${ships(['boat', 'trader', 'scout'])}${hurt ? `<button class="deal" data-act="mend" data-tip="Every hurt ship comes in, and goes back to waiting when it is whole"><span>Call in ${hurt} hurt ${hurt > 1 ? 'ships' : 'ship'}</span></button>` : ''}${manifest}`;
-        case 'market': return `${back}<p>Your harbours earn ${(w.income(1) * 60).toFixed(0)} gold a minute.</p><button class="deal ${r.amber < LOT ? 'no' : ''}" data-act="sell" data-tip="More Markets get a better price"><span>Sell ${LOT} amber</span><span class="cost">+${ic('coin')}${w.amberPrice(1)}</span></button>${deal('food', '', 'Buy 60 provisions', { gold: 90 }, 'Ships need provisions to launch.', r.gold < 90 ? 'Not enough gold' : null)}`;
+        case 'market': return `${back}<p>This harbour earns ${(w.incomeAt(h) * 60).toFixed(0)} amber a minute.</p>${deal('food', '', 'Buy 60 provisions', { amber: 90 }, 'Ships need provisions to launch.', r.amber < 90 ? 'Not enough amber' : null)}`;
         case 'workshop': return `${back}${foundry(w,h,this.foundryAt === h.id)}${armoury(w,h)}${laboratory(w,this.group)}${ships(['bomber'])}${crafts('workshop')}<p>To arm a ship you already have, select it and choose a weapon.</p>`;
         case 'smithy': return `${back}<p>Each upgrade goes to every ship you have.</p>${crafts('smithy')}`;
-        case 'tower': return `${back}${batteryPanel(w,h,q,this.refit === q.id)}${deal('hire', '', 'Hire 12 guards', { gold: 60 }, 'More guards make the harbour harder to storm.', w.canHire(1, h))}`;
+        case 'tower': return `${back}${batteryPanel(w,h,q,this.refit === q.id)}${deal('hire', '', 'Hire 12 guards', { amber: 60 }, 'More guards make the harbour harder to storm.', w.canHire(1, h))}`;
         case 'sea': return `${back}<p>What your catapults throw:</p><div class="grid">${SHOTS.map((k) => cell('shot', k, `<span class="met">${em({ stone: 'fight', 'fire-pots': 'pots', quicklime: 'lime' }[k])}</span>`, { stone: 'Stones break hulls and walls.', 'fire-pots': 'Fire pots set ships burning.', quicklime: 'Quicklime burns crews and spares hulls, so ships are easier to board.' }[k], { name: SHOT_NAME[k], cls: this.shot() === k ? 'on' : '' })).join('')}</div>${ships(['fire'])}`;
         case 'war': return `${back}<div class="grid">${POWER_KEYS.map(([k, key]) => cell('power', k, `<span class="met">${em(k)}</span>`, `${POWERS[k].name} (${key}). ${POWERS[k].blurb}`, { no: w.canCall(1, k), name: POWERS[k].name.replace(' of the Sea', ''), cost: { amber: POWERS[k].amber } as Price })).join('')}</div>`;
-        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Find fish or amber', { gold: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(1))}`;
+        case 'school': return `${back}<p>Ships see further and upgrades cost a quarter less.</p>${deal('chart', '', 'Find fish or amber', { amber: 80 }, 'The sages show you fish or amber nobody has found yet.', w.canChart(1))}`;
       }
     }
     if (this.tab === 'ships' && !h.yard) return `<header><button data-act="tab" data-v="buildings" aria-label="Back to the town">‹</button><h3>Boats</h3></header>${ships(['boat', 'trader', 'scout'])}`;
@@ -1209,7 +1222,7 @@ export class Game {
       const job = s.handling;
       return job && job.until > this.w.time && job.harbour === b.b.harbour ? `${job.load ? 'Loading' : 'Unloading'} ${job.kind}` : `Docked at ${at}`;
     }
-    return b.stage === 0 ? `Coming in to ${at}` : b.stage === 1 ? 'Tying up' : b.stage === 3 ? 'Casting off' : s.refit ? 'Docked, fitting a weapon' : s.cargo && s.cargo.kind !== 'gold' && h?.k === 'dock' ? `Unloading ${Math.ceil(s.cargo.amount)} ${WHAT[s.cargo.kind]}` : h?.k === 'dock' && s.role === 'trader' ? (s.cargo ? 'Selling goods' : 'Loading goods') : s.hull < s.maxHull * 0.99 ? `Docked, repairing ${Math.floor((s.hull / s.maxHull) * 100)}%` : s.crew < s.maxCrew * 0.97 ? 'Docked, taking on crew' : `Docked at ${at}`;
+    return b.stage === 0 ? `Coming in to ${at}` : b.stage === 1 ? 'Tying up' : b.stage === 3 ? 'Casting off' : s.refit ? 'Docked, fitting a weapon' : s.cargo && s.cargo.kind !== 'trade' && h?.k === 'dock' ? `Unloading ${Math.ceil(s.cargo.amount)} ${WHAT[s.cargo.kind]}` : h?.k === 'dock' && s.role === 'trader' ? (s.cargo ? 'Selling goods' : 'Loading goods') : s.hull < s.maxHull * 0.99 ? `Docked, repairing ${Math.floor((s.hull / s.maxHull) * 100)}%` : s.crew < s.maxCrew * 0.97 ? 'Docked, taking on crew' : `Docked at ${at}`;
   }
   private verb(s: Ship) { if (s.orders[0]?.k === 'scout') return 'Scouting'; const h = s.helm!.v, nm = (i: number) => esc(this.w.get(i)?.name ?? ''); switch (h.k) { case 'move': return 'Sailing'; case 'engage': return `Fighting ${nm(h.target)}`; case 'keep': return `Escorting ${nm(h.target)}`; case 'board': return `Boarding ${nm(h.target)}`; case 'ram': return `Ramming ${nm(h.target)}`; case 'flee': return 'Fleeing'; case 'dock': return this.moorage(s) ?? `Making for ${this.w.harbours[h.harbour].name}`; case 'assault': return `Assaulting ${this.w.harbours[h.harbour].name}`; case 'steer': return 'Steering'; case 'fish': { const b = this.w.shoals.find((q) => q.id === h.shoal), am = b?.kind === 'amber'; return b && dist(b, s) > b.r + 14 ? `Sailing to the ${am ? 'amber' : 'fish'}` : am ? 'Digging amber' : 'Fishing'; } case 'hold': return 'Holding'; } }
   private tip() { this.info(); }
@@ -1399,7 +1412,7 @@ export class Game {
         if (state) text(state, p.x, p.y - 8, s.burning > 0 ? '#ff9a78' : GOLD, 'italic 700 17px "GFS Neohellenic"');
         continue;
       }
-      if (s.berth && s.berth.stage && s.faction === 1 && !s.grapple && !far && (sel || this.view.at.d < 125)) { const busy = s.berth.stage === 2 && s.hull < s.maxHull * 0.99, v = busy ? s.hull / s.maxHull : s.berth.stage === 2 && s.cargo && s.cargo.kind !== 'gold' ? s.cargo.amount / w.hold(s) : 0; text(this.moorage(s) ?? '', p.x, p.y - 8, busy ? '#9dffd0' : '#ffe2a6', '700 15px "GFS Neohellenic"'); if (v) stroke(p.x - 24, p.y, p.x - 24 + 48 * v, p.y, '#7fe0b0', 3); continue; }
+      if (s.berth && s.berth.stage && s.faction === 1 && !s.grapple && !far && (sel || this.view.at.d < 125)) { const busy = s.berth.stage === 2 && s.hull < s.maxHull * 0.99, v = busy ? s.hull / s.maxHull : s.berth.stage === 2 && s.cargo && s.cargo.kind !== 'trade' ? s.cargo.amount / w.hold(s) : 0; text(this.moorage(s) ?? '', p.x, p.y - 8, busy ? '#9dffd0' : '#ffe2a6', '700 15px "GFS Neohellenic"'); if (v) stroke(p.x - 24, p.y, p.x - 24 + 48 * v, p.y, '#7fe0b0', 3); continue; }
       if (s.grapple) { const t = w.get(s.grapple); if (t && s.faction === 1 && !tags.some((q) => Math.abs(q.x - p.x) < 90 && Math.abs(q.y - p.y) < 20) && tags.push(p)) text('Fighting on deck', p.x, p.y - 6, '#ffe2a6'); } else if (s.say && s.faction === 1 && !far && s.orders[0]?.k !== 'hold') text(s.say.text, p.x, p.y - 6, '#fff3d4');
     }
     this.floats = this.floats.filter((f) => (f.t += dt * 0.6) < 1); for (const f of this.floats) { const p = this.view.project(f.x, 8 + f.t * 10, f.z); g.globalAlpha = 1 - f.t * f.t; text(f.text, p.x, p.y, f.c, 'italic 700 20px "GFS Neohellenic"'); } g.globalAlpha = 1;

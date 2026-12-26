@@ -4,7 +4,7 @@ import type { World } from '../sim/world';
 import { machines } from '../sim/artillery';
 
 export function armoury(w: World, h: Harbour) {
-  const price = w.passage ? '60 amber' : '24 gold';
+  const price = w.passage ? '60 amber' : '24 amber';
   return `<button class="deal" data-act="makeShot" data-id="${h.id}" data-tip="Make ammunition for a coastal fort. Dock a ship to load it.">
     ${(h.shot ?? 0) + BATCH > magazine(h) ? `Magazine · ${h.shot}/${magazine(h)}` : `Make ${BATCH} shots · ${price}`}</button>`;
 }
@@ -23,7 +23,7 @@ export function cargoPanel(w: World, s: Ship, size: number, pickingPort: boolean
   if (pickingPort && list) return destination + list;
   const quantity = [1, 10, 100, 0].filter(n => n <= w.hold(s)).map(n =>
     `<button data-act="quantity" data-v="${n}" class="${size === n ? 'on' : ''}">${n || 'Max'}</button>`).join('');
-  const rows = supplies.filter(k => h.outpost ? k === 'shot' : k === 'gold' ? !w.passage : k !== 'shot' || h.yard || h.workshop || h.tower || aboard(s,k) || h.shot)
+  const rows = supplies.filter(k => h.outpost ? k === 'shot' : k !== 'shot' || h.yard || h.workshop || h.tower || aboard(s,k) || h.shot)
     .map(k => {
       const button = (load: boolean) => {
         const n = Math.min(size || Infinity, transferable(w,s,h,k,load));

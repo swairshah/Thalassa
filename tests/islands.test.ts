@@ -121,7 +121,7 @@ test('load mixed stores, sail to a settlement, unload part and spend locally', (
   expect(transfer(w, ship, base, 'amber', false, 210)).toBe(210);
   expect(transfer(w, ship, base, 'fish', false, 500)).toBe(60);
   expect(w.upgrade(1, base, 'moorage')).toBe(true);
-  expect(base.stores).toEqual({ amber:10, fish:60, gold:0 });
+  expect(base.stores).toEqual({ amber:10, fish:60 });
   w.cancelWorks(base);
   expect(transfer(w, ship, base, 'amber', true, 999)).toBe(210);
   expect(ship.freight?.amber).toBe(340);
@@ -145,19 +145,19 @@ test('manual dock preserves the catch until the player unloads; sealed grain can
   expect(transfer(w, merchant, home, 'fish', true, 10)).toBe(0);
 });
 
-test('gold and a partial catch share hold capacity without becoming trade contracts', () => {
+test('fish and a partial catch share hold capacity without becoming trade contracts', () => {
   const w = startMission(MISSIONS.find(m => m.id === 'cyclades')!, new Runtime(), 7);
   const home = found(w), boat = w.fleet(1).find(s => s.role === 'boat')!;
   boat.cargo = {kind:'amber', amount:5.25};
   dock(w,boat,home);
-  const { gold, amber } = w.stock(home);
+  const { fish, amber } = w.stock(home);
   const n = Math.floor(w.hold(boat) - 5.25);
-  expect(transfer(w,boat,home,'gold',true,100)).toBe(n);
+  expect(transfer(w,boat,home,'fish',true,100)).toBe(n);
   expect(transfer(w,boat,home,'amber',false,10)).toBe(5.25);
-  expect(transfer(w,boat,home,'gold',false,100)).toBe(n);
+  expect(transfer(w,boat,home,'fish',false,100)).toBe(n);
   expect(boat.cargo).toBeNull();
   expect(boat.freight).toBeUndefined();
-  expect(w.stock(home).gold).toBeCloseTo(gold);
+  expect(w.stock(home).fish).toBeCloseTo(fish);
   expect(w.stock(home).amber).toBeCloseTo(amber + 5.25);
 });
 

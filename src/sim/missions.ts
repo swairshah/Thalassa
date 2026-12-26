@@ -69,7 +69,7 @@ export const MISSIONS: Mission[] = [
       const f = group(w, 1, { x: -30, z: 215 }, Math.PI, ['flagship', 'boarder', 'boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber', 'bomber', 'scout']);
       f[0].name = 'Artemision';
       group(w, 2, { x: 10, z: -300 }, 0, ['flagship', 'ram', 'ram', 'ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'fire', 'fire', 'scout']);
-      w.realms[1].gold = 400; w.realms[1].fish = 200;
+      w.realms[1].amber = 400; w.realms[1].fish = 200;
       mind(r, 2, 'onslaught');
     },
     objectives: (w) => [
@@ -113,7 +113,7 @@ export const MISSIONS: Mission[] = [
       const ra = w.harbours[1].dock;
       group(w, 3, { x: ra.x + 45, z: ra.z }, 1.3, ['ram', 'boarder']);
       w.spawn('monster', 4, { x: 20, z: -90 }, 0);
-      w.realms[1].gold = 520; w.realms[1].fish = 140; w.realms[2].gold = 450; w.realms[2].fish = 260; w.realms[3].gold = 200; w.realms[3].fish = 200;
+      w.realms[1].amber = 520; w.realms[1].fish = 140; w.realms[2].amber = 450; w.realms[2].fish = 260; w.realms[3].amber = 200; w.realms[3].fish = 200;
       mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
@@ -151,7 +151,7 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       const [settlers, boat] = group(w, 1, { x: -45, z: 118 }, -1.2, ['trader', 'boat']); settlers.name = 'Settlers'; settlers.orders = [{ k: 'hold' }]; boat.orders = [{ k: 'hold' }];
-      w.realms[1].gold = 900; w.realms[1].amber = 30; w.realms[1].fish = 300;
+      w.realms[1].amber = 930; w.realms[1].fish = 300;
     },
     objectives: (w) => [{ text: 'Take the fortress at Black Rock', done: w.harbours[0].faction === 1 }],
     outcome: (w) => w.harbours[0].faction === 1 ? { won: true, text: 'Black Rock is yours. You can settle, gather, build, ram and board. The Cyclades are waiting.' } : null,
@@ -170,7 +170,7 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);
-      w.realms[1].amber = 160; w.realms[1].gold = 700; w.realms[1].fish = 400;
+      w.realms[1].amber = 860; w.realms[1].fish = 400;
       mind(r, 2, 'onslaught');
     },
     tick(w) {
@@ -194,7 +194,7 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'proving', title: 'Proving Grounds', kicker: 'Doctrine sandbox', sky: 'noon',
-    brief: 'No stakes and unlimited gold. Spawn any fleet for either side, give the enemy any doctrine, and find out whether your code is as good as you think.',
+    brief: 'No stakes and unlimited amber. Spawn any fleet for either side, give the enemy any doctrine, and find out whether your code is as good as you think.',
     map: {
       seed: 42,
       islands: [{ x: -330, z: 260, r: 105, peak: 36, profile:'cape' }, { x: 330, z: -260, r: 105, peak: 36, profile:'twins' }, { x: 60, z: 40, r: 30, peak: 18, profile:'ridge' }, { x: -260, z: -260, r: 60, peak: 24, profile:'cove', dry:.1 }, { x: 270, z: 270, r: 60, peak: 24, profile:'caldera', dry:1 }],
@@ -203,7 +203,7 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       group(w, 1, { x: -90, z: 150 }, 2.4, ['boarder', 'boarder', 'ram', 'ram', 'bomber', 'bomber']);
-      w.revealed = true; w.realms[1].amber = 9999; w.realms[1].gold = 99999; w.realms[1].fish = 99999;
+      w.revealed = true; w.realms[1].amber = 99999; w.realms[1].fish = 99999;
       mind(r, 2, 'onslaught');
     },
     objectives: () => [{ text: 'Experiment', done: false }],

@@ -62,6 +62,7 @@
 }
 #side #map canvas { width: 100%; box-shadow: var(--well); }
 #commands {
+  container-type: inline-size;
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
@@ -120,6 +121,22 @@
 }
 #ctx .command.no i { filter: saturate(.3) brightness(.65); }
 #ctx .command:hover, #ctx .command.on { outline: 2px solid #ecca88; outline-offset: -1px; }
+@container (min-width: 310px) {
+  #ctx .commands { grid-template-columns: repeat(5, minmax(0,1fr)); }
+}
+@media (max-height: 820px) {
+  #task { padding: 6px 8px; }
+  #ctx header { margin-bottom: 4px; }
+  #ctx header .vessel { width: 52px; }
+  #ctx p.kind, #ctx p.status { margin: 3px 0; line-height: 16px; }
+  #ctx p.status { min-height: 32px; }
+  #ctx .commands { gap: 3px; margin: 4px 0; }
+  #ctx .command { font-size: 11px; line-height: 14px; }
+  #ctx .command i { max-width: 6.5vh; margin: auto; }
+  @container (min-width: 248px) {
+    #ctx .commands { grid-template-columns: repeat(5, minmax(0,1fr)); }
+  }
+}
 #commands :is(.deal, .go, .pair button, .policy button, .freight button, .gear button, .do, .cell, .four .met, .kinds button, .sail) {
   background: var(--metal);
   box-shadow: var(--lip);

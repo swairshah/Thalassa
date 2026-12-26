@@ -23,7 +23,6 @@ test('a boat can recover wreck treasure in the Salt Passage without changing car
     ship: b.id, resource: 'amber', amount: wreck.amount
   })]);
   expect(r.amber).toBe(before + wreck.amount);
-  expect(r.gold).toBe(0);
   expect(b.cargo).toEqual({ kind: 'fish', amount: 40 });
   expect(w.shoals.map(s => s.fish)).toEqual(beds);
   expect(b.orders).toHaveLength(0);
@@ -58,13 +57,13 @@ test('the starting treasure is visible, off the launch lane and reachable from P
   expect(w.treasures).not.toContain(chest);
 });
 
-test('classic treasure awards gold only once even with two ships in reach', () => {
+test('classic treasure awards amber only once even with two ships in reach', () => {
   const w = startMission(MISSIONS.find(m => m.id === 'cyclades')!, new Runtime());
-  const t = w.treasures[0], before = w.realms[1].gold;
+  const t = w.treasures[0], before = w.realms[1].amber;
   w.spawn('trader', 1, t);
   w.spawn('boarder', 1, t);
   run(w, 2);
-  expect(w.realms[1].gold).toBe(before + t.amount);
+  expect(w.realms[1].amber).toBe(before + t.amount);
   expect(w.treasures).not.toContain(t);
   expect(w.events.filter(e => e.k === 'treasure')).toHaveLength(1);
 });
