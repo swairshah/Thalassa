@@ -1,4 +1,4 @@
-import type { FactionId, Role } from '../sim/types';
+import { clamp, type FactionId, type Role, type Vec } from '../sim/types';
 import { FACTIONS } from '../sim/defs';
 import { HALF, WORLD } from '../sim/map';
 import type { World } from '../sim/world';
@@ -78,10 +78,17 @@ function flag(g: CanvasRenderingContext2D, faction: FactionId, selected: boolean
   g.restore();
 }
 
-export function chartMarkers(w: World, selected: ReadonlySet<number>, size: number) {
-  const pos = (v: number) => (v + HALF) * size / WORLD;
-  const ships = w.ships.filter(s => s.alive && w.sees(1, s)).map(s => ({
-    s, x: pos(s.x), y: pos(s.z), dx: 0, dy: 0,
+export function chartWindow(center?: Vec) {
+  const span = center ? WORLD * .7 : WORLD;
+  const edge = (v: number) => clamp(v - span/2, -HALF, HALF - span);
+  const left = edge(center?.x ?? 0), top = edge(center?.z ?? 0);
+  return { left, top, span, point: (u: number, v: number) => ({ x:left + u*span, z:top + v*span }) };
+}
+
+export function chartMarkers(w: World, selected: ReadonlySet<number>, size: number, frame = chartWindow()) {
+  const { left, top, span } = frame;
+  const ships = w.ships.filter(s => s.alive && s.x >= left && s.x <= left+span && s.z >= top && s.z <= top+span && w.sees(1, s)).map(s => ({
+    s, x: (s.x-left)*size/span, y: (s.z-top)*size/span, dx: 0, dy: 0,
   }));
   // Small groups can spread out. Tight formations need narrower pennants too.
   for (let i = 0; i < ships.length; i++) {
@@ -112,19 +119,19 @@ export function chartMarkers(w: World, selected: ReadonlySet<number>, size: numb
   return markers.sort((a, b) => Number(selected.has(a.s.id)) - Number(selected.has(b.s.id)));
 }
 
-export function chartTarget(w: World, selected: ReadonlySet<number>, size: number, x: number, y: number) {
-  const hit = chartMarkers(w, selected, size).findLast(m => {
+export function chartTarget(w: World, selected: ReadonlySet<number>, size: number, x: number, y: number, frame = chartWindow()) {
+  const hit = chartMarkers(w, selected, size, frame).findLast(m => {
     const dx = (x - m.x) / m.scale, dy = (y - m.y) / m.scale;
     if (m.s.role === 'monster') return Math.hypot(dx, dy) <= 9;
     return (Math.abs(dx) <= flagWidth / 2 && Math.abs(dy) <= flagHeight / 2)
       || (dx >= -10 && dx <= -7 && dy >= -9 && dy <= 12)
       || (m.s.grain && Math.abs(dx - 9) + Math.abs(dy + 7) <= 6);
   });
-  return hit ? { x: hit.s.x, z: hit.s.z } : { x: x * WORLD / size - HALF, z: y * WORLD / size - HALF };
+  return hit ? { x: hit.s.x, z: hit.s.z } : frame.point(x/size,y/size);
 }
 
-export function chartShips(g: CanvasRenderingContext2D, w: World, selected: ReadonlySet<number>) {
-  for (const { s, x, y, scale } of chartMarkers(w, selected, g.canvas.width)) {
+export function chartShips(g: CanvasRenderingContext2D, w: World, selected: ReadonlySet<number>, frame: ReturnType<typeof chartWindow>) {
+  for (const { s, x, y, scale } of chartMarkers(w, selected, g.canvas.width,frame)) {
     g.save();
     g.translate(x, y);
     g.scale(scale, scale);

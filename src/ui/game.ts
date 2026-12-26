@@ -16,7 +16,7 @@ import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, t
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { slipway } from '../sim/berths';
 import { View } from '../render/view';
-import { compass, chartShips, chartTarget, vessel } from './helm';
+import { compass, chartShips, chartTarget, chartWindow, vessel } from './helm';
 import { chartSites, surveyChart } from './chart';
 import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
@@ -68,11 +68,13 @@ export class Game {
   private site: { h: number; id: number } | null = null; private aim: Intent | null = null;
   private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: ReturnType<typeof surveyChart>;
 
+  private frame = chartWindow();
   constructor() {
     this.view = new View($('gl') as HTMLCanvasElement); this.view.low = this.wantsLow(); this.g = ($('overlay') as HTMLCanvasElement).getContext('2d')!;
     for (const [id, src] of Object.entries(this.saved())) this.rt.define(id, src);
     $('ui').innerHTML = `${DEFS}<div id="bar" class="slab"><div id="wind"></div><div id="info"></div><div id="top"></div><div id="time"></div></div><button id="alert" class="hide" data-act="alert"></button><div id="feed"></div><form id="quill" class="slab hide">${ic('chisel')}<input type="text" spellcheck="false" aria-label="One-line order"></form>
       <div id="side" class="slab">
+        <div id="resizeSide" role="separator" aria-label="Sidebar width" aria-orientation="vertical" tabindex="0" title="Drag to resize · Double-click to reset"></div>
         <div id="map"><canvas width="440" height="440"></canvas></div>
         <div id="commands"><div id="task" class="hide"></div><div id="ctx"></div><div id="rail" class="hide"></div><div id="sand"></div></div>
       </div><div id="sheet" class="slab hide"></div>
@@ -247,7 +249,7 @@ export class Game {
     if (s?.faction !== 1 || !this.playing) return;
     this.danger();
     if (!s.alive || this.w.time < this.quiet || this.alert) return;
-    const p = this.view.project(s.x, 2, s.z); if (p.on && p.x > 0 && p.y > 40 && p.x < innerWidth - 240 && p.y < innerHeight) return;
+    const p = this.view.project(s.x, 2, s.z); if (p.on && p.x > 0 && p.y > 40 && p.x < $('side').offsetLeft && p.y < innerHeight) return;
     this.quiet = this.w.time + 25; this.warn(`${s.name} is under attack`, s, s.id); this.ping(s, RED); this.alarm = { x: s.x, z: s.z, until: performance.now() + 8000 };
   }
   private alerts() {
@@ -322,11 +324,35 @@ export class Game {
     ui.addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.dataset.change === 'open') this.openEditor(t.value); if (t.dataset.change === 'mind') { this.rt.assignments = this.rt.assignments.filter((a) => a.faction !== 2 || a.system); if (t.value) this.rt.assign(t.value, { faction: 2 }); t.blur(); } });
     this.quill.addEventListener('blur', () => $('quill').classList.add('hide'));
     ui.addEventListener('submit', (e) => { e.preventDefault(); const i = this.quill; this.quick(i.value); if (!i.classList.contains('bad')) { i.value = ''; i.blur(); } });
+    const grip = $('resizeSide'), widthKey = 'thalassa.sidebar', initial = 292;
+    const resizeSide = (width: number, save = false) => {
+      const max = Math.max(256, Math.min(392, Math.floor(innerWidth * .36)));
+      const value = clamp(Math.round(width),256,max);
+      document.documentElement.style.setProperty('--side-w',`${value}px`);
+      grip.setAttribute('aria-valuemin','256');
+      grip.setAttribute('aria-valuemax',String(max));
+      grip.setAttribute('aria-valuenow',String(value));
+      if (save) localStorage.setItem(widthKey,String(value));
+    };
+    const restore = () => resizeSide(Number(localStorage.getItem(widthKey)) || initial);
+    restore();
+    addEventListener('resize',restore);
+    grip.onpointerdown = e => { if (!e.button) grip.setPointerCapture(e.pointerId); };
+    grip.onpointermove = e => { if (grip.hasPointerCapture(e.pointerId)) resizeSide(innerWidth - e.clientX); };
+    grip.onlostpointercapture = () => resizeSide($('side').offsetWidth,true);
+    grip.ondblclick = () => resizeSide(initial,true);
+    grip.onkeydown = e => {
+      if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+      e.stopPropagation(); e.preventDefault();
+      resizeSide($('side').offsetWidth + (e.key === 'ArrowLeft' ? 12 : -12),true);
+    };
     const mm = $('map').querySelector('canvas')!, go = (e: PointerEvent) => {
       if (!(e.buttons & 3) || this.lift) return;
-      const r = mm.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
-      const p = e.type === 'pointerdown' ? chartTarget(this.w, this.sel, mm.width, u * mm.width, v * mm.height)
-        : { x: u * WORLD - HALF, z: v * WORLD - HALF };
+      if (e.type === 'pointerdown') mm.setPointerCapture(e.pointerId);
+      else if (!mm.hasPointerCapture(e.pointerId)) return;
+      const r = mm.getBoundingClientRect(), u = clamp((e.clientX - r.left) / r.width,0,1), v = clamp((e.clientY - r.top) / r.height,0,1);
+      const p = e.type === 'pointerdown' ? chartTarget(this.w, this.sel, mm.width, u * mm.width, v * mm.height,this.frame)
+        : this.frame.point(u,v);
       if (e.buttons & 2) { if (e.type === 'pointerdown') this.smart(p, -1, -1, null, e.shiftKey); }
       else { this.view.follow = null; this.view.look(p.x, p.z); }
     };
@@ -841,7 +867,7 @@ export class Game {
       if (was !== undefined && this.pupil.mem.n > was) this.audio.play('coin', 0.7);
       if (was === 0 && this.step?.at) {
         const t = this.step.at, p = this.view.project(t.x,2,t.z);
-        if (!p.on || p.x < 100 || p.x > innerWidth - 340 || p.y < 100 || p.y > innerHeight - 150) this.view.look(t.x,t.z);
+        if (!p.on || p.x < 100 || p.x > $('side').offsetLeft - 80 || p.y < 100 || p.y > innerHeight - 150) this.view.look(t.x,t.z);
       }
     } else this.step = this.m.id === 'cyclades' ? guide(w) : null;
     // A harbour the guide sends you to has to be in sight, or there is nothing to click.
@@ -1188,16 +1214,23 @@ export class Game {
     m.putImageData(im, 0, 0);
     t.globalCompositeOperation = 'copy'; t.drawImage(land, 0, 0);
     t.globalCompositeOperation = 'destination-in'; t.drawImage(mask, 0, 0, S, S);
+    if (!c.matches(':active')) this.frame = chartWindow(this.view.at);
+    const { left, top, span } = this.frame;
+    g.save();
+    g.scale(WORLD/span,WORLD/span);
+    g.translate(-X(left),-X(top));
     g.drawImage(fog, 0, 0); g.drawImage(tmp, 0, 0); g.drawImage(this.chart.grid, 0, 0);
     g.lineWidth = 2.5; g.setLineDash([8, 6]); for (const R of w.regions) { g.strokeStyle = GOLD; g.beginPath(); g.arc(X(R.x), X(R.z), R.r * k, 0, 7); g.stroke(); } g.setLineDash([]);
     if (w.passage) chart(w.passage, g, k);
     chartSites(g, w, X, h => this.charted(h));
     if (this.alarm && performance.now() < this.alarm.until) { g.strokeStyle = '#ff2a10'; g.lineWidth = 5; g.beginPath(); g.arc(X(this.alarm.x), X(this.alarm.z), 12 + (performance.now() / 40) % 26, 0, 7); g.stroke(); }
     if (this.step?.at) { g.strokeStyle = '#981d12'; g.lineWidth = 4; g.beginPath(); g.arc(X(this.step.at.x), X(this.step.at.z), 13 + Math.sin(performance.now() / 180) * 4, 0, 7); g.stroke(); }
-    g.beginPath(); for (const [x, y] of [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath();
+    const right = $('side').offsetLeft, bottom = $('bar').offsetTop;
+    g.beginPath(); for (const [x, y] of [[0, 0], [right, 0], [right, bottom], [0, bottom]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath();
     g.strokeStyle = '#0b1a2366'; g.lineWidth = 4; g.stroke();
     g.strokeStyle = '#ffe8af'; g.lineWidth = 1.7; g.stroke();
-    chartShips(g, w, this.sel);
+    g.restore();
+    chartShips(g, w, this.sel,this.frame);
   }
 
   // ---------- overlay

@@ -1,5 +1,5 @@
 :root {
-  --side-w: 256px;
+  --side-w: 292px;
   --console: 58px;
   --rim: inset 0 0 0 1px #1a1615, inset 2px 2px 0 #d9cebb, inset -2px -2px 0 #52483f,
     inset 3px 3px 0 #948a7d, inset -3px -3px 0 #786e60, inset 0 0 0 4px #231e1c;
@@ -34,10 +34,29 @@
   overflow: hidden;
   scrollbar-gutter: auto;
 }
+#resizeSide {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+  pointer-events: auto;
+  z-index: 3;
+}
+#resizeSide::after {
+  content: '';
+  position: absolute;
+  top: 42%;
+  width: 7px;
+  height: 52px;
+  background: repeating-linear-gradient(#71675c 0 2px, #372f2a 2px 4px);
+  box-shadow: var(--lip);
+}
+#resizeSide:is(:hover,:focus-visible,:active)::after { background: #d1ac68; }
 #side #map {
   flex: none;
   margin: 0 auto 4px;
-  width: min(100%, 26vh);
+  width: min(100%, 38vh);
   box-shadow: var(--rim);
   padding: 4px;
 }
