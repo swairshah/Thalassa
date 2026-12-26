@@ -1000,6 +1000,15 @@ export class Game {
   /** Doctrines above the red block can overrule the player. Positions are local to the scrolling list. */
   private rail(dt: number) {
     if (this.pane !== 'doctrines') return;
+    if (this.lift) {
+      const panel = $('commands'), { top, bottom } = panel.getBoundingClientRect();
+      const edge = clamp(this.mouse.y - bottom + 32, 0, 32) - clamp(top + 32 - this.mouse.y, 0, 32);
+      if (edge) {
+        const before = panel.scrollTop;
+        panel.scrollTop += Math.sign(edge) * Math.ceil(Math.abs(edge) * dt * 12);
+        if (before !== panel.scrollTop) this.moveDoctrine(this.lift.key, this.lift.y + panel.scrollTop - before, this.lift.order);
+      }
+    }
     const keys = this.lift?.order ?? this.keysOnThread(), mine = keys.indexOf('orders'), top = 24, gap = 36; let moving = false;
     const ys = keys.map((k, i) => { const to = this.lift?.key === k ? this.lift.y : top + 17 + i * gap + (i >= mine ? 3 : 0) + (i > mine ? 22 : 0); let y = this.slots.get(k) ?? to; y += (to - y) * Math.min(1, dt * 14); if (Math.abs(to - y) > 0.3) moving = true; else y = to; this.slots.set(k, y); return y; });
     const A = keys.map((k) => this.rt.assignments.find((a) => String(a.id) === k)), sum = (a: Assignment) => { if (a.error) return 'stopped by an error'; if (!a.enabled) return 'off'; if (a.system) return 'always last'; const q = Object.entries(a.doctrine.hooks?.params ?? {})[0]; return q && typeof a.params[q[0]] === 'number' ? this.fmt(q[1].type, Number(a.params[q[0]])) : typeof a.params[q?.[0] ?? ''] === 'string' ? esc(a.params[q![0]]) : ''; };
@@ -1015,16 +1024,23 @@ export class Game {
     const want = shown.filter((k) => !this.fixed(k)), set = new Set(want); let n = 0; const next = ids.map((k) => (set.has(k) ? want[n++] : k)), e = next.indexOf('orders');
     next.forEach((k, i) => { const a = all.find((q) => String(q.id) === k); if (a) a.priority = i < e ? DIRECT + (e - i) * 10 : DIRECT - ((i - e) * 90) / (next.length - e); }); this.rt.sort();
   }
+  private moveDoctrine(key: string, position: number, order: string[]) {
+    const y = clamp(position, 20, 44 + 36 * order.length);
+    const rest = order.filter(q => q !== key), movable = rest.filter(q => !this.fixed(q));
+    const i = movable.filter(q => this.slots.get(q)! < y).length;
+    const index = i < movable.length ? rest.indexOf(movable[i]) : movable.length ? rest.indexOf(movable[i - 1]) + 1 : 0;
+    rest.splice(index, 0, key);
+    this.lift = { key, y, order: rest };
+  }
   private grab(e: PointerEvent) {
     const t = e.target as Element, slide = t.closest('[data-slide]') as HTMLElement | null, node = t.closest('.node') as HTMLElement | null; if (e.button) return;
     const track = (move: (v: PointerEvent) => void, up: () => void) => { const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); up(); }; addEventListener('pointermove', move); addEventListener('pointerup', end); };
     if (slide) { e.preventDefault(); const k = slide.dataset.slide!, x0 = e.clientX, v0 = Number(this.open()?.params[k]), per = Number(slide.dataset.per); track((v) => this.set(k, v0 + (v.clientX - x0) * per), () => {}); return; }
     if (!node) return; const k = node.dataset.k!, y0 = e.clientY, start = this.keysOnThread(), glyphHit = !!t.closest('.gl'); let moved = false; e.preventDefault();
-    const rail = $('rail'), offset = y0 - rail.getBoundingClientRect().top - this.slots.get(k)!, limit = rail.offsetHeight - 42;
+    const rail = $('rail'), offset = y0 - rail.getBoundingClientRect().top - this.slots.get(k)!;
     track((v) => {
       const dy = v.clientY - y0; if (!moved && Math.abs(dy) < 6) return; if (this.fixed(k)) { if (!moved) this.say('Standing routines always come last'); moved = true; return; } if (!moved) this.show(null); moved = true;
-      const y = clamp(v.clientY - rail.getBoundingClientRect().top - offset, 20, limit);
-      const order = this.lift?.order ?? start, rest = order.filter((q) => q !== k), movable = rest.filter((q) => !this.fixed(q)); let i = movable.filter((q) => this.slots.get(q)! < y).length; rest.splice(i < movable.length ? rest.indexOf(movable[i]) : movable.length ? rest.indexOf(movable[movable.length - 1]) + 1 : 0, 0, k); this.lift = { key: k, y, order: rest };
+      this.moveDoctrine(k, v.clientY - rail.getBoundingClientRect().top - offset, this.lift?.order ?? start);
     }, () => {
       const L = this.lift; this.lift = null; this.railKey = ''; if (L) { this.arrange(L.order); const eyeAt = L.order.indexOf('orders'), a = this.rt.assignments.find((q) => String(q.id) === k); this.audio.play('order'); this.say(k === 'orders' ? (eyeAt ? `${eyeAt} doctrine${eyeAt > 1 ? 's' : ''} can overrule you` : 'Nothing can overrule you now') : `${a?.doctrine.name} ${L.order.indexOf(k) < eyeAt ? 'can overrule you' : 'obeys you first'}`); }
       if (moved) return; this.audio.play('click'); if (glyphHit && k !== 'orders' && !this.fixed(k)) this.act('toggle', { a: k }); else this.act('sheet', { v: k });
