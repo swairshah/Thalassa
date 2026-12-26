@@ -85,7 +85,7 @@ export class Game {
     this.firstHauls.clear(); this.beforeHelp = null; this.lastThreat = -Infinity;
     this.foundryAt = this.loading = this.refit = undefined;
     this.group = 'light';
-    this.choosingPort = this.shipOrders = undefined;
+    this.armsTab = this.choosingPort = this.shipOrders = undefined;
     this.cargoSize = 0;
     this.convoyDetour = false;
     this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0; this.m = m; this.w = startMission(m, this.rt); this.alert = null; this.quiet = 0; this.w.step(); this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
@@ -375,6 +375,7 @@ export class Game {
   private convertMerchant = false;
   private cargoSize = 0;
   private choosingPort?: number;
+  private armsTab?: number;
   private shipOrders?: number;
   private setMode(m: Mode) { this.mode = m; if (m !== 'region') this.pendingRegion = undefined; if (m !== 'settle') this.foundingFort = this.convertMerchant = false; if (m !== 'place') this.placing = null; if (m && m !== 'focus' && m !== 'region' && m !== 'place' && !(m in POWERS)) this.port = null; document.body.classList.toggle('mode', !!m); this.info(); }
   /** Your main harbour. */
@@ -477,12 +478,13 @@ export class Game {
       } };
     }
     const foe = this.under(x, y, (q) => q.faction !== 1, 44); if (foe) return war.length ? { say: `Attack ${foe.name}`, more: foe.role === 'monster' ? undefined : war.some((q) => q.cls.boarding >= 1) ? `Or press B to board: ${this.odds('board', foe)}` : undefined, at: foe, r: 0, hull: foe, foe: true, run: (q) => { this.foe = foe.id; this.port = null; this.strike('attack', foe, q); } } : null;
-    const dock = this.pierAt(this.view.ground(x,y)) ?? this.siteAt(x,y)?.h;
-    if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || s.some(q => q.freight))) {
+    const site = this.siteAt(x,y);
+    const dock = site ? (w.passage ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
+    if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || s.some(q => q.freight || q.machines?.length))) {
       return { say: `Dock at ${dock.name}`, more: dock.outpost ? 'Weapons and ammunition' : 'Load or unload cargo', at: dock, r: 16,
         run: queue => this.dockAt(dock, queue) };
     }
-    if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id))) || this.siteAt(x, y)) return null;
+    if (this.under(x, y, (q) => q.faction === 1 && (!!this.capital() || !this.sel.has(q.id))) || site) return null;
     const bed = this.bedAt(x, y); if (bed && !work.length && s.some(q => q.grain)) return { say: 'Sealed grain for Naxos', at: bed, r: 12, run: () => this.say('Use a boat to gather. The grain is sealed.', 'bad') };
     if (bed && work.length) {
       if (!bed.fish) return { say: this.volume(bed), more: 'Choose another site on the chart', at: bed, r: bed.r, run: () => this.say('This site is depleted', 'bad') };
@@ -567,7 +569,7 @@ export class Game {
   private dockAt(h: Harbour, queue = false) {
     if (h.faction !== 1) return;
     if (this.w.passage && shallow(h.dock.x,h.dock.z) && this.ships().some(deepHull)) return this.say('Only shallow hulls can reach this pier', 'bad');
-    this.choosingPort = undefined;
+    this.armsTab = this.choosingPort = undefined;
     this.order(() => ({ k: 'dock', harbour: h.id }), queue);
     this.ping(h.dock, GOLD);
   }
@@ -645,6 +647,7 @@ export class Game {
       }
       case 'dockAt': this.dockAt(this.w.harbours[Number(d.id)]); break;
       case 'quantity': this.cargoSize = Number(d.v); break;
+      case 'cargoTab': this.armsTab = d.v === 'arms' ? this.ships()[0]?.id : undefined; break;
       case 'makeShot': {
         const port = this.w.harbours[Number(d.id)];
         if (port.faction !== 1) break;
@@ -661,6 +664,7 @@ export class Game {
       }
       case 'found': {
         const fort = d.v === 'fort';
+        if (fort && !this.w.harbours.some(p => p.faction === 1 && !p.outpost)) return this.say('Found one settlement first to support a fortress.', 'bad');
         if (this.mode === 'settle' && this.foundingFort === fort && this.convertMerchant === (d.v === 'convert')) return this.setMode(null);
         this.foundingFort = fort; this.convertMerchant = d.v === 'convert';
         this.setMode('settle');
@@ -886,8 +890,10 @@ export class Game {
     const orders = list.filter((o) => !['fight', 'ram', 'board'].includes(o![1])).map((o) => { const [act, v, e, k, l, tip] = o!, on = act === 'mode' ? this.mode === v : act === 'ammo' && shot !== 'stone'; return `<button class="met ${on ? 'on' : ''}" data-act="${act}" data-v="${v}" data-tip="${act === 'shape' ? `${this.shape[0].toUpperCase() + this.shape.slice(1)} formation` : act === 'ammo' ? SHOT_NAME[shot] : l} (${k}). ${tip}">${em(act === 'ammo' && shot === 'quicklime' ? 'lime' : e)}</button>`; }).join('');
     const found = (fort: boolean) => {
       const c = w.settleCost(1, fort), active = this.mode === 'settle' && this.foundingFort === fort;
-      const tip = `Your ship stays at the new pier. ${fort ? 'Build on an explored coast. Bring weapons and ammunition.' : 'Local stores and a quay. Grow it into a town.'}`;
-      return `<button class="deal ${active || !this.capital() ? 'hint' : ''}" data-act="found" data-v="${fort ? 'fort' : 'town'}" data-tip="${tip}"><span>${fort ? 'Build fortress' : 'Found a settlement'}</span><span class="cost">${c.gold ? ic('coin') + c.gold : ''}${c.amber ? ic('amber') + c.amber : ''}</span></button>`;
+      const needsHome = !w.harbours.some(h => h.faction === 1 && !h.outpost);
+      const tip = fort && needsHome ? 'Found one settlement first to support a fortress.' :
+        `Your ship stays at the new pier. ${fort ? 'Build on an explored coast. Bring weapons and ammunition.' : 'Local stores and a quay. Grow it into a town.'}`;
+      return `<button class="deal ${needsHome && fort ? 'no' : active || needsHome ? 'hint' : ''}" data-act="found" data-v="${fort ? 'fort' : 'town'}" data-tip="${tip}"><span>${fort ? 'Build fortress' : 'Found a settlement'}</span><span class="cost">${c.gold ? ic('coin') + c.gold : ''}${c.amber ? ic('amber') + c.amber : ''}</span></button>`;
     };
     const conversion = one?.role === 'trader' && this.capital() && this.mode === 'settle' && !this.foundingFort ?
       `<button class="deal" data-act="found" data-v="convert">${this.convertMerchant ? 'Cancel conversion' : `Give up ${esc(one.name)} instead · save 100 ${w.passage ? 'amber' : 'gold'}`}</button>` : '';
@@ -900,10 +906,15 @@ export class Game {
     const docked = one && !one.grain && dockedAt(w,one);
     const cargo = one ? cargoPanel(w, one, this.cargoSize <= w.hold(one) ? this.cargoSize : 0, this.choosingPort === one.id) : '';
     if (one && docked && this.shipOrders !== one.id) {
-      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header>${role}<p class="status">${this.status(one)}</p>${work ? gear : ''}${cargo}${equipment(w,docked,one,this.loading === one.id)}
+      const arms = equipment(w,docked,one,this.loading === one.id);
+      const show = !!arms && this.armsTab === one.id;
+      const tabs = arms && this.choosingPort !== one.id ? `<div class="pair">
+        <button data-act="cargoTab" data-v="goods" class="${show ? '' : 'on'}">Goods & ammo</button>
+        <button data-act="cargoTab" data-v="arms" class="${show ? 'on' : ''}">Arms ${one.machines?.length ?? 0}/${artillery.racks(one)}</button></div>` : '';
+      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header><p class="status">${this.status(one)}</p>${work ? gear : ''}${tabs}${show && tabs ? arms : cargo}
         <div class="pair"><button data-act="shipOrders" data-id="${one.id}">Ship orders</button><button data-act="pane">Doctrines</button></div>`;
     }
-    if (!docked) this.shipOrders = undefined;
+    if (!docked) this.armsTab = this.shipOrders = undefined;
     const actions = docked && one ? `<button class="deal" data-act="shipOrders" data-id="${one.id}">Transfer cargo</button>` : cargo;
     const details = one ? `<p class="status">${this.status(one)}</p>${work ? gear : ''}${actions}${this.voyage(one)}${work ? this.cargo(one) :
       `<p>Hull ${Math.ceil(one.hull)}/${one.maxHull} · crew ${Math.ceil(one.crew)}/${one.maxCrew}<br>Board ${w.strength(one).toFixed(1)} · ${one.kills} victories</p>`}` :

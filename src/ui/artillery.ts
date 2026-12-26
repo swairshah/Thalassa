@@ -43,8 +43,9 @@ export function equipment(w: World, h: Harbour, s: Ship, show: boolean) {
   if (!h.workshop && !stock.length && !cargo.length) return '';
   const loads = stock.map(m => `<button class="deal" data-act="loadArms" data-v="${m}">Load ${A.machines[m][0]} · ${h.arsenal![m]}</button>`).join('');
   const unloads = [...new Set(cargo)].map(m => `<button class="deal" data-act="unloadArms" data-v="${m}">Unload ${A.machines[m][0]} × ${cargo.filter(q => q === m).length}</button>`).join('');
-  return `<p>Weapon racks ${cargo.length}/${A.racks(s)}${cargo.length && h.tower ? ' · Select fort to install' : ''}</p>
+  return `<p>${cargo.length && h.tower ? 'Select the fortress to install' : `Arms at ${h.name}`}</p>
     ${unloads}${cargo.length < A.racks(s) ? loads : ''}
+    ${w.harbours.some(p => p !== h && p.faction === s.faction) ? '<button class="more" data-act="destinations">Dock for cargo…</button>' : ''}
     ${h.workshop && cargo.length < A.racks(s) ? `<button class="more" data-act="equipment">${show ? 'Hide machines' : 'Build & load a fort weapon'}</button>${show ? catalogue(w,'pack') : ''}` : ''}`;
 }
 
