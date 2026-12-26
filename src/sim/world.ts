@@ -52,6 +52,8 @@ export class World {
   onTick: (() => void) | null = null;
   /** Local player faction (defaults to 1 in single-player; 2 for P2P guest). */
   me: FactionId = 1;
+  /** Latest doctrine claims submitted by a remote player (keyed by ship id). */
+  remoteClaims = new Map<number, { faction: FactionId; helm?: Ship['helm']; guns?: Ship['guns']; sprint?: Ship['sprint']; ammo?: Ship['ammoClaim']; until: number }>();
   /** Sandbox: the player sees the whole map. */
   revealed = false;
   over: { won: boolean; text: string; winner?: FactionId } | null = null;
@@ -1075,7 +1077,7 @@ export class World {
 
   enemyFort(h: Harbour, id: number, faction: FactionId = this.me) {
     const towers = forts(h), index = towers.findIndex(p => p.id === id);
-    if (index < 0 || !this.hostile(faction, h.faction)) return;
+    if (index < 0 || h.faction === faction) return;
     const p = towers[index], name = `${h.name}${towers.length > 1 ? ` · Fort ${index+1}` : ''}`;
     if (h === this.passage?.fort) {
       const mounts = this.passage.mounts.filter(m => m.hp > 0);

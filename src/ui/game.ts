@@ -78,6 +78,8 @@ export class Game {
   private lobby!: MultiplayerLobby;
   private mpActive = false;
   private snapAcc = 0;
+  private guestBrainAcc = 0;
+  private hadGuestClaims = false;
   private get me(): FactionId { return this.w?.me ?? 1; }
   private get isGuest(): boolean { return this.mpActive && this.mp.role === 'guest'; }
   private sendCmd(cmd: NetCommand): boolean {
@@ -214,6 +216,17 @@ export class Game {
     if (this.isGuest) {
       this.snapAcc = Math.min(0.1, this.snapAcc + real);
       alpha = clamp(this.snapAcc / 0.1, 0, 1);
+      if (this.playing && !this.w.over) {
+        this.guestBrainAcc += real;
+        if (this.guestBrainAcc >= 0.25) {
+          this.guestBrainAcc = 0;
+          const claims = this.rt.thinkFor(this.me);
+          if (claims.length || this.hadGuestClaims) {
+            this.mp.sendCommand({ k: 'claims', claims });
+            this.hadGuestClaims = claims.length > 0;
+          }
+        }
+      }
     } else {
       this.acc += run; let k = 0;
       while (this.acc >= DT && k++ < 12) {

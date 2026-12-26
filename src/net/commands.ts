@@ -220,17 +220,31 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
       return h ? makeShot(w, h) : false;
     }
     case 'claims': {
+      if (!Array.isArray(cmd.claims)) return false;
+      for (const [id, rc] of w.remoteClaims) if (rc.faction === faction) w.remoteClaims.delete(id);
       let applied = false;
       for (const c of cmd.claims) {
+        if (!c || typeof c !== 'object' || !num(c.id)) continue;
         const s = w.get(c.id);
         if (!s || s.faction !== faction) continue;
-        if (c.helm !== undefined) s.helm = c.helm ? { v: c.helm, by: 'doctrine' } : null;
-        if (c.guns !== undefined) s.guns = c.guns ? { v: c.guns, by: 'doctrine' } : null;
-        if (c.sprint !== undefined) s.sprint = c.sprint !== null ? { v: c.sprint, by: 'doctrine' } : null;
-        if (c.ammo !== undefined) s.ammoClaim = c.ammo ? { v: c.ammo, by: 'doctrine' } : null;
-        applied = true;
+        const entry = {
+          faction,
+          helm: c.helm ? { v: c.helm, by: 'doctrine' } : undefined,
+          guns: c.guns ? { v: c.guns, by: 'doctrine' } : undefined,
+          sprint: c.sprint !== undefined && c.sprint !== null ? { v: Boolean(c.sprint), by: 'doctrine' } : undefined,
+          ammo: c.ammo === 'stone' || c.ammo === 'fire' || c.ammo === 'lime' ? { v: c.ammo, by: 'doctrine' } : undefined,
+          until: w.time + 1.5,
+        };
+        if (entry.helm || entry.guns || entry.sprint || entry.ammo) {
+          w.remoteClaims.set(s.id, entry);
+          if (entry.helm) s.helm = entry.helm;
+          if (entry.guns) s.guns = entry.guns;
+          if (entry.sprint) s.sprint = entry.sprint;
+          if (entry.ammo) s.ammoClaim = entry.ammo;
+          applied = true;
+        }
       }
-      return applied;
+      return applied || cmd.claims.length === 0;
     }
   }
 }
