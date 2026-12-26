@@ -463,7 +463,7 @@ export class Game {
   }
 
   /** Works out what clicking here means for the ships you hold. The same answer drives the label, the ring and the click. */
-  private intent(x: number, y: number): Intent | null {
+  private intent(x: number, y: number, order = false): Intent | null {
     const s = this.ships(), w = this.w; if (!s.length || this.mode) return null; const war = s.filter((q) => !civil(q.role)), work = s.filter((q) => civil(q.role) && !q.grain), many = (n: Ship[]) => (n.length > 1 ? `${n.length} ships` : n[0].name);
     const chest = this.treasureAt(x, y);
     if (chest) {
@@ -479,8 +479,8 @@ export class Game {
     }
     const foe = this.under(x, y, (q) => q.faction !== 1, 44); if (foe) return war.length ? { say: `Attack ${foe.name}`, more: foe.role === 'monster' ? undefined : war.some((q) => q.cls.boarding >= 1) ? `Or press B to board: ${this.odds('board', foe)}` : undefined, at: foe, r: 0, hull: foe, foe: true, run: (q) => { this.foe = foe.id; this.port = null; this.strike('attack', foe, q); } } : null;
     const site = this.siteAt(x,y);
-    const dock = site ? (w.passage ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
-    if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || s.some(q => q.freight || q.machines?.length))) {
+    const dock = site ? (w.passage || order ? site.h : undefined) : this.pierAt(this.view.ground(x,y));
+    if (dock?.faction === 1 && !this.under(x, y, q => q.faction === 1) && (w.passage || dock.outpost || (order && site?.b === 'tower') || s.some(q => q.freight || q.machines?.length))) {
       return { say: `Dock at ${dock.name}`, more: dock.outpost ? 'Weapons and ammunition' : 'Load or unload cargo', at: dock, r: 16,
         run: queue => this.dockAt(dock, queue) };
     }
@@ -527,7 +527,7 @@ export class Game {
     if (!this.sel.size) return;
     if (this.w.passage && shallow(at.x, at.z) && this.ships().some(deepHull) && (to || x < 0 || !this.treasureAt(x,y))) return this.say('Shoals: deselect deep hulls or choose the south channel', 'bad');
     if (to) { const dx = to.x - at.x, dz = to.z - at.z, L = Math.hypot(dx, dz); return this.sail({ x: at.x + dx / 2, z: at.z + dz / 2 }, Math.atan2(-dz, dx) + (this.facing(at, to) ? 0 : Math.PI), q, false, this.sel.size > 1 ? L : undefined); }
-    const act = x >= 0 ? this.intent(x, y) : null; if (act) return act.run(q);
+    const act = x >= 0 ? this.intent(x, y, true) : null; if (act) return act.run(q);
     const h = x < 0 ? this.harbourAt(at) : undefined;
     if (h?.faction === 1) return this.dockAt(h, q);
     if (h) { this.ping(h.dock, RED); return this.order(() => ({ k: 'assault', harbour: h.id }), q); }
