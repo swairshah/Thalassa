@@ -237,7 +237,7 @@ export class RealmView {
   /** Fleet upgrades from the Smithy: armour, speed or ram. */
   craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); if (!this.#h.world.craft(this.#h.faction, what)) return false; this.#h.send?.({ k: 'craft', craft: what }); return true; }
   /** Powers from the Temple of War: wrath, mending, fury or wind. */
-  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); if (!this.#h.world.call(this.#h.faction, what, at)) return false; this.#h.send?.({ k: 'power', power: what, at }); return true; }
+  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); const p = { x: at.x, z: at.z }; if (!this.#h.world.call(this.#h.faction, what, p)) return false; this.#h.send?.({ k: 'power', power: what, at: p }); return true; }
   /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
-  upgrade(at: HarbourView, what: Upgrade, where?: Vec) { if (!this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where)) return false; this.#h.send?.({ k: 'upgrade', harbour: at.id, building: what, at: where }); return true; }
+  upgrade(at: HarbourView, what: Upgrade, where?: Vec) { const p = where ? { x: where.x, z: where.z } : undefined; if (!this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, p)) return false; this.#h.send?.({ k: 'upgrade', harbour: at.id, building: what, at: p }); return true; }
 }

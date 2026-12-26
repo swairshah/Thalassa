@@ -133,7 +133,8 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
     }
     case 'upgrade': {
       const h = ownHarbour(cmd.harbour);
-      return h ? w.upgrade(faction, h, cmd.building, cmd.at) : false;
+      if (!h || (cmd.at !== undefined && !vec(cmd.at))) return false;
+      return w.upgrade(faction, h, cmd.building, cmd.at);
     }
     case 'cancelWorks': {
       const h = ownHarbour(cmd.harbour);
@@ -144,6 +145,7 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
     case 'craft':
       return w.craft(faction, cmd.craft);
     case 'power':
+      if (cmd.at !== undefined && !vec(cmd.at)) return false;
       return w.call(faction, cmd.power, cmd.at ?? { x: 0, z: 0 });
     case 'buyFood': {
       const h = cmd.harbour !== undefined ? ownHarbour(cmd.harbour) : undefined;
@@ -163,7 +165,7 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
     }
     case 'rally': {
       const h = ownHarbour(cmd.harbour);
-      if (!h) return false;
+      if (!h || (cmd.at !== null && !vec(cmd.at))) return false;
       h.rally = cmd.at ? { x: cmd.at.x, z: cmd.at.z } : null;
       return true;
     }
