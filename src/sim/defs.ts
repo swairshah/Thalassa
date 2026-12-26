@@ -42,7 +42,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   },
   trader: {
     role: 'trader', name: 'Merchantman', plural: 'Traders', blurb: 'Fishes shoals and runs cargo between harbours.',
-    hull: 120, crew: 8, speed: 11.4, turn: 0.75, accel: 3, length: 14, vision: 90, ram: 0, boarding: 0.4,
+    hull: 120, crew: 8, speed: 11.4, turn: 0.75, accel: 3, length: 11, vision: 90, ram: 0, boarding: 0.4,
     weapons: [], gold: 140, fish: 0, time: 12, yard: 0,
   },
   boat: {

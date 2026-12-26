@@ -27,7 +27,7 @@ const SPEC: Record<Hull, { rig: V3; oars: number; rows: number; crew: number }> 
   bomber: { rig: [.22,.33,.35], oars: 7, rows: 1, crew: 6 },
   fire: { rig: [.17,.32,.38], oars: 8, rows: 1, crew: 4 },
   boat: { rig: [.58,.46,.42], oars: 2, rows: 1, crew: 2 },
-  trader: { rig: [.57,.57,.58], oars: 0, rows: 0, crew: 4 },
+  trader: { rig: [.57,.51,.5], oars: 0, rows: 0, crew: 4 },
   flagship: { rig: [.365,.43,.57], oars: 20, rows: 3, crew: 24 },
 };
 const cache = new Map<string, Model>();

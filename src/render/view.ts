@@ -1,4 +1,5 @@
 import type { Building, Harbour } from '../sim/types';
+import { lowStock } from '../sim/supplies';
 import { BUILDING_LIST } from '../sim/defs';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -311,8 +312,15 @@ export class View {
     if (this.shape !== this.w.map.version) { this.shape = this.w.map.version; this.env.relief(this.w.map); this.scene.remove(this.isle); this.isle.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); this.scene.add((this.isle = makeLand(this.env, this.w.map))); }
     while (this.towns.length < this.w.harbours.length) this.towns.push({ key: '', g: new THREE.Group() });
     this.w.harbours.forEach((h, i) => {
-      const ruined = h.hp <= h.maxHp * TOWER_DOWN, key = [h.faction, ...BUILDING_LIST.map((b) => h[b]), h.works?.what, h.plots.map((q) => q.id).join('.'), ruined].join(), t = this.towns[i];
-      if (t.key !== key) { t.g.removeFromParent(); t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g); }
+      const ruined = h.hp <= h.maxHp * TOWER_DOWN, t = this.towns[i];
+      const key = [h.faction, ...BUILDING_LIST.map(b => h[b]), h.works?.what,
+        h.plots.map(q => `${q.id}:${q.battery?.size ?? 0}:${q.battery?.mounts.length === 0}`).join('.'),
+        ruined, lowStock(h) || h.hp < h.maxHp*.5].join();
+      if (t.key !== key) {
+        t.g.removeFromParent();
+        t.g.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); o.material.dispose(); } });
+        t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g);
+      }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
       const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
       if (!this.w.visible(1, h.x, h.z)) return;
