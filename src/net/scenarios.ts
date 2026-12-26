@@ -52,8 +52,8 @@ export const MP_SCENARIOS: Mission[] = [
       ];
     },
     outcome: (w) => {
-      const p1Down = w.harbours[0].faction !== 1 || (!warships(w, 1).length && !w.harbours.some((h) => h.faction === 1));
-      const p2Down = w.harbours[1].faction !== 2 || (!warships(w, 2).length && !w.harbours.some((h) => h.faction === 2));
+      const p1Down = w.harbours[0].faction !== 1 || !warships(w, 1).length;
+      const p2Down = w.harbours[1].faction !== 2 || !warships(w, 2).length;
       if (p2Down && !p1Down) return { won: w.me === 1, winner: 1, text: 'The Greek fleet rules the strait.' };
       if (p1Down && !p2Down) return { won: w.me === 2, winner: 2, text: 'The Persian fleet rules the strait.' };
       if (p1Down && p2Down) return { won: false, text: 'Both fleets broke in the strait.' };
