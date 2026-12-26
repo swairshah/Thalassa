@@ -170,7 +170,9 @@ export const MISSIONS: Mission[] = [
     },
     setup(w, r) {
       group(w, 1, { x: 0, z: 70 }, Math.PI, ['ram', 'ram', 'boarder', 'boarder', 'bomber', 'bomber', 'scout', 'trader', 'trader']);
-      w.realms[1].amber = 860; w.realms[1].fish = 400;
+      group(w, 1, { x: 0, z: 120 }, Math.PI, ['boat', 'boat']);
+      group(w, 1, { x: 12, z: 32 }, Math.PI, ['flagship', 'bomber']);
+      w.realms[1].amber = 2400; w.realms[1].fish = 800;
       mind(r, 2, 'onslaught');
     },
     tick(w) {

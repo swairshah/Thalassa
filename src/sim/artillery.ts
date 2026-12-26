@@ -111,12 +111,21 @@ export function service(w: World, h: Harbour, action: 'repair'|'replenish') {
   if (!(cost > 0)) return 'Already full';
   const no = spend(w,h,cost);
   if (no) return no;
-  if (action === 'repair') h.hp = h.maxHp;
+  if (action === 'repair') {
+    h.hp = h.maxHp;
+    for (const p of forts(h)) delete p.fortHp;
+  }
   else h.shot = (h.shot ?? 0) + quote.rounds;
 }
-export function produce(w: World, h: Harbour, m: Machine) {
+export function blueprint(w: World, m: Machine) {
+  if (!w.passage && m === 'heavy' && !w.realms[1].craft.siegecraft) return 'Research Siegecraft at the Workshop';
+}
+function manufacture(w: World, h: Harbour, m: Machine) {
   if (h.faction !== 1 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';
-  const no = spend(w,h,price(m));
+  return blueprint(w,m) ?? spend(w,h,price(m));
+}
+export function produce(w: World, h: Harbour, m: Machine) {
+  const no = manufacture(w,h,m);
   if (no) return no;
   const stock = h.arsenal ??= {};
   stock[m] = (stock[m] ?? 0) + 1;
@@ -130,8 +139,7 @@ export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
     if (!h.arsenal?.[m]) return 'Not in stock here';
     h.arsenal[m]!--;
   } else {
-    if (!h.workshop) return 'Needs a Workshop';
-    const no = spend(w,h,price(m));
+    const no = manufacture(w,h,m);
     if (no) return no;
   }
   (s.machines ??= []).push(m);
@@ -156,7 +164,7 @@ export function fit(w: World, h: Harbour, p: Plot, m: Machine, source?: Ship|'st
     source.machines!.splice(i,1);
   } else {
     if (h.outpost || !h.workshop) return 'Deliver a machine from a Workshop town';
-    const no = spend(w,h,price(m));
+    const no = manufacture(w,h,m);
     if (no) return no;
   }
   b.mounts.push({model:m,ready:w.time + weapon(w,m).reload});

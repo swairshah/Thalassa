@@ -1,4 +1,4 @@
-import type { Berth } from './berths';
+import type { Berth, LaunchSite } from './berths';
 export interface Vec { x: number; z: number }
 export type FactionId = 0 | 1 | 2 | 3 | 4;
 export type Role = 'siege' | 'scout' | 'boarder' | 'ram' | 'bomber' | 'fire' | 'trader' | 'boat' | 'flagship' | 'monster';
@@ -8,8 +8,9 @@ export type Supply = Good | 'shot';
 export type Building = 'moorage' | 'yard' | 'workshop' | 'smithy' | 'tower' | 'market' | 'sea' | 'war' | 'school' | 'hall';
 /** A weapon from the workshop, fitted to a ship besides its own. */
 export type Gear = 'catapult' | 'scorpion';
-export type Craft = 'armour' | 'speed' | 'ram' | 'power' | 'range';
-export type Power = 'wrath' | 'fury' | 'mending' | 'wind';
+export type Craft = 'armour' | 'speed' | 'ram' | 'power' | 'range' | 'siegecraft';
+export type Power = 'wrath' | 'fury' | 'mending' | 'wind' | 'fire' | 'shield';
+export type ShieldTarget = { ship: number } | { harbour: number; fort?: number };
 export interface Price { amber: number }
 export type ProjectileKind = 'arrows' | 'bolt' | 'stone' | 'fire' | 'lime';
 
@@ -110,6 +111,7 @@ export interface Ship {
   guns: Claim<Guns> | null;
   sprint: Claim<boolean> | null;
   ammoClaim: Claim<Ammo> | null;
+  shieldUntil?: number;
   speedCap: number;
   path: Vec[];
   pathGoal: Vec | null;
@@ -141,9 +143,10 @@ export interface Ship {
 }
 
 /** Where one building stands, and the way it faces. */
-export interface Plot { fortHp?: number; id: number; what: Building; x: number; z: number; r: number; battery?: import('./artillery').Battery; /** Where ships lie, for a moorage. */ dock?: Vec }
+export interface Plot { fortHp?: number; shieldUntil?: number; id: number; what: Building; x: number; z: number; r: number; battery?: import('./artillery').Battery; /** Where ships lie, for a moorage. */ dock?: Vec }
 
 export interface Harbour extends Record<Building, number> {
+  shieldUntil?: number;
   sponsor?: number;
   outpost?: boolean;
   stores?: Record<Good, number>;
@@ -166,11 +169,12 @@ export interface Harbour extends Record<Building, number> {
   plots: Plot[];
   reload: number;
   lastHitAt: number;
-  queue: { cls: Role; t: number; paid: { fish: number; amber: number } }[];
+  queue: { cls: Role; t: number; paid: { fish: number; amber: number }; site?: LaunchSite }[];
   rally: Vec | null;
 }
 
 export interface Projectile {
+  flaming?: boolean;
   id: number;
   kind: ProjectileKind;
   faction: FactionId;
@@ -205,6 +209,7 @@ export interface Realm {
   fish: number;
   amber: number;
   craft: Record<Craft, number>;
+  learned: Partial<Record<Power, boolean>>;
   /** When each power can next be called, and when lasting ones end. */
   ready: Record<Power, number>; until: Record<Power, number>;
   explored: Uint8Array;

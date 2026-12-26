@@ -4,12 +4,12 @@ import { MISSIONS, startMission } from '../src/sim/missions';
 import { lesson, type Pupil } from '../src/ui/lessons';
 import { found } from './settle';
 
-test('passive harbour income does not complete the amber gathering lesson', () => {
+test('waiting at the harbour earns no amber and does not complete the gathering lesson', () => {
   const w = startMission(MISSIONS.find(m => m.id === 'lessons')!, new Runtime(),7);
   found(w);
   const p: Pupil = { w, sel: [], at: { x:0,z:0,d:0 }, from:{ x:0,z:0,d:0 }, mem:{ n:5,amber:w.realms[1].amber } };
   w.step();
-  expect(w.realms[1].amber).toBeGreaterThan(p.mem.amber);
+  expect(w.realms[1].amber).toBe(p.mem.amber);
   expect(lesson(p)?.title).toBe('Dig for amber');
   w.fleet(1).find(s => s.role === 'boat')!.cargo = { kind:'amber',amount:5 };
   expect(lesson(p)?.title).toBe('Build a Trireme');

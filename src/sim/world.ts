@@ -1,7 +1,7 @@
 import { deepHull, district, shallow, standardFit, type Passage } from './passage';
-import { BATCH, dockedAt, magazine, space, supplies, transfer } from './supplies';
-import { allowance, battery, forts, improved, priority, sizes, townForts, weapon } from './artillery';
-import { berthsOf, fits, slipway, solidsOf, type Berth } from './berths';
+import { aboard, BATCH, dockedAt, magazine, space, supplies, transfer } from './supplies';
+import { allowance, battery, forts, improved, models, price as weaponPrice, priority, sizes, townForts, weapon, type Machine } from './artillery';
+import { berthsOf, fits, slipway, solidsOf, type Berth, type LaunchSite } from './berths';
 import { coast, pickSpot, repeats, ROOM, survey, SHORE } from './plots';
 import { CRAFT_AT, GEAR, SETTLE, BUILDABLE, BUILDING_LIST, BUILDINGS, civil, CLASSES, CRAFTS, POWERS, SHIP_NAMES, SHIP_NEEDS } from './defs';
 import { GameMap, HALF, type MapDef } from './map';
@@ -9,7 +9,7 @@ import { Rng } from './rng';
 import {
   angTo, clamp, dist, lerp, wrap,
   type Ammo, type Building, type Gear, type Plot, type Craft, type FactionId, type Good, type Guns, type Power, type Price, type Harbour, type Helm, type Order, type Projectile, type Realm, type Region,
-  type Role, type Ship, type Shoal, type SimEvent, type Treasure, type Vec, type WeaponDef,
+  type Role, type Ship, type ShieldTarget, type Shoal, type SimEvent, type Treasure, type Vec, type WeaponDef,
 } from './types';
 
 export const DT = 0.05;
@@ -62,7 +62,9 @@ export class World {
     this.resources = new Rng(seed ^ 0x27539);
     this.map = new GameMap(def);
     const realm = (faction: FactionId): Realm => ({
-      faction, fish: 0, amber: 0, craft: { armour: 0, speed: 0, ram: 0, power: 0, range: 0 }, ready: { wrath: 0, fury: 0, mending: 0, wind: 0 }, until: { wrath: 0, fury: 0, mending: 0, wind: 0 }, explored: new Uint8Array(VIS * VIS), visible: new Uint8Array(VIS * VIS),
+      faction, fish: 0, amber: 0, craft: { armour: 0, speed: 0, ram: 0, power: 0, range: 0, siegecraft: 0 },
+      learned: {}, ready: { wrath:0, fury:0, mending:0, wind:0, fire:0, shield:0 }, until: { wrath:0, fury:0, mending:0, wind:0, fire:0, shield:0 },
+      explored: new Uint8Array(VIS * VIS), visible: new Uint8Array(VIS * VIS),
       defeated: false, built: 0, lost: 0, sunk: 0, captured: 0, earned: 0,
     });
     this.realms = { 0: realm(0), 1: realm(1), 2: realm(2), 3: realm(3), 4: realm(4) };
@@ -139,7 +141,8 @@ export class World {
   }
   /** Finds a free berth. When all are taken, a ship with no reason to stay casts off. */
   private claim(s: Ship, h: Harbour) {
-    const all = this.berths(h).filter((b) => fits(b, s.role)), held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
+    const reserved = h.queue[0]?.site?.berth?.key;
+    const all = this.berths(h).filter((b) => b.key !== reserved && fits(b, s.role)), held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
     const free = all.filter((b) => !held.has(b.key) && this.map.joined(s, b.from)).sort((a, b) => Number(b.small) - Number(a.small) || dist(a.from, s) - dist(b.from, s))[0];
     if (free) { s.berth = { b: free, stage: 0, t: 0 }; return; }
     for (const b of all) { const q = held.get(b.key); if (q?.berth?.stage === 2 && q.helm?.v.k !== 'dock' && !q.refit) { q.berth.stage = 3; q.post = this.anchor(h, q.id); return; } }
@@ -272,7 +275,7 @@ export class World {
     // Anything lying where the piers now stand is moved off into open water.
     for (const q of this.ships) if (q !== s && q.alive && dist(q, c) < 42 && this.map.isBlocked(q.x, q.z)) { const o = this.landing(made, q.id); q.x = q.px = o.x; q.z = q.pz = o.z; q.h = q.ph = c.r; q.path = []; q.pathAt = -99; q.post = { ...o }; }
     if (convert) {
-      s.alive = false; this.ships = this.ships.filter(q => q !== s); this.byId.delete(s.id);
+      this.retire(s);
     } else {
       const berth = this.berths(made).find(b => fits(b, s.role) && this.ships.every(q => q === s || !q.alive || dist(q,b) > (s.cls.length + q.cls.length) / 2));
       const at = berth ?? this.landing(made, s.id);
@@ -297,11 +300,39 @@ export class World {
   explored(f: FactionId, p: Vec) { return this.realms[f].explored[this.cell(p)] === 1; }
   known(f: FactionId, s: Shoal) { return this.explored(f,s.origin); }
   private cell(p: Vec) { return clamp(((p.z + HALF) / VCELL) | 0, 0, VIS - 1) * VIS + clamp(((p.x + HALF) / VCELL) | 0, 0, VIS - 1); }
-  incomeAt(h: Harbour) {
-    return this.passage || !h.faction || h.outpost ? 0 : 1.1 + (h.hq ? 1.4 : 0) + h.market * .9;
+  private retire(s: Ship) {
+    s.alive = false;
+    this.ships = this.ships.filter(q => q !== s);
+    this.byId.delete(s.id);
   }
-  income(f: FactionId) {
-    return this.harbours.reduce((n,h) => h.faction === f && !h.stores ? n + this.incomeAt(h) : n, 0);
+  nearMarket(s: Ship, h: Harbour) {
+    return dockedAt(this,s) === h || dist(s,h.dock) <= DOCK_RANGE;
+  }
+  offer(f: FactionId, h: Harbour, asset: number | Machine) {
+    if (h.faction !== f || !h.market || h.outpost || this.harbours[h.id] !== h) return 'Needs a local Market';
+    const rate = (4 + h.market) / 10;
+    if (typeof asset !== 'number') {
+      if (!models.includes(asset) || !h.arsenal?.[asset]) return 'Weapon not in stock here';
+      return { amber: Math.floor(weaponPrice(asset)*rate), fish: 0 };
+    }
+    const s = this.get(asset);
+    if (!s || s.faction !== f || s.role === 'monster' || s.grain) return 'Cannot sell this ship';
+    if (!this.nearMarket(s,h)) return `Bring the ship to ${h.name} first`;
+    if (s.cargo || s.machines?.length || supplies.some(k => aboard(s,k))) return 'Unload cargo and weapons first';
+    if (s.refit || s.grapple || this.isGrappled(s)) return 'Finish refitting or boarding first';
+    const price = this.passage ? standardFit(s.role) ?? s.cls : s.cls;
+    const amber = price.amber + (s.gear ? GEAR[s.gear].cost.amber : 0);
+    return {amber:Math.floor(amber*rate), fish:Math.floor(price.fish*rate)};
+  }
+  sell(f: FactionId, h: Harbour, asset: number | Machine) {
+    const refund = this.offer(f,h,asset);
+    if (typeof refund === 'string') return refund;
+    if (typeof asset === 'number') this.retire(this.get(asset)!);
+    else h.arsenal![asset]!--;
+    const stock = this.stock(h);
+    stock.amber += refund.amber;
+    stock.fish += refund.fish;
+    return refund;
   }
 
   /** What a ship costs right now. Provisions you lack are bought at the quay, at a premium. */
@@ -327,6 +358,8 @@ export class World {
       if (price.fish > r.fish) return `Needs ${Math.ceil(price.fish - r.fish)} more fish`;
     } else if (!BUILDABLE.includes(role)) return 'Cannot be built';
     if (!this.passage && h.yard < c.yard) return c.yard === 1 ? 'Needs a Shipyard' : 'Needs a Dock';
+    if (role === 'fire' && !this.realms[f].learned.fire) return 'Learn Power of Fire at the Temple of War';
+    if (role === 'siege' && !this.passage && !this.realms[f].craft.siegecraft) return 'Research Siegecraft at the Workshop';
     const needs = SHIP_NEEDS[role]; if (needs && !this.has(f, needs)) return needs === 'hall' ? 'Needs a town' : `Needs a ${BUILDINGS[needs].name}`;
     if (h.queue.length >= 5) return 'Queue is full';
     if (role === 'flagship' && (this.fleet(f).some((s) => s.role === 'flagship') || this.harbours.some((q) => q.faction === f && q.queue.some((e) => e.cls === 'flagship')))) return 'Only one flagship at a time';
@@ -409,16 +442,53 @@ export class World {
     this.emit({ k: 'upgraded', harbour: h.id, what: u === 'yard' && h.yard > 1 ? 'Dock' : BUILDINGS[u].name });
   }
   craftCost(f: FactionId, c: Craft) { const n = this.realms[f].craft[c]; return n >= CRAFTS[c].max ? null : this.cut(f, CRAFTS[c].cost[n]); }
-  canCraft(f: FactionId, c: Craft): string | null { const p = this.craftCost(f, c); const at = CRAFT_AT[c]; return !this.has(f, at) ? `Needs a ${BUILDINGS[at].name}` : !p ? 'Finished' : this.afford(f, p); }
+  canCraft(f: FactionId, c: Craft): string | null {
+    if (this.passage && c === 'siegecraft') return 'Siege Ships need a Naval School in this mission';
+    const p = this.craftCost(f, c), at = CRAFT_AT[c];
+    return !this.has(f, at) ? `Needs a ${BUILDINGS[at].name}` : !p ? 'Finished' : this.afford(f, p);
+  }
   craft(f: FactionId, c: Craft) { if (this.canCraft(f, c)) return false; this.pay(f, this.craftCost(f, c)!); this.realms[f].craft[c]++; return true; }
+  learnCost(f: FactionId, p: Power) { return this.cut(f,{ amber:POWERS[p].learn }); }
+  canLearn(f: FactionId, p: Power) {
+    const temple = POWERS[p].temple;
+    if (this.realms[f].learned[p]) return 'Already learned';
+    if (!this.has(f,temple)) return `Needs a ${BUILDINGS[temple].name}`;
+    return this.afford(f,this.learnCost(f,p));
+  }
+  learn(f: FactionId, p: Power) {
+    if (this.canLearn(f,p)) return false;
+    this.pay(f,this.learnCost(f,p));
+    this.realms[f].learned[p] = true;
+    return true;
+  }
   canCall(f: FactionId, p: Power): string | null {
-    const r = this.realms[f]; if (!this.has(f, 'war')) return 'Needs a Temple of War';
+    const r = this.realms[f], d = POWERS[p];
+    if (!this.has(f,d.temple)) return `Needs a ${BUILDINGS[d.temple].name}`;
+    if (!r.learned[p]) return `Learn ${d.name} at the ${BUILDINGS[d.temple].name}`;
     if (r.ready[p] > this.time) return `Ready in ${Math.ceil(r.ready[p] - this.time)} s`;
     return this.afford(f, { amber: POWERS[p].amber });
   }
-  call(f: FactionId, p: Power, at: Vec) {
+  private shieldTarget(f: FactionId, target: ShieldTarget) {
+    if ('ship' in target) {
+      const s = this.get(target.ship);
+      return s?.faction === f ? s : undefined;
+    }
+    const h = this.harbours[target.harbour];
+    if (!h || h.faction !== f || h.hp <= h.maxHp * TOWER_DOWN) return;
+    if (target.fort === undefined && !h.outpost) return h;
+    return forts(h).find(t => (t.id === target.fort || target.fort === undefined) && t.fortHp !== 0);
+  }
+  call(f: FactionId, p: Power, at: Vec, target?: ShieldTarget) {
     if (this.canCall(f, p)) return false;
-    const d = POWERS[p], r = this.realms[f]; r.amber -= d.amber; r.ready[p] = this.time + d.wait; r.until[p] = this.time + d.lasts;
+    const d = POWERS[p], r = this.realms[f];
+    if (p === 'shield') {
+      const unit = target && this.shieldTarget(f,target);
+      if (!unit || (unit.shieldUntil ?? 0) > this.time) return false;
+      unit.shieldUntil = this.time + d.lasts;
+      at = unit;
+    } else r.until[p] = this.time + d.lasts;
+    r.amber -= d.amber;
+    r.ready[p] = this.time + d.wait;
     for (const s of this.ships) {
       if (!s.alive || !d.radius || dist(s, at) > d.radius) continue;
       if (p === 'mending' && s.faction === f) { s.hull = Math.min(s.maxHull, s.hull + s.maxHull * 0.4); s.crew = Math.min(s.maxCrew, s.crew + s.maxCrew * 0.25); s.burning = 0; }
@@ -605,7 +675,7 @@ export class World {
       case 'assault': {
         const h = this.harbours[helm.harbour];
         if (helm.fort !== undefined) {
-          const fort = this.enemyFort(h,helm.fort), gun = this.siegeGun(s);
+          const fort = this.enemyFort(h,helm.fort,s.faction), gun = this.siegeGun(s);
           if (!fort?.hp || !gun) break;
           const distance = dist(s,fort.p), max = gun.range + ROOM.tower;
           if (distance > max || distance < gun.min) {
@@ -793,6 +863,7 @@ export class World {
   private capture(t: Ship, by: Ship) {
     const from = t.faction, n = Math.max(3, Math.min(by.crew * 0.4, t.maxCrew * 0.5));
     by.crew = Math.max(2, by.crew - n);
+    delete t.shieldUntil;
     t.crew = n; t.faction = by.faction; t.orders = [{ k: 'hold' }]; t.helm = t.guns = null;
     t.speed = 0; t.sprinting = false; t.refit = null; t.aimCrew = false; t.firePolicy = 'silent'; t.marines = 0; t.speedCap = Infinity; t.mem = {};
     t.post = { x: t.x, z: t.z }; t.pathAt = -99; t.path = [];
@@ -834,7 +905,9 @@ export class World {
 
   private fire(s: Ship) {
     const guns = s.guns?.v ?? FREE;
-    const special: Ammo = s.ammoClaim?.v ?? 'stone'; s.ammo = this.has(s.faction, 'sea') || !this.harbours.some((h) => h.faction === s.faction) ? special : 'stone';
+    const special: Ammo = s.ammoClaim?.v ?? 'stone', realm = this.realms[s.faction];
+    const unlocked = special === 'fire' ? realm.learned.fire : realm.craft.siegecraft;
+    s.ammo = unlocked && realm.until.fire <= this.time ? special : 'stone';
     const vet = 1 + Math.min(5, s.kills) * 0.05;
     let rate = vet * (0.5 + 0.5 * Math.min(1, (s.crew / s.maxCrew) * 1.6));
     if (s.role !== 'flagship' && this.ships.some((o) => o.alive && o.role === 'flagship' && o.faction === s.faction && dist(o, s) < 75)) rate *= 1.18;
@@ -848,7 +921,7 @@ export class World {
       const heavy = w.kind === 'stone' || w.kind === 'bolt' || w.kind === 'flame';
       const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
       if (h && heavy && guns.k === 'harbour' && guns.fort !== undefined) {
-        const fort = this.enemyFort(h,guns.fort);
+        const fort = this.enemyFort(h,guns.fort,s.faction);
         if (!fort?.hp) return;
         const d = dist(s,fort.p);
         if (d < w.min || d > w.range + ROOM.tower) return;
@@ -892,17 +965,21 @@ export class World {
     const x1 = at.x + this.rng.range(-sp, sp), z1 = at.z + this.rng.range(-sp, sp);
     this.launch(s, kind, s.faction, s.id, 3.5, x1, z1, w, target, 1,fort);
   }
+  impactMultiplier(f: FactionId, kind: WeaponDef['kind'] | Projectile['kind']) {
+    return kind === 'stone' && this.realms[f].until.fire > this.time ? 1.5 : 1;
+  }
   private launch(o: Vec, kind: Projectile['kind'], faction: FactionId, from: number, y0: number, x1: number, z1: number, w: WeaponDef, target: number, mul: number, fort?: number) {
     const d = Math.hypot(x1 - o.x, z1 - o.z);
+    const boost = this.impactMultiplier(faction,kind);
     this.projectiles.push({
-      id: this.nextId++, kind, faction, from, x0: o.x, y0, z0: o.z, x1, z1, t: 0, dur: Math.max(0.15, d / w.speed),
-      apex: kind === 'bolt' ? d * 0.03 : kind === 'arrows' ? d * 0.16 : d * 0.24, hull: w.hull, crew: w.crew, splash: w.splash, volley: w.volley, target, mul, fort,
+      id: this.nextId++, kind, flaming:boost > 1, faction, from, x0: o.x, y0, z0: o.z, x1, z1, t: 0, dur: Math.max(0.15, d / w.speed),
+      apex: kind === 'bolt' ? d * 0.03 : kind === 'arrows' ? d * 0.16 : d * 0.24, hull: w.hull * boost, crew: w.crew, splash: w.splash, volley: w.volley, target, mul, fort,
     });
     this.emit({ k: 'shot', x: o.x, z: o.z, kind, faction, h: angTo(o, { x: x1, z: z1 }), tx: x1, tz: z1 });
   }
 
   private damageWalls(h: Harbour, damage: number, crew: number, id?: number) {
-    const fort = id === undefined ? undefined : this.enemyFort(h,id);
+    const fort = id === undefined ? undefined : this.fortStats(h,id);
     if (id !== undefined && !fort?.hp) return;
     this.hitHarbour(h);
     if (h === this.passage?.fort && this.passage.armed) return this.passage.hit(damage);
@@ -932,10 +1009,14 @@ export class World {
         const d = Math.hypot(at.x - s.x - Math.sin(s.h) * along, at.z - s.z - Math.cos(s.h) * along);
         if (d > p.splash) continue;
         hit = true;
+        if ((s.shieldUntil ?? 0) > this.time) {
+          if (p.kind === 'arrows' || p.kind === 'bolt') break;
+          continue;
+        }
         const k = (1 - 0.6 * (d / p.splash)) * p.mul;
         const fire = p.kind === 'fire';
         this.damage(s, p.hull * k * (fire ? 0.45 : p.kind === 'lime' ? 0.3 : 1), p.crew * k * (p.kind === 'lime' ? 5 : 1), p.from);
-        if (fire) s.burning = Math.min(12, s.burning + 5.5 * k);
+        if (fire || p.flaming) s.burning = Math.min(12, s.burning + 5.5 * k);
         if (p.kind === 'arrows' || p.kind === 'bolt') break;
       }
       if (!hit && p.from > 0) for (const h of this.harbours) {
@@ -943,6 +1024,13 @@ export class World {
         const aim = p.fort === undefined ? h : h.plots.find(q => q.id === p.fort);
         if (!aim || dist(at,aim) >= (p.fort === undefined ? 14 : 9)) continue;
         hit = true;
+        if ((aim.shieldUntil ?? 0) > this.time) break;
+        // General bombardment hits the wall facing the attacker, not every tower.
+        if (p.fort === undefined && h.tower) {
+          const origin = { x:p.x0, z:p.z0 };
+          const wall = forts(h).filter(t => t.fortHp !== 0).sort((a,b) => dist(a,origin)-dist(b,origin))[0];
+          if ((wall?.shieldUntil ?? 0) > this.time) break;
+        }
         this.damageWalls(h,p.hull * (p.kind === 'fire' ? .8 : 1),p.crew,p.fort);
         break;
       }
@@ -951,6 +1039,16 @@ export class World {
     this.projectiles.length = n;
   }
 
+  private hullGap(a: Vec, heading: number, length: number, b: Ship) {
+    let best = 99, ox = 0, oz = 0;
+    for (const u of [-0.32, 0, 0.32]) for (const v of [-0.32, 0, 0.32]) {
+      const qx = b.x + Math.sin(b.h) * b.cls.length * v - a.x - Math.sin(heading) * length * u;
+      const qz = b.z + Math.cos(b.h) * b.cls.length * v - a.z - Math.cos(heading) * length * u;
+      const d = Math.hypot(qx, qz) - (length + b.cls.length) * 0.15;
+      if (d < best) { best = d; ox = qx; oz = qz; }
+    }
+    return { best, ox, oz };
+  }
   private collide() {
     const S = this.ships;
     for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
@@ -958,13 +1056,7 @@ export class World {
       if (!a.alive || !b.alive || a.grapple === b.id || b.grapple === a.id) continue;
       const dx = b.x - a.x, dz = b.z - a.z;
       if (Math.abs(dx) > 26 || Math.abs(dz) > 26) continue;
-      let best = 99, ox = 0, oz = 0;
-      for (const u of [-0.32, 0, 0.32]) for (const v of [-0.32, 0, 0.32]) {
-        const qx = b.x + Math.sin(b.h) * b.cls.length * v - a.x - Math.sin(a.h) * a.cls.length * u;
-        const qz = b.z + Math.cos(b.h) * b.cls.length * v - a.z - Math.cos(a.h) * a.cls.length * u;
-        const d = Math.hypot(qx, qz) - (a.cls.length + b.cls.length) * 0.15;
-        if (d < best) { best = d; ox = qx; oz = qz; }
-      }
+      const { best, ox, oz } = this.hullGap(a, a.h, a.cls.length, b);
       if (best >= 0) continue;
       if (this.hostile(a.faction, b.faction)) { this.tryRam(a, b); this.tryRam(b, a); }
       const m = Math.hypot(ox, oz) || 1;
@@ -1065,15 +1157,19 @@ export class World {
     if (s.crew < 2) { s.crew = 2; s.helm = null; }
     if (h.garrison > 0) return;
     const from = h.faction;
-    for (const p of forts(h)) delete p.fortHp;
+    delete h.shieldUntil;
+    for (const p of forts(h)) { delete p.fortHp; delete p.shieldUntil; }
     h.faction = s.faction; h.garrison = Math.min(15, s.crew * 0.35); s.crew = Math.max(2, s.crew * 0.65); h.hp = h.maxHp * 0.3; h.queue = []; if (h.works) h.plots = h.plots.filter((q) => q !== h.works!.plot); h.works = null; h.rally = null;
     this.realms[s.faction].amber += 120;
     this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
   }
 
-  enemyFort(h: Harbour, id: number) {
+  enemyFort(h: Harbour, id: number, attacker: FactionId = 1) {
+    if (h.faction !== attacker) return this.fortStats(h,id);
+  }
+  private fortStats(h: Harbour, id: number) {
     const towers = forts(h), index = towers.findIndex(p => p.id === id);
-    if (index < 0 || h.faction === 1) return;
+    if (index < 0) return;
     const p = towers[index], name = `${h.name}${towers.length > 1 ? ` · Fort ${index+1}` : ''}`;
     if (h === this.passage?.fort) {
       const mounts = this.passage.mounts.filter(m => m.hp > 0);
@@ -1112,15 +1208,18 @@ export class World {
     }
   }
 
+  private launchClear(p: Vec, role: Role) {
+    return !this.ships.some(s => s.alive && dist(s,p) < (s.cls.length + CLASSES[role].length) / 2 + 2);
+  }
+  private launchSite(h: Harbour, role: Role): LaunchSite | undefined {
+    const way = slipway(h, role, CLASSES[role].length), open = this.map.nearestOpen(way);
+    if (dist(open, way) < 9 && this.launchClear(open, role)) return { ...open, r: way.r };
+    const berth = this.berths(h).find(b => fits(b, role) && this.launchClear(b, role)
+      && !this.ships.some(s => s.alive && s.berth?.b.key === b.key));
+    if (berth) return { x: berth.x, z: berth.z, r: berth.r, berth };
+  }
   private stepHarbour(h: Harbour) {
     const r = this.realms[h.faction];
-    const revenue = this.incomeAt(h) * DT;
-    if (revenue) {
-      const stock = h.stores ?? r;
-      stock.amber += revenue;
-      r.earned += revenue;
-      stock.fish += (h.hq ? .35 : .12) * DT;
-    }
     const calm = this.time - h.lastHitAt;
     if (calm > (h.hp <= 0 ? 30 : 12)) {
       if (!h.tower || h.faction !== 1) {
@@ -1132,18 +1231,20 @@ export class World {
     }
     if (h.works && this.time - h.lastHitAt > 5 && (h.works.t -= DT) <= 0) this.raise(h);
     const q = h.queue[0];
+    if (q) {
+      const site = q.site;
+      if (site && (site.berth ? !this.berths(h).some(b => b.key === site.berth!.key) : this.map.isBlocked(site.x, site.z))) delete q.site;
+      q.site ??= this.launchSite(h, q.cls);
+    }
     if (q && (q.t -= DT * (h.yard > 1 ? 1.3 : 1)) <= 0) {
-      const way = slipway(h, q.cls, CLASSES[q.cls].length), open = this.map.nearestOpen(way.out);
-      const free = (p: Vec) => !this.ships.some((x) => x.alive && dist(x, p) < (x.cls.length + CLASSES[q.cls].length) / 2 + 2);
-      const slip = dist(open, way.out) < 9 && free(open) ? null : this.berths(h).find((b) =>
-        fits(b, q.cls) && free(b) && !this.ships.some((x) => x.alive && x.berth?.b.key === b.key));
-      if (slip === undefined) {
+      const site = q.site;
+      if (!site || this.ships.some(s => s.alive && dist(site,s) < 26 && this.hullGap(site,site.r,CLASSES[q.cls].length,s).best < 1)) {
         if (h.faction === 1 && this.tick % 600 === 0) this.emit({ k: 'message', text: `${h.name}: clear the launch lane or a berth.` });
         q.t = 0;
       }
       else {
         h.queue.shift();
-        const s = this.spawn(q.cls, h.faction, slip ?? open, slip?.r ?? way.r);
+        const s = this.spawn(q.cls, h.faction, site, site.r), slip = site.berth;
         if (slip) { s.x = s.px = slip.x; s.z = s.pz = slip.z; s.berth = { b: slip, stage: 2, t: this.time }; }
         r.built++;
         const out = h.rally ?? this.map.nearestOpen({ x: h.dock.x + Math.sin(h.dir) * 26 + this.rng.range(-22, 22), z: h.dock.z + Math.cos(h.dir) * 26 + this.rng.range(-22, 22) });
@@ -1170,7 +1271,7 @@ export class World {
     }
     h.reload -= DT;
     if (h.tower && h.faction === 1) {
-      if (h.hp > h.maxHp * TOWER_DOWN) for (const p of forts(h)) this.defend(h,p);
+      if (h.hp > h.maxHp * TOWER_DOWN) for (const p of forts(h)) if (p.fortHp !== 0) this.defend(h,p);
       return;
     }
     if (h.outpost && !h.shot) return;

@@ -4,7 +4,7 @@ import { clamp, type Ship } from '../sim/types';
 
 const point = new Vector3();
 
-/** Follow the interpolated hull (including the launch slide), not the next simulation tick. */
+/** Follow the interpolated hull, not the next simulation tick. */
 export function markShip(g: CanvasRenderingContext2D, view: View, ship: Ship) {
   const v = view.ships.get(ship.id);
   if (!v?.root.visible || !v.model) return;

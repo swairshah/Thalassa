@@ -254,7 +254,7 @@ export class Runtime {
       case 'assault': case 'bombard': {
         const h = w.harbours[o.harbour];
         if (civil(s.role) || h.faction === s.faction || (o.k === 'bombard' && h.hp <= 0) || (h === w.passage?.fort && !w.passage.armed)) { s.post = { x: s.x, z: s.z }; return done(); }
-        if (o.fort !== undefined && (!w.enemyFort(h,o.fort)?.hp || !w.siegeGun(s))) return done();
+        if (o.fort !== undefined && (!w.enemyFort(h,o.fort,s.faction)?.hp || !w.siegeGun(s))) return done();
         guns({ k: 'harbour', id: h.id, fort:o.fort });
         return helm({ k: 'assault', harbour: h.id, fort:o.fort });
       }

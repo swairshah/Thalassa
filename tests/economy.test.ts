@@ -9,6 +9,63 @@ const game = () => { const r = new Runtime(), w = startMission(MISSIONS.find((m)
 const run = (w: ReturnType<typeof game>['w'], s: number) => { for (let i = 0; i < s * 20; i++) w.step(); };
 
 describe('economy', () => {
+  test('markets do not generate resources while ships wait', () => {
+    const { w, home, me } = game();
+    home.market = 3;
+    const { amber, fish, earned } = me;
+    run(w,60);
+    expect(me).toMatchObject({amber,fish,earned});
+  });
+  test('a sale rechecks range and ownership and retires a nearby ship only once', () => {
+    const { w, home, me } = game();
+    const s = w.spawn('ram',1,home.dock);
+    const {amber,fish,lost} = me;
+    expect(w.sell(1,home,s.id)).toMatch(/Market/);
+    home.market = 1;
+    expect(w.offer(1,home,s.id)).toEqual({amber:140,fish:45});
+    s.x += 100;
+    expect(w.sell(1,home,s.id)).toMatch(/Bring/);
+    s.x -= 100;
+    s.faction = 2;
+    expect(w.sell(1,home,s.id)).toMatch(/Cannot/);
+    s.faction = 1;
+    expect(w.sell(1,home,s.id)).toEqual({amber:140,fish:45});
+    expect(w.get(s.id)).toBeUndefined();
+    expect(w.ships).not.toContain(s);
+    expect(w.sell(1,home,s.id)).toMatch(/Cannot/);
+    expect(me).toMatchObject({amber:amber+140,fish:fish+45,lost});
+  });
+  test('cargo and arms must be unloaded; weapon sales pay the local stores', () => {
+    const { w, home, me } = game();
+    const s = w.spawn('trader',1,home.dock);
+    const amber = me.amber;
+    home.market = 2;
+    home.stores = {amber:0,fish:0};
+    s.freight = {shot:1};
+    expect(w.sell(1,home,s.id)).toMatch(/Unload/);
+    s.freight = undefined;
+    s.cargo = {kind:'trade',amount:1};
+    expect(w.sell(1,home,s.id)).toMatch(/Unload/);
+    s.cargo = null;
+    s.machines = ['ballista'];
+    expect(w.sell(1,home,s.id)).toMatch(/Unload/);
+    expect(w.get(s.id)).toBe(s);
+    s.machines = [];
+    s.refit = {gear:'catapult',t:3};
+    expect(w.sell(1,home,s.id)).toMatch(/refitting/);
+    s.refit = null;
+    const enemy = w.spawn('boarder',2,home.dock);
+    enemy.grapple = s.id;
+    expect(w.sell(1,home,s.id)).toMatch(/boarding/);
+    enemy.grapple = 0;
+    s.grapple = enemy.id;
+    expect(w.sell(1,home,s.id)).toMatch(/boarding/);
+    home.arsenal = {ballista:1};
+    expect(w.sell(1,home,'ballista')).toEqual({amber:42,fish:0});
+    expect(w.sell(1,home,'ballista')).toMatch(/stock/);
+    expect(home.stores.amber).toBe(42);
+    expect(me.amber).toBe(amber);
+  });
   test.each(['lessons','cyclades'])('%s starts with enough for a shipyard and trireme, with an exact queue refund', id => {
     const w = startMission(MISSIONS.find(m => m.id === id)!,new Runtime(),7);
     const home = found(w), funds = w.stock(home);
@@ -37,15 +94,15 @@ describe('economy', () => {
     expect(w.upgrade(1, home, 'market')).toBe(false); run(w, BUILDINGS.yard.time + 1); expect(home.yard).toBe(1); expect(w.canBuild(1, home, 'ram')).toBeNull();
     const g = me.amber; w.upgrade(1, home, 'workshop'); w.cancelWorks(home); expect(me.amber).toBeCloseTo(g, 0); expect(home.workshop).toBe(0);
   });
-  test('smithy upgrades and temple powers', () => {
+  test('workshop upgrades and temple powers', () => {
     const { w, me, home } = game(); me.amber = 5000; expect(w.craft(1, 'armour')).toBe(false); expect(w.call(1, 'wrath', { x: 0, z: 0 })).toBe(false);
-    home.smithy = home.war = 1; expect(w.craft(1, 'armour')).toBe(true); expect(me.craft.armour).toBe(1);
+    home.workshop = home.sea = 1; expect(w.learn(1,'wrath')).toBe(true); expect(w.craft(1, 'armour')).toBe(true); expect(me.craft.armour).toBe(1);
     const foe = w.spawn('ram', 2, { x: 60, z: 180 }, 0), pal = w.spawn('ram', 1, { x: 75, z: 185 }, 0), hull = foe.hull; expect(w.call(1, 'wrath', foe)).toBe(true);
-    expect(foe.hull).toBeLessThan(hull); expect(pal.hull).toBe(pal.maxHull); expect(me.amber).toBe(5000 - 220 - 60); expect(w.call(1, 'wrath', foe)).toBe(false);
+    expect(foe.hull).toBeLessThan(hull); expect(pal.hull).toBe(pal.maxHull); expect(me.amber).toBe(5000 - 220 - 270 - 60); expect(w.call(1, 'wrath', foe)).toBe(false);
   });
   test('doctrines can run the town', () => {
-    const { r, w, me, home } = game(); me.amber = 3000; home.yard = home.smithy = home.war = 1;
-    const d = r.define('mayor', `admiral(realm, { world }) { const home = realm.harbours[0]; if (!home.building) realm.upgrade(home, 'market'); realm.craft('speed'); realm.call('wind'); if (world.amber.length > 5) throw new Error('sees unexplored amber'); }`.replace(/^/, 'export default { ') + ' };');
+    const { r, w, me, home } = game(); me.amber = 3000; home.yard = home.smithy = home.sea = 1;
+    const d = r.define('mayor', `admiral(realm, { world }) { const home = realm.harbours[0]; if (!home.building) realm.upgrade(home, 'market'); realm.craft('speed'); realm.learn('wind'); realm.call('wind'); if (world.amber.length > 5) throw new Error('sees unexplored amber'); }`.replace(/^/, 'export default { ') + ' };');
     expect(d.error).toBeFalsy(); r.assign('mayor'); run(w, 20); expect(home.market).toBe(1); expect(me.craft.speed).toBeGreaterThan(0); expect(me.until.wind).toBeGreaterThan(0); expect(r.assignments.find((a) => a.doctrine.id === 'mayor')!.error).toBeFalsy();
   });
   test('the guide leads from fishing to the enemy capital', () => {
@@ -57,7 +114,7 @@ describe('economy', () => {
         if (s.role === 'trader') s.orders = [{ k: 'trade', harbour: 2 }];
         else s.orders = [{ k: 'move', ...w.map.nearestOpen({ x: home.dock.x + 40, z: home.dock.z + (s.id % 5 - 2) * 20 }) }, { k: 'hold' }];
       }
-      if (g.tab === 'buildings' && g.focus && !home.works) w.upgrade(1, home, g.focus as 'yard'); if (g.tab === 'ships' && !home.queue.length) w.build(1, home, g.focus as 'ram'); if (g.tab === 'smithy') w.craft(1, 'armour');
+      if (g.tab === 'buildings' && g.focus && !home.works) w.upgrade(1, home, g.focus as 'yard'); if (g.tab === 'ships' && !home.queue.length) w.build(1, home, g.focus as 'ram'); if (g.tab === 'workshop') w.craft(1, 'armour');
     }
     console.log(seen.join(' > '), '| amber', me.amber | 0, 'time', w.time | 0); expect(seen).toContain('build a Workshop');
   });

@@ -7,7 +7,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   siege: {
     role: 'siege', name: 'Siege Ship', plural: 'Siege Ships', blurb: 'A deep hull carrying a ballista and heavy catapult.',
     hull: 1200, crew: 48, speed: 8, turn: 0.5, accel: 2.4, length: 24, vision: 185, ram: 0, boarding: 0.8,
-    weapons: [W({ kind: 'stone', range: 140, min: 35, reload: 8, hull: 55, crew: 2 })],
+    weapons: [W({ kind: 'stone', range: 140, min: 35, reload: 8, hull: 55, crew: 2 }), W({ kind: 'bolt', range: 85, min: 18, reload: 4, hull: 14, crew: 1, speed: 75, splash: 5 })],
     amber: 900, fish: 800, time: 52, yard: 1,
   },
   scout: {
@@ -68,7 +68,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   },
 };
 
-export const BUILDABLE: Role[] = ['boat', 'trader', 'scout', 'boarder', 'ram', 'bomber', 'fire', 'flagship'];
+export const BUILDABLE: Role[] = ['boat', 'trader', 'scout', 'boarder', 'ram', 'bomber', 'fire', 'siege', 'flagship'];
 
 export const FACTIONS: Record<FactionId, { name: string; adj: string; css: string; primary: number; secondary: number; hull: number }> = {
   0: { name: 'Free Cities', adj: 'neutral', css: '#cfc6ae', primary: 0xd9d0b8, secondary: 0x9a9079, hull: 0x7a5a3c },
@@ -83,12 +83,12 @@ const price = (amber: number): Price => ({ amber });
 export const BUILDINGS: Record<Building, BuildingDef> = {
   moorage: { name: 'Moorage', max: 3, cost: [price(120), price(240), price(400)], time: 14, blurb: 'Covered slips along the quay.', gives: 'Room for 4 more ships, and more ships repair at once.' },
   yard: { name: 'Shipyard', max: 2, cost: [price(180), price(480)], time: 20, blurb: 'Where warships are laid down.', gives: 'Builds triremes and marine galleys. Improve it into a Dock for the flagship, faster building and bigger merchant holds.' },
-  market: { name: 'Market', max: 3, cost: [price(140), price(280), price(460)], time: 14, blurb: 'Stalls for merchants from every island.', gives: 'More amber every minute, and richer trade.' },
-  workshop: { name: 'Workshop', max: 1, cost: [price(250)], time: 22, needs: ['yard'], blurb: 'Timber, sinew and engineers.', gives: 'Catapult barges, and weapons to fit to your ships.' },
-  smithy: { name: 'Smithy', max: 1, cost: [price(240)], time: 22, needs: ['yard'], blurb: 'Bronze for hulls and beaks.', gives: 'Armour, speed and ram upgrades for the whole fleet.' },
+  market: { name: 'Market', max: 3, cost: [price(140), price(280), price(460)], time: 14, blurb: 'Stalls for merchants from every island.', gives: 'Sell nearby ships and stored weapons for 50%, 60% or 70% of their value. Buy fish and improve trade.' },
+  workshop: { name: 'Workshop', max: 1, cost: [price(250)], time: 22, needs: ['yard'], blurb: 'Timber, sinew and engineers.', gives: 'Research armour, rams and siege engines. Build weapons for ships and forts.' },
+  smithy: { name: 'Smithy', max: 1, cost: [price(240)], time: 22, needs: ['yard'], blurb: 'Bronze for hulls and beaks.', gives: 'Improve fleet speed and unlock the Temple of War.' },
   tower: { name: 'Fortress', max: 4, cost: [price(180), price(300), price(470), price(690)], time: 24, blurb: 'Walls and catapults over the harbour.', gives: 'Stronger walls, a larger garrison and faster shots.' },
-  sea: { name: 'Temple of the Sea', max: 1, cost: [price(410)], time: 30, needs: ['hall', 'workshop'], blurb: 'Priests who keep the secret of sea fire.', gives: 'Fire pots, quicklime and fire siphons.' },
-  war: { name: 'Temple of War', max: 1, cost: [price(430)], time: 30, needs: ['hall', 'smithy'], blurb: 'Offerings in amber, answered in battle.', gives: 'Four powers you can call on at sea.' },
+  sea: { name: 'Temple of the Sea', max: 1, cost: [price(410)], time: 30, needs: ['hall', 'workshop'], blurb: 'Command the wind and tides.', gives: 'Learn Fair Wind, Mending Tide and Wrath of the Sea.' },
+  war: { name: 'Temple of War', max: 1, cost: [price(430)], time: 30, needs: ['hall', 'smithy'], blurb: 'Offerings in amber, answered in battle.', gives: 'Learn Power of Fire to unlock Fire Siphons, or study Ammunition Shield and War Cry.' },
   school: { name: 'Sage School', max: 1, cost: [price(290)], time: 24, needs: ['hall'], blurb: 'Star charts, tides and arguments.', gives: 'Ships see further, and every upgrade costs a quarter less.' },
   hall: { name: 'Town', max: 1, cost: [price(215)], time: 18, blurb: 'A settlement becomes a town.', gives: 'Local forts grow to Medium within the fort limit. Unlocks temples, the Sage School and merchant ships.' },
 };
@@ -97,16 +97,17 @@ export const BUILDING_LIST = (Object.keys(BUILDINGS) as Building[]).filter((b) =
 export const UPGRADES = BUILDINGS;
 export type Upgrade = Building;
 /** What a ship needs besides the shipyard level in its class. */
-export const SHIP_NEEDS: Partial<Record<Role, Building>> = { bomber: 'workshop', fire: 'sea', trader: 'hall' };
+export const SHIP_NEEDS: Partial<Record<Role, Building>> = { bomber: 'workshop', trader: 'hall' };
 export const CRAFTS: Record<Craft, { name: string; max: number; cost: Price[]; blurb: string }> = {
   armour: { name: 'Bronze plating', max: 3, cost: [price(220), price(380), price(590)], blurb: 'Every hull takes 11% less damage for each level.' },
   speed: { name: 'Long oars', max: 3, cost: [price(180), price(320), price(510)], blurb: 'Every ship is 6% faster for each level.' },
   power: { name: 'Twisted sinew', max: 3, cost: [price(210), price(370), price(570)], blurb: 'Every ship weapon hits 14% harder for each level.' },
   range: { name: 'Long arms', max: 3, cost: [price(195), price(340), price(540)], blurb: 'Every ship weapon reaches 8% further for each level.' },
   ram: { name: 'Bronze beaks', max: 3, cost: [price(210), price(370), price(570)], blurb: 'Rams hit 22% harder for each level.' },
+  siegecraft: { name: 'Siegecraft', max: 1, cost: [price(480)], blurb: 'Unlock Siege Ships at the Shipyard, heavy catapults for forts and quicklime for ship catapults.' },
 };
 /** Which building sells each craft. */
-export const CRAFT_AT: Record<Craft, Building> = { armour: 'smithy', speed: 'smithy', ram: 'smithy', power: 'workshop', range: 'workshop' };
+export const CRAFT_AT: Record<Craft, Building> = { armour: 'workshop', speed: 'smithy', ram: 'workshop', power: 'workshop', range: 'workshop', siegecraft: 'workshop' };
 export const GEAR: Record<Gear, { name: string; cost: Price; blurb: string; weapon: WeaponDef }> = {
   scorpion: { name: 'Scorpion', cost: price(100), blurb: 'Fast bolts that thin out a crew.', weapon: W({ kind: 'bolt', range: 64, reload: 2.8, hull: 8, crew: 2.2, speed: 80, splash: 4 }) },
   catapult: { name: 'Catapult', cost: price(175), blurb: 'Heavy stones that break hulls and walls from afar.', weapon: W({ kind: 'stone', range: 90, min: 24, reload: 7, hull: 24, crew: 1.2, speed: 38, splash: 7 }) },
@@ -114,11 +115,13 @@ export const GEAR: Record<Gear, { name: string; cost: Price; blurb: string; weap
 /** What a boat needs to found a settlement. */
 export const SETTLE = { cost: price(240), apart: 105, names: ['Delos', 'Paros', 'Syros', 'Melos', 'Kythera', 'Thera', 'Andros', 'Kea', 'Lemnos', 'Skyros'] };
 
-export const POWERS: Record<Power, { name: string; amber: number; wait: number; lasts: number; radius: number; blurb: string }> = {
-  wrath: { name: 'Wrath of the Sea', amber: 60, wait: 75, lasts: 0, radius: 42, blurb: 'A great wave breaks over enemy ships at the place you choose.' },
-  mending: { name: 'Mending Tide', amber: 45, wait: 60, lasts: 0, radius: 55, blurb: 'Puts out fires and restores 40% of the hull to your ships nearby.' },
-  fury: { name: 'War Cry', amber: 40, wait: 80, lasts: 25, radius: 0, blurb: 'For 25 seconds your fleet reloads faster and fights harder on deck.' },
-  wind: { name: 'Fair Wind', amber: 25, wait: 60, lasts: 30, radius: 0, blurb: 'For 30 seconds your fleet sails 35% faster.' },
+export const POWERS: Record<Power, { name: string; temple: 'war' | 'sea'; learn: number; amber: number; wait: number; lasts: number; radius: number; blurb: string }> = {
+  wind: { name: 'Fair Wind', temple:'sea', learn:120, amber:25, wait:60, lasts:30, radius:0, blurb:'Your fleet sails 35% faster for 30s.' },
+  mending: { name: 'Mending Tide', temple:'sea', learn:180, amber:45, wait:60, lasts:0, radius:55, blurb:'Extinguish fires and restore 40% hull and 25% crew in a circle.' },
+  wrath: { name: 'Wrath of the Sea', temple:'sea', learn:270, amber:60, wait:75, lasts:0, radius:42, blurb:'Break a wave over enemy ships in a circle.' },
+  fire: { name:'Power of Fire', temple:'war', learn:320, amber:70, wait:75, lasts:25, radius:0, blurb:'Ship and fort catapults hurl burning stones for 25s. +50% impact damage. Unlocks Fire Siphons and fire pots.' },
+  shield: { name:'Ammunition Shield', temple:'war', learn:220, amber:45, wait:0, lasts:20, radius:0, blurb:'Block incoming projectiles for 20s on one ship, tower or town. Rams and boarding still work.' },
+  fury: { name:'War Cry', temple:'war', learn:160, amber:40, wait:80, lasts:25, radius:0, blurb:'For 25s your fleet reloads faster and fights harder on deck.' },
 };
 export const civil = (r: Role) => r === 'trader' || r === 'boat';
 

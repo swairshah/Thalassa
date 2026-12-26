@@ -22,7 +22,8 @@ export default {
     const town = [['yard', 60], ['workshop', 200], ['market', 260], ['smithy', 320], ['hall', 400], ['sea', 480], ['war', 640]];
     if (!home.building) for (const [what, at] of town) if (!home.has(what) && world.time > at) { if (realm.upgrade(home, what)) return; if (realm.amber < 380) return; break; }
     if (world.time > 500) for (const what of ['ram', 'armour']) if (realm.amber > 700 && realm.craft(what)) return;
-    const plan = home.has('sea') ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : home.has('workshop') ? ['ram', 'bomber', 'boarder'] : ['ram', 'boarder', 'ram', 'scout'];
+    if (home.has('war') && realm.amber > 700 && realm.learn('fire')) return;
+    const plan = realm.learned('fire') ? ['ram', 'bomber', 'boarder', 'fire', 'bomber', 'boarder', 'ram'] : home.has('workshop') ? ['ram', 'bomber', 'boarder'] : ['ram', 'boarder', 'ram', 'scout'];
     mem.i ??= 0;
     if (world.time < Math.max(params.peace, mem.nextHull ?? 0)) return;
     if (world.time > 700 && !have('flagship') && realm.amber > 1000 && realm.build('flagship')) return;

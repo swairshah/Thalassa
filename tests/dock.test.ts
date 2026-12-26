@@ -2,10 +2,50 @@ import { expect, test } from 'vitest';
 import { Runtime } from '../src/doctrine/runtime';
 import { MISSIONS, startMission } from '../src/sim/missions';
 import { found } from './settle';
+import { slipway } from '../src/sim/berths';
+import { CLASSES } from '../src/sim/defs';
 import type { World } from '../src/sim/world';
 
 const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); found(w); w.step(); return w; };
 const touching = (w: World) => w.ships.filter((s) => s.alive && s.role !== 'monster' && [0.42, 0, -0.42].some((u) => { const o = w.map.inside(s.x + Math.sin(s.h) * s.cls.length * u, s.z + Math.cos(s.h) * s.cls.length * u, 0); return o && Math.hypot(o.x, o.z) > 0.3; }));
+
+test.each(['boat','ram'] as const)('%s launches at the exact construction site even if the slip is occupied', role => {
+  const w = startMission(MISSIONS.find(m => m.id === 'salamis')!, new Runtime(), 7);
+  w.brain = null;
+  const h = w.harbours[0];
+  w.step();
+  const way = slipway(h, role, CLASSES[role].length);
+  const blocker = w.spawn('ram', 1, way);
+  expect(w.build(1,h,role)).toBe(true);
+  w.step();
+  const job = h.queue[0], site = job.site!;
+  expect(site.berth).toBeDefined();
+  expect(w.map.deep(site)).toBe(true);
+  blocker.x += 120;
+  job.t = .01;
+  w.step();
+  expect(h.queue).toHaveLength(0);
+  const ship = w.fleet(1).at(-1)!;
+  expect(ship).toMatchObject({role, x:site.x, px:site.x, z:site.z, pz:site.z, h:site.r, ph:site.r, speed:0});
+});
+
+test('a passing ship delays launch instead of displacing the finished hull', () => {
+  const w = startMission(MISSIONS.find(m => m.id === 'salamis')!, new Runtime(), 7);
+  w.brain = null;
+  const h = w.harbours[0];
+  expect(w.build(1,h,'ram')).toBe(true);
+  w.step();
+  const job = h.queue[0], site = job.site!;
+  expect(site.berth).toBeUndefined();
+  const blocker = w.spawn('boat', 1, site);
+  job.t = .01;
+  w.step();
+  expect(h.queue[0]?.site).toBe(site);
+  blocker.x += 120;
+  w.step();
+  expect(h.queue).toHaveLength(0);
+  expect(w.fleet(1).at(-1)).toMatchObject({x:site.x, z:site.z, h:site.r, speed:0});
+});
 
 test('no hull ever enters a pier or quay', () => {
   const w = start(), h = w.harbours.at(-1)!; w.realms[1].amber = 5000; const bad: string[] = [];

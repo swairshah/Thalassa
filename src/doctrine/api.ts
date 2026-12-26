@@ -57,6 +57,7 @@ export class HarbourView {
   get open() { return this.q.hp <= this.q.maxHp * TOWER_DOWN; }
   get garrison() { return this.q.garrison; }
   get tower() { return this.q.tower; }
+  get forts() { return this.mine ? this.q.plots.filter(t => t.what === 'tower' && this.q.works?.plot !== t).map(t => t.id) : []; }
   get yard() { return this.q.yard; }
   get market() { return this.q.market; }
   /** Level of a building here, 0 if it has not been built. */
@@ -198,7 +199,7 @@ export class WorldView {
   get treasures() {
     const w = this.#h.world;
     return w.treasures.filter(t => w.visible(this.#h.faction, t.x, t.z))
-      .map(t => ({ x: t.x, z: t.z, amber: t.amount }));
+      .map(t => ({ x: t.x, z: t.z }));
   }
   #beds(kind: 'fish' | 'amber') { const w = this.#h.world; return w.shoals.filter((s) => s.kind === kind && w.known(this.#h.faction, s)).map((s) => ({ id: s.id, kind, x: s.x, z: s.z, left: s.fish, fish: s.fish })); }
   /** Fishing grounds and amber beds appear once someone has seen them. */
@@ -219,7 +220,8 @@ export class RealmView {
   constructor(h: Host) { this.#h = h; }
   get fish() { return this.#h.world.realms[this.#h.faction].fish; }
   get amber() { return this.#h.world.realms[this.#h.faction].amber; }
-  get income() { return this.#h.world.income(this.#h.faction); }
+  /** Legacy scripts may still check the passive income rate. */
+  get income() { return 0; }
   get fleetCap() { return this.#h.world.fleetCap(this.#h.faction); }
   get harbours() { return this.#h.world.harbours.filter((q) => q.faction === this.#h.faction).map((q) => new HarbourView(this.#h, q)); }
   cost(role: Role) { const c = CLASSES[role]; if (!c) throw new Error(`Unknown ship role '${role}'. Try one of: ${BUILDABLE.join(', ')}.`); return this.#h.world.price(this.#h.faction, role); }
@@ -231,10 +233,18 @@ export class RealmView {
     for (const q of c) if (w.build(f, q, role)) return true;
     return false;
   }
-  /** Fleet upgrades from the Smithy: armour, speed or ram. */
-  craft(what: Craft) { if (!CRAFTS[what]) throw new Error(`Unknown upgrade '${what}'. Try armour, speed, ram, power or range.`); return this.#h.world.craft(this.#h.faction, what); }
-  /** Powers from the Temple of War: wrath, mending, fury or wind. */
-  call(what: Power, at: Vec = { x: 0, z: 0 }) { if (!POWERS[what]) throw new Error(`Unknown power '${what}'. Try wrath, mending, fury or wind.`); need(at, 'call()'); return this.#h.world.call(this.#h.faction, what, at); }
+  craft(what: Craft) { if (!Object.hasOwn(CRAFTS,what)) throw new Error(`Unknown upgrade '${what}'. Try ${Object.keys(CRAFTS).join(', ')}.`); return this.#h.world.craft(this.#h.faction, what); }
+  learned(what: Power) { return !!this.#h.world.realms[this.#h.faction].learned[what]; }
+  learn(what: Power) {
+    if (!Object.hasOwn(POWERS,what)) throw new Error(`Unknown power '${what}'.`);
+    return this.#h.world.learn(this.#h.faction,what);
+  }
+  call(what: Power, at: Vec = { x: 0, z: 0 }, fort?: number) {
+    if (!Object.hasOwn(POWERS,what)) throw new Error(`Unknown power '${what}'.`);
+    need(at,'call()');
+    const target = at instanceof Unit ? {ship:at.id} : at instanceof HarbourView ? {harbour:at.id,fort} : undefined;
+    return this.#h.world.call(this.#h.faction,what,at,target);
+  }
   /** Builds or improves something. Give a place to choose where it stands. 'hall' turns a settlement into a town. */
   upgrade(at: HarbourView, what: Upgrade, where?: Vec) { return this.#h.world.upgrade(this.#h.faction, this.#h.world.harbours[at.id], what, where); }
 }
