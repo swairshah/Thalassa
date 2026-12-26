@@ -102,6 +102,7 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
       kills: s.kills,
       cargo: s.cargo ? { ...s.cargo } : null,
       freight: s.freight ? { ...s.freight } : undefined,
+      machines: s.faction === guest && s.machines?.length ? [...s.machines] : undefined,
       docked: s.docked,
       berth: s.faction === guest ? s.berth : null,
       gear: s.gear,
@@ -181,6 +182,7 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
       fish: own ? r.fish : 0,
       amber: own ? r.amber : 0,
       craft: { ...r.craft },
+      research: own && r.research ? structuredClone(r.research) : undefined,
       ready: own ? { ...r.ready } : { wrath: 0, fury: 0, mending: 0, wind: 0 },
       until: { ...r.until },
       defeated: r.defeated,
@@ -287,6 +289,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
         kills: s.kills,
         cargo: s.cargo,
         freight: s.freight,
+        machines: s.machines ? [...s.machines] : undefined,
         tradeFrom: -1,
         post: { x: s.x, z: s.z },
         say: null,
@@ -330,6 +333,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
       cur.kills = s.kills;
       cur.cargo = s.cargo;
       cur.freight = s.freight;
+      cur.machines = s.machines ? [...s.machines] : undefined;
       cur.docked = s.docked;
       cur.berth = s.berth ?? null;
       cur.gear = s.gear;
@@ -401,6 +405,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
     r.fish = rs.fish;
     r.amber = rs.amber;
     r.craft = { ...rs.craft };
+    r.research = rs.research;
     r.ready = { ...rs.ready };
     r.until = { ...rs.until };
     r.defeated = rs.defeated;

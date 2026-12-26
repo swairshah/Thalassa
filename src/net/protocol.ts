@@ -75,6 +75,7 @@ export interface ShipSnap {
   kills: number;
   cargo: Ship['cargo'];
   freight?: Ship['freight'];
+  machines?: Ship['machines'];
   docked: boolean;
   berth?: Ship['berth'];
   gear: Gear | null;
@@ -126,6 +127,7 @@ export interface RealmSnap {
   fish: number;
   amber: number;
   craft: Record<Craft, number>;
+  research?: import('../sim/types').Realm['research'];
   ready: Record<Power, number>;
   until: Record<Power, number>;
   defeated: boolean;
