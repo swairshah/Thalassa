@@ -218,6 +218,9 @@ export class Runtime {
   assign(id: string, o: { faction?: FactionId; ships?: Iterable<number>; params?: Record<string, unknown>; priority?: number; system?: boolean } = {}): Assignment {
     const d = this.library.get(id);
     if (!d) throw new Error(`No doctrine called ${id}`);
+    // Explicitly assigning a newer script enables its additions, not its overrides.
+    for (const [k, fn] of Object.entries(d.hooks?.verbs ?? {}))
+      if (!this.verbs.has(k)) this.addVerb(k, fn, id);
     const a: Assignment = {
       id: this.nextId++, doctrine: d, faction: o.faction ?? 1, priority: o.priority ?? d.hooks?.priority ?? 50,
       scope: o.ships ? 'ships' : 'fleet', ships: new Set(o.ships ?? []), params: this.defaults(d, o.params),

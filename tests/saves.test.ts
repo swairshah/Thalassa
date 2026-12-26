@@ -126,3 +126,20 @@ test('a later library override cannot replace saved ship commands, even from an 
   expect(second.w.fleet(1)[0].helm?.v.k).toBe('hold');
   expect(second.rt.library.get('tactics')?.source).toBe(newer);
 });
+
+test('assigning a new doctrine after loading adds its commands without overriding saved ones', () => {
+  const m = MISSIONS[0], rt = new Runtime(), w = startMission(m, rt);
+  const source = `export default {
+    verbs: { regroup(ship) { ship.hold() }, kite(ship) { ship.steer(1) } },
+    squad(group) { group.first.regroup(); }
+  }`;
+  const loaded = restore(capture(1, m, w, rt, commands), { orders: source });
+  expect(loaded.rt.snapshot().verbs.has('regroup')).toBe(false);
+  const a = loaded.rt.assign('orders', { priority: 120 });
+  for (let i = 0; i < 20; i++) loaded.w.step();
+  expect(a.error).toBeNull();
+  expect(loaded.w.fleet(1)[0].helm?.v.k).toBe('hold');
+  expect(loaded.rt.snapshot().verbs.get('kite')).toBe('stand-off');
+  const again = restore(capture(1, m, loaded.w, loaded.rt, commands), {});
+  expect(again.rt.snapshot().verbs.get('regroup')).toBe('orders');
+});
