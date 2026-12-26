@@ -139,6 +139,7 @@ export class Game {
     this.armsTab = this.choosingPort = this.shipOrders = undefined;
     this.cargoSize = 0;
     this.convoyDetour = false;
+    this.rt.onRemoteCommand = null;
     this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0; this.m = m; this.w = startMission(m, this.rt); this.alert = null; this.quiet = 0; this.w.step(); this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
     if (!play) { this.rt.assign('board-and-bombard'); this.rt.assign('repair-when-hurt'); }
     const f = this.w.fleet(this.me).filter((s) => !civil(s.role)), c = this.mid(f); this.tab = 'buildings'; this.step = null; this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);
@@ -178,7 +179,9 @@ export class Game {
     if (localFaction === this.mp.guestFaction) {
       this.w.brain = null;
       this.w.onTick = null;
+      this.rt.onRemoteCommand = (cmd) => this.mp.sendCommand(cmd);
     } else {
+      this.rt.onRemoteCommand = null;
       this.mp.onHostStep(this.w, []);
     }
     this.view.start(this.w, m.sky);

@@ -46,6 +46,8 @@ export class Runtime {
   logs: LogLine[] = [];
   /** Rolling cost of one brain pass, in milliseconds. */
   cost = 0;
+  /** Optional command forwarder for multiplayer Guests so realm actions reach the Host. */
+  onRemoteCommand: ((cmd: import('../net/protocol').NetCommand) => void) | null = null;
   private world!: World;
   private hosts!: Record<number, { host: Host; world: WorldView; realm: RealmView }>;
   private pending: SimEvent[] = [];
@@ -61,7 +63,7 @@ export class Runtime {
     this.assignments = []; this.logs = []; this.pending = []; this.nextId = 1;
     this.hosts = {};
     for (const f of [1, 2, 3, 4] as FactionId[]) {
-      const host: Host = { world, faction: f, by: '' };
+      const host: Host = { world, faction: f, by: '', send: (cmd) => this.onRemoteCommand?.(cmd) };
       this.hosts[f] = { host, world: new WorldView(host), realm: new RealmView(host) };
     }
     const emit = world.emit.bind(world);
