@@ -141,7 +141,7 @@ export function captureSnapshot(w: World, guest: FactionId, seq: number, include
       shot: seen ? h.shot : undefined,
       supplied: seen ? h.supplied : undefined,
       arsenal: own ? h.arsenal : undefined,
-      lastHitAt: seen ? h.lastHitAt : undefined,
+      lastHitAt: seen ? h.lastHitAt : -99,
       moorage: seen ? h.moorage : 0,
       yard: seen ? h.yard : 0,
       workshop: seen ? h.workshop : 0,

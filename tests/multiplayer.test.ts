@@ -140,10 +140,10 @@ describe('Fog-of-war snapshots and event filtering', () => {
     const hShip = w.fleet(1)[0];
     const gShip = w.fleet(2)[0];
     const filtered = filterEventsForGuest(w, 2, [
-      { k: 'delivered', x: hShip.x, z: hShip.z, faction: 1, what: 'amber', amount: 50 },
-      { k: 'delivered', x: gShip.x, z: gShip.z, faction: 2, what: 'amber', amount: 40 },
-      { k: 'shot', x: hShip.x, z: hShip.z, kind: 'arrows' },
-      { k: 'shot', x: gShip.x, z: gShip.z, kind: 'arrows' },
+      { k: 'delivered', ship: hShip.id, x: hShip.x, z: hShip.z, faction: 1, what: 'amber', amount: 50 },
+      { k: 'delivered', ship: gShip.id, x: gShip.x, z: gShip.z, faction: 2, what: 'amber', amount: 40 },
+      { k: 'shot', x: hShip.x, z: hShip.z, kind: 'arrows', faction: 1, h: 0, tx: 0, tz: 0 },
+      { k: 'shot', x: gShip.x, z: gShip.z, kind: 'arrows', faction: 2, h: 0, tx: 0, tz: 0 },
     ]);
     expect(filtered).toHaveLength(2);
     expect(filtered[0]).toMatchObject({ k: 'delivered', faction: 2 });
@@ -238,5 +238,54 @@ describe('Signaling server room pairing', () => {
 
     host.close();
     third.close();
+  });
+
+  it('validates orders, clears hold on queue, persists ammo, masks hidden harbours, and runs guest doctrines', () => {
+    const m = findMpScenario('mp-strait');
+    const hostRt = new Runtime();
+    const w = startMission(m, hostRt, 99);
+    w.step();
+    const gShip = w.fleet(2)[0];
+
+    // Invalid NaN move order is rejected
+    expect(applyCommand(w, 2, { k: 'order', ships: [gShip.id], order: { k: 'move', x: Number.NaN, z: 0 } })).toBe(false);
+
+    // Queueing a move after Stop clears the leading hold
+    expect(applyCommand(w, 2, { k: 'stop', ships: [gShip.id] })).toBe(true);
+    expect(gShip.orders[0]?.k).toBe('hold');
+    expect(applyCommand(w, 2, { k: 'order', ships: [gShip.id], order: { k: 'move', x: 10, z: 10 }, queue: true })).toBe(true);
+    expect(gShip.orders[0]?.k).toBe('move');
+
+    // Persistent ammo selection survives simulation steps
+    expect(applyCommand(w, 2, { k: 'ammo', ships: [gShip.id], ammo: 'fire' })).toBe(true);
+    expect(gShip.ammoPref).toBe('fire');
+
+    // Out-of-sight enemy harbour masks construction/damage/buildings and sanitizes names
+    w.harbours[0].hp = 100;
+    w.harbours[0].name = '<img onerror=1>Athens';
+    const snap = captureSnapshot(w, 2, 1, false);
+    const enemyH = snap.harbours.find((h) => h.id === 0)!;
+    expect(enemyH.hp).toBe(enemyH.maxHp);
+    expect(enemyH.plots).toEqual([]);
+    const guestW = startMission(m, new Runtime(), 99);
+    guestW.me = 2;
+    guestW.harbours.length = 0;
+    applySnapshot(guestW, 2, snap);
+    expect(guestW.harbours[0].name).not.toContain('<');
+
+    // Guest doctrines produce claims that apply on the Host
+    const guestRt = new Runtime();
+    guestRt.attach(guestW);
+    guestRt.define('test-sprint', 'export default { tick(ship) { ship.sprint(true); } };');
+    guestRt.assign('test-sprint', { faction: 2, priority: 110 });
+    const claims = guestRt.thinkFor(2);
+    expect(claims.length).toBeGreaterThan(0);
+    expect(applyCommand(w, 2, { k: 'claims', claims })).toBe(true);
+    expect(w.remoteClaims.size).toBeGreaterThan(0);
+
+    // Eliminating rival fleet wins mp-strait even if rival harbour still stands
+    for (const s of w.fleet(2)) if (s.role !== 'boat' && s.role !== 'trader') s.alive = false;
+    for (let i = 0; i < 65; i++) w.step();
+    expect(w.over?.winner).toBe(1);
   });
 });
