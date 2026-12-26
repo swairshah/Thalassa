@@ -11,6 +11,8 @@ export default {
   },
 
   tick(ship, { world, realm, params }) {
+    if (ship.grain) return;
+    if (ship.supplyPort) return ship.dock(ship.supplyPort);
     const threat = world.enemies.warships.nearest(ship);
     if (threat && ship.distanceTo(threat) < params.danger && !ship.docked) {
       ship.say('Running!');
@@ -20,7 +22,10 @@ export default {
     const { mem } = ship;
     if (ship.cargo && ship.cargo.kind !== 'trade') {
       if (ship.full) mem.full = true;
-      if (mem.full) return ship.dock();
+      if (mem.full) {
+        const port = ship.unloadPort;
+        return port ? ship.dock(port) : ship.hold();
+      }
     } else mem.full = false;
 
     if (ship.role === 'boat') return this.gather(ship, world, realm, params);

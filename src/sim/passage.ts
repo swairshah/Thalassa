@@ -146,6 +146,9 @@ export class Passage {
     return { blocked, seconds: Math.ceil(seconds) };
   }
   speed(s: Ship, h: number) {
+    return this.baseSpeed(s,h) * this.w.speedFactor(s.faction);
+  }
+  private baseSpeed(s: Ship, h: number) {
     return s.cls.speed * windFactor(h - this.w.wind.dir, this.w.wind.strength) * (.5 + .5 * s.hull / s.maxHull);
   }
   dispatch(selected: Ship[], via: Channel, split = false) {
@@ -162,7 +165,7 @@ export class Passage {
       const route = channels[via].filter(p => p.x > s.x + 12 || p === EXIT);
       route.forEach((p, n) => {
         const prev = n ? route[n - 1] : s;
-        const cap = Math.min(...ships.map(q => this.speed(q, angTo(prev, p))));
+        const cap = Math.min(...ships.map(q => this.baseSpeed(q, angTo(prev, p))));
         this.w.order([s.id], () => ({ k: 'move', x: p.x, z: p.z + lane, cap }), n > 0);
       });
       if (!s.grain) this.escorts.set(s.id, ships.filter(m => m.grain).map(m => m.id));

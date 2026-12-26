@@ -89,7 +89,7 @@ export class Unit {
   get z() { return this.#s.z; }
   get heading() { return this.#s.h; }
   get speed() { return this.#s.speed; }
-  get topSpeed() { return this.#s.cls.speed; }
+  get topSpeed() { return this.#s.cls.speed * this.#h.world.speedFactor(this.#s.faction); }
   get alive() { return this.#s.alive; }
   get mine() { return this.#s.faction === this.#h.faction; }
   get hull() { return this.#s.hull / this.#s.maxHull; }
@@ -105,6 +105,15 @@ export class Unit {
   get kills() { return this.#s.kills; }
   get cargo() { return this.#s.cargo ? { kind: this.#s.cargo.kind, amount: this.#s.cargo.amount } : null; }
   get freight() { return { ...this.#s.freight }; }
+  get grain() { return !!this.#s.grain; }
+  get unloadPort() {
+    const h = this.mine && this.#h.world.unloadPort(this.#s);
+    return h ? new HarbourView(this.#h,h) : null;
+  }
+  get supplyPort() {
+    const h = this.mine && this.#h.world.cyclades?.supplyPort(this.#s);
+    return h ? new HarbourView(this.#h,h) : null;
+  }
   get full() { return this.#s.cargo?.kind === 'trade' || (this.#s.cargo?.amount ?? 0) + Object.values(this.freight).reduce((n, v) => n + v, 0) >= this.#h.world.hold(this.#s) - 1e-6; }
   get capacity() { return this.#h.world.hold(this.#s); }
   /** The extra weapon aboard, or on order. */
@@ -192,6 +201,10 @@ export class WorldView {
     this.#enemies = Fleet.of2(w.ships.filter((s) => s.alive && w.hostile(s.faction, this.#h.faction) && w.sees(this.#h.faction, s)).map((s) => view(this.#h, s)));
   }
   get time() { return this.#h.world.time; }
+  get grainRoute() {
+    const route = this.#h.world.cyclades;
+    return this.#h.faction === 2 && route?.gate && route.convoy?.faction === 1 ? { ...route.gate } : null;
+  }
   get wind() { return { ...this.#h.world.wind }; }
   get fleet() { this.#sync(); return this.#fleet; }
   get enemies() { this.#sync(); return this.#enemies; }

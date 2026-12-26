@@ -2,6 +2,44 @@ import { aboard, ashore, BATCH, dockedAt, magazine, supplies, transferable } fro
 import type { Harbour, Ship } from '../sim/types';
 import type { World } from '../sim/world';
 import { machines } from '../sim/artillery';
+import { GRAIN_FISH } from '../sim/cyclades';
+import { civil } from '../sim/defs';
+
+export const canChooseDock = (s: Ship) => !s.grain && (civil(s.role) || !!s.cargo || !!s.freight);
+
+export function unloadPicker(w: World, ships: Ship[]) {
+  const eligible = ships.filter(canChooseDock);
+  const loaded = eligible.some(s => s.cargo || s.freight);
+  const rows = w.harbours.filter(h => h.faction === 1).map(h => {
+    const accepts = eligible.filter(s => w.canUnloadAt(s,h));
+    if (!accepts.length) return '';
+    const saved = accepts.every(s => s.unloadAt === h.id);
+    const detail = accepts.length < eligible.length ? `${accepts.length} of ${eligible.length} ships` :
+      h.outpost ? 'Ammo only' : saved ? 'Preferred' : '';
+    return `<button class="deal${saved ? ' on' : ''}" data-act="deliver" data-id="${h.id}">${h.name}${detail ? `<small>${detail}</small>` : ''}</button>`;
+  }).join('');
+  const nearest = eligible.length === 1 && w.returnPort(eligible[0],eligible[0],true);
+  return `<header><button data-act="cancelDelivery" aria-label="Cancel">‹</button><h3>Unload where?</h3></header>
+    <p>${loaded ? 'Deliver now and wait. ' : ''}Pick a dock here or on the map. Future harvests return there.</p>
+    ${rows ? `<button class="deal" data-act="deliver" data-id="auto">Nearest dock${nearest ? ` · ${nearest.name}` : ''}<small>Choose automatically each trip</small></button>${rows}` :
+      `<p>${eligible.some(s => s.cargo?.kind === 'trade') ? 'Trade goods need a different port from their origin.' : 'No friendly dock can receive this cargo.'}</p>`}
+    <button class="more" data-act="cancelDelivery">Cancel · Esc</button>`;
+}
+
+export function grainOrders(w: World, s: Ship) {
+  const route = w.cyclades, home = route?.home;
+  if (!route || !home || s.role !== 'trader' || s.faction !== 1 || route.won) return '';
+  if (home.faction !== 1) return `<p>Retake ${home.name} to reopen the grain route.</p>`;
+  if (!home.hall) return '';
+  const map = `<button class="more" data-act="showGate" data-tip="Show the delivery area on the chart">${route.destination} · ${route.report}</button>`;
+  if (route.convoy === s) return `${map}<button class="deal" data-act="resumeGrain" data-id="${s.id}">Sail to the passage</button><p>Press G with warships selected, then click this merchant to escort it.</p>`;
+  if (route.convoy) return '';
+  if (dockedAt(w,s) !== home) return s.cargo || s.freight || s.machines?.length ? '' :
+    `<button class="more" data-act="dockAt" data-id="${home.id}" data-tip="Dock at your home Town to dispatch grain">Dock at ${home.name} for grain</button>`;
+  const no = route.canLoad(s);
+  return `${map}<button class="deal" data-act="dispatchGrain" data-id="${s.id}" ${no ? 'disabled' : ''}
+    data-tip="${no ?? 'Sail now. Persia will patrol the destination. The merchant returns after delivery.'}">Send grain · ${GRAIN_FISH} fish${no ? `<small>${no}</small>` : ''}</button>`;
+}
 
 export function armoury(w: World, h: Harbour) {
   const price = w.passage ? '60 amber' : '24 amber';

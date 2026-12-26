@@ -101,7 +101,7 @@ describe('economy', () => {
     expect(foe.hull).toBeLessThan(hull); expect(pal.hull).toBe(pal.maxHull); expect(me.amber).toBe(5000 - 220 - 270 - 60); expect(w.call(1, 'wrath', foe)).toBe(false);
   });
   test('doctrines can run the town', () => {
-    const { r, w, me, home } = game(); me.amber = 3000; home.yard = home.smithy = home.sea = 1;
+    const { r, w, me, home } = game(); me.amber = 3000; home.yard = home.workshop = home.sea = 1;
     const d = r.define('mayor', `admiral(realm, { world }) { const home = realm.harbours[0]; if (!home.building) realm.upgrade(home, 'market'); realm.craft('speed'); realm.learn('wind'); realm.call('wind'); if (world.amber.length > 5) throw new Error('sees unexplored amber'); }`.replace(/^/, 'export default { ') + ' };');
     expect(d.error).toBeFalsy(); r.assign('mayor'); run(w, 20); expect(home.market).toBe(1); expect(me.craft.speed).toBeGreaterThan(0); expect(me.until.wind).toBeGreaterThan(0); expect(r.assignments.find((a) => a.doctrine.id === 'mayor')!.error).toBeFalsy();
   });

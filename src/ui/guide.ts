@@ -7,6 +7,13 @@ export interface Step { title: string; how: string; progress?: number; at?: Vec;
 /** The next useful thing to do, worked out from the state of the war, so it stays right however the player gets there. */
 export function guide(w: World): Step | null {
   const r = w.realms[1], home = w.harbours.find((h) => h.faction === 1 && h.hq) ?? w.harbours.find((h) => h.faction === 1);
+  const route = w.cyclades, ship = route?.convoy;
+  if (route?.home && route.home.faction !== 1 && (ship || route.delivered))
+    return {title:`retake ${route.home.name}`,how:'The grain route needs your original home port. Retake it to resume deliveries.',at:route.home};
+  if (route && ship) {
+    if (ship.faction !== 1) return {title:'recover the grain',how:'Board the captured merchant before it reaches an enemy port.',at:w.sees(1,ship) ? ship : undefined};
+    return {title:`escort ${ship.name} · ${route.report}`,how:`Select warships, press G and click the merchant. Persia knows the ${route.destination}, not your course.`,at:ship,select:['trader'],ship:ship.id};
+  }
   if (!home) return { title: 'found your first settlement', how: 'Click your settlers, then the coast where you want to live. Fish and amber close by will save your boats a long trip.', at: w.fleet(1).find((s) => s.role === 'trader') ?? w.fleet(1)[0], select: ['trader'] };
   const idle = w.fleet(1).find((s) => s.role === 'boat' && (!s.orders.length || s.orders[0]?.k === 'hold') && !s.helm?.by.includes('Merchant Routine'));
   if (idle) return { title: `give ${idle.name} a job`, how: 'Click the boat, then click fish or amber. It goes back and forth by itself from then on.', select: ['boat'], ship: idle.id, at: idle };
@@ -22,14 +29,14 @@ export function guide(w: World): Step | null {
   if (!has('hall') && war) return raise('hall', 'become a town', 'Choose your town, then Become a town. It unlocks merchant ships, which earn amber through trade, and later the temples.');
   if (has('hall') && w.fleet(1).filter((q) => q.role === 'trader').length < 2 && war) return { title: 'send out merchants', how: 'Click your town, then Build ships. Select a merchant and click a free port to start a trade route.', progress: w.fleet(1).filter((q) => q.role === 'trader').length / 2, tab: 'ships', focus: 'trader' };
   const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
-  if (war >= 2 && !has('workshop')) return raise('workshop', 'build a Workshop', 'Research armour, stronger rams and siege weapons. Build Catapult Barges at your Shipyard.');
+  if (war >= 2 && !has('workshop')) return raise('workshop', 'build a Workshop', 'Research speed, armour and stronger rams. Build Catapult Barges at your Shipyard.');
   if (war < 4) return { title: 'build your first warships', how: 'Triremes ram. Marine Galleys board. Four of them will hold off a raid.', progress: war / 4, tab: 'ships', focus: war % 2 ? 'boarder' : 'ram' };
-  if (r.amber > 600 && !has('smithy')) return raise('smithy', 'build a Smithy', 'You have amber to spare. A Smithy improves fleet speed and opens the Temple of War.');
+  if (r.amber > 600 && !has('smithy')) return raise('smithy', 'build a Smithy', 'A Smithy opens the Temple of War for fire and shields.');
   if (r.amber > 600 && r.craft.armour + r.craft.ram + r.craft.speed < 2) return { title: 'strengthen your fleet', how: 'Research armour or rams at the Workshop. Every ship gets it at once.', tab: 'workshop' };
   const free = w.harbours.filter((h) => h.faction === 0), taken = w.harbours.filter((h) => h.faction === 1).length;
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Drag a box around your warships, then click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   const rock = w.harbours[1]; if (war >= 10 && rock?.faction === 3 && rock.name === 'Gull Rock') return { title: 'silence Gull Rock', how: 'The raids come from here and will not stop until you take it. Bring a catapult for the walls and marines to land.', at: rock, select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
-  if (!has('smithy')) return raise('smithy', 'build a Smithy', 'Improve fleet speed and unlock the Temple of War.');
+  if (!has('smithy')) return raise('smithy', 'build a Smithy', 'Unlock the Temple of War for fire and shields.');
   if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Research armour or rams at the Workshop.', tab: 'workshop' };
   if (!has('war')) return raise('war', 'build a Temple of War', 'Learn Power of Fire to unlock Fire Siphons at the Shipyard. Cast it for burning stones, or learn Shield or War Cry.');
   if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'Learn Fair Wind, Mending Tide or Wrath of the Sea. Each cast costs amber.');
