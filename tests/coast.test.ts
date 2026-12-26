@@ -3,9 +3,25 @@ import type { Mesh } from 'three';
 import { Runtime } from '../src/doctrine/runtime';
 import type { Env } from '../src/render/env';
 import { makeHarbour } from '../src/render/land';
-import { startMission } from '../src/sim/missions';
+import { MISSIONS, startMission } from '../src/sim/missions';
+import { dist } from '../src/sim/types';
 import { passage } from '../src/sim/passage';
 import { HALF } from '../src/sim/map';
+
+test.each(MISSIONS)('$id has connected approaches to all ports and resource beds', mission => {
+  const w = startMission(mission, new Runtime());
+  const start = w.fleet(1)[0];
+  for (const h of w.harbours) {
+    expect(w.map.deep(h.dock), h.name).toBe(true);
+    expect(w.map.joined(start, h.dock), h.name).toBe(true);
+    expect(w.berths(h).some(b => w.map.joined(h.dock, b.from)), h.name).toBe(true);
+  }
+  for (const bed of w.shoals) {
+    if (bed.kind === 'amber') expect(w.map.h(bed.x, bed.z)).toBeGreaterThan(0);
+    expect(dist(bed, w.map.nearestOpen(bed))).toBeLessThan(16);
+    expect(w.map.joined(start, bed)).toBe(true);
+  }
+});
 
 test('the sea floor meets open ocean at the same depth all around the chart', () => {
   const { map } = startMission(passage, new Runtime());

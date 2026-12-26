@@ -251,11 +251,24 @@ export class View {
         for (const e of [-1, 1]) this.wake.stamp(x + sx * L * 0.2 + sz * e * (2 + p), z + sz * L * 0.2 - sx * e * (2 + p), h + e * -0.32, 1.7, L * 0.5, 0.18 + p * 0.5);
         if (R() < dt * p * p * 26 && at.d < 330) for (const e of [-1, 1]) fx.add(x + sx * L * 0.48, y + 0.4, z + sz * L * 0.48, { vx: sx * s.speed * 0.6 + sz * e * (2 + R() * 3), vy: 2 + R() * 3.5 * p, vz: sz * s.speed * 0.6 - sx * e * (2 + R() * 3), life: 0.7 + R() * 0.5, s0: 0.7, s1: 2.4, r: 1.5, g: 1.6, b: 1.65, a: 0.4, grav: 9 });
       }
+      const distant = clamp((at.d - 165) / 350, 0, 1);
+      v.body.scale.set(1 + .34 * distant, 1 + .18 * distant, 1);
+      if (v.plates) v.plates.visible = w.realms[s.faction].craft.armour > 0;
+      if (v.flame) {
+        v.flame.visible = s.alive;
+        v.flame.scale.set(1, 1.15 + .28 * Math.sin(this.t * 11 + s.id) + .72 * distant, 1);
+        v.flame.rotation.x = -.18 + .11 * Math.sin(this.t * 8 + s.id);
+      }
       v.root.position.set(x, y, z); v.root.rotation.set(px, h, rz); v.root.updateMatrixWorld();
       v.damage.value = 1 - hp; v.char.value = clamp(v.char.value + (s.burning > 0 ? dt * 0.05 : -dt * 0.02), 0, 0.85) || 0;
       // Sails brace toward the wind; oars row harder when sprinting.
       const rel = wrap(w.wind.dir - h), brace = clamp(rel * 0.4, -0.7, 0.7), full = clamp(0.35 + Math.cos(rel) * 0.65, 0.1, 1) * (0.45 + w.wind.strength * 0.55) * (s.docked ? 0.2 : 1);
-      v.fill.value += (full - v.fill.value) * Math.min(1, dt); for (const g of v.sails) g.rotation.y += (brace - g.rotation.y) * Math.min(1, dt);
+      v.fill.value += (full - v.fill.value) * Math.min(1, dt);
+      for (const g of v.sails) {
+        g.rotation.y += (brace - g.rotation.y) * Math.min(1, dt);
+        g.rotation.x = -.32 * clamp((at.d - 120)/210, 0, 1);
+        g.scale.z = 1 + distant * .65;
+      }
       const pull = s.alive && !s.grapple && !s.docked && s.speed > 0.5 ? (s.sprinting ? 1.25 : 0.9) : 0; v.row += (pull - v.row) * Math.min(1, dt * 3); v.phase += dt * (s.sprinting ? 7.5 : 1.6 + s.speed * 0.22);
       v.recoil = Math.max(0, v.recoil - dt * 0.45); for (const g of v.arms) g.rotation.x = v.recoil > 0.93 ? ((1 - v.recoil) / 0.07) * 1.5 : 1.5 * v.recoil;
       let side = 0; const foe = s.grapple ? w.byId.get(s.grapple) : taken.get(s.id);

@@ -241,9 +241,9 @@ export const passage: Mission = {
   map: {
     seed: 32, sandbar: { width: 95, northOf: 0 },
     islands: [
-      { x: -416, z: 0, r: 104, peak: 44 }, { x: 0, z: -344, r: 82, peak: 28 },
-      { x: 79, z: 319, r: 92, peak: 43 }, { x: 0, z: -14, r: 108, peak: 65 },
-      { x: 473, z: -117, r: 77 }, { x: 470, z: 132, r: 75 },
+      { x: -416, z: 0, r: 104, peak: 44, profile:'twins', dry:.22 }, { x: 0, z: -344, r: 82, peak: 28, profile:'cape', dry:.78 },
+      { x: 79, z: 319, r: 92, peak: 43, profile:'cove', dry:.08 }, { x: 0, z: -14, r: 108, peak: 65, profile:'caldera', dry:.97 },
+      { x: 473, z: -117, r: 77, profile:'ridge', dry:.15 }, { x: 470, z: 132, r: 75, profile:'cape', dry:.88 },
     ],
     harbours: [
       { island: 0, angle: Math.PI / 2, name: 'Paros', faction: 1, hq: true, yard: 1, tower: 0 },

@@ -15,6 +15,7 @@ import { LOT, DT, VIS, TOWER_DOWN, type Formation, type World } from '../sim/wor
 import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, type Price, type FactionId, type Harbour, type Order, type Role, type Ship, type SimEvent, type Vec } from '../sim/types';
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { View } from '../render/view';
+import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
 import { API, makeEditor, TEMPLATE } from './editor';
 import { BONE, GOLD, INK, RED, stamp, VIOLET } from './ink';
@@ -75,7 +76,7 @@ export class Game {
   private put(id: string, el: string, force = false) { if (this.html.get(id) === el || (this.pressed && !force)) return; const e = $(id), a = document.activeElement; if (a && e.contains(a) && /INPUT|SELECT/.test(a.tagName)) return; this.html.set(id, el); if (id === 'ctx' || id === 'task') updatePanel(e, el); else e.innerHTML = el; }
 
   start(m: Mission, play = true) {
-    this.firstHauls.clear(); this.beforeHelp = null;
+    this.firstHauls.clear(); this.beforeHelp = null; this.lastThreat = -Infinity;
     this.loading = this.refit = undefined;
     this.group = 'light';
     this.choosingPort = this.shipOrders = undefined;
@@ -125,7 +126,9 @@ export class Game {
     if (convoy?.grain.some(s => s.id === this.view.follow && (!s.alive || s.faction !== 1))) {
       this.view.follow = convoy.available.find(s => s.orders[0]?.k === 'move')?.id ?? null;
     }
-    this.camera(real); this.view.rings = this.rings(real); this.view.frame(this.acc / DT, run, real); this.audio.tick(real); this.overlay(real);
+    this.camera(real); this.view.rings = this.rings(real); this.view.frame(this.acc / DT, run, real);
+    if (this.playing && run > 0) this.harbourSounds();
+    this.audio.tick(real); this.overlay(real);
     if (this.playing && (this.ui -= real) < 0) { this.ui = 0.12; this.hud(); this.alerts(); }
     if (this.playing) this.rail(real);
     if (this.playing && this.w.over && $('over').classList.contains('hide') && !$('over').dataset.seen) this.end();
@@ -158,14 +161,18 @@ export class Game {
           this.say(`${e.name} captured · ${s?.cls.name} · ${s ? Math.ceil(s.hull/s.maxHull*100) : 0}% hull · holding fire`, 'good');
           this.audio.play('horn', 0.7); this.floats.push({ x: e.x, z: e.z, text: `Captured · ${s?.cls.name ?? e.name}`, c: '#ffe2a6', t: 0 });
         } else if (e.from === 1) {
+          this.audio.play('danger');
           if (s?.grain) this.warn(`Board ${e.name} before it reaches the enemy port`, e, s.id);
           else this.say(`${e.name} was taken by the enemy`, 'bad');
         }
         break;
       }
-      case 'harbour': this.audio.play('horn'); if (e.to === 1) this.say(`${e.name} is yours`, 'good'); else if (e.from === 1) this.say(`${e.name} has fallen`, 'bad'); else this.say(`${e.name} was taken by the ${FACTIONS[e.to].name}`); break;
+      case 'harbour': this.audio.play(e.from === 1 ? 'danger' : 'horn'); if (e.to === 1) this.say(`${e.name} is yours`, 'good'); else if (e.from === 1) this.say(`${e.name} has fallen`, 'bad'); else this.say(`${e.name} was taken by the ${FACTIONS[e.to].name}`); break;
       case 'towerDown': { const h = this.w.harbours[e.harbour]; A('ram', h.x, h.z); if (h.faction === 1) this.say(`The towers at ${h.name} are down`, 'bad'); else if (this.w.visible(1, h.x, h.z)) this.say(`The towers at ${h.name} are down. Send marines.`, 'good'); break; }
-      case 'built': if (e.faction === 1) this.say(`${this.w.get(e.ship)?.name} launched at ${this.w.harbours[e.harbour].name}`); break;
+      case 'built': if (e.faction === 1) {
+        this.say(`${this.w.get(e.ship)?.name} launched at ${this.w.harbours[e.harbour].name}`);
+        this.audio.play('launch',.82);
+      } break;
       case 'treasure': if (e.faction === 1) {
         const reward = `+${e.amount} ${e.resource}`;
         A('coin', e.x, e.z);
@@ -183,27 +190,51 @@ export class Game {
           this.say(e.what === 'fish' ? `+${e.amount} fish · Select a merchant at Paros to add swordsmen.` : `+${e.amount} amber · Build a Workshop at Paros to launch archers.`, 'good');
         }
       } break;
-      case 'upgraded': { const h = this.w.harbours[e.harbour]; if (h.faction === 1) { this.say(`${e.what} finished at ${h.name}`, 'good'); this.audio.play('horn', 0.6); this.floats.push({ x: h.x, z: h.z, text: `${e.what} finished`, c: '#ffe2a6', t: 0 }); } break; }
+      case 'upgraded': { const h = this.w.harbours[e.harbour]; if (h.faction === 1) { this.say(`${e.what} finished at ${h.name}`, 'good'); this.audio.play('finished', 0.8); this.floats.push({ x: h.x, z: h.z, text: `${e.what} finished`, c: '#ffe2a6', t: 0 }); } break; }
       case 'founded': this.chart = this.survey(); if (e.faction === 1) { const h = this.w.harbours[e.harbour]; this.say(`${h.name} founded`, 'good'); this.audio.play('horn', 0.8); this.sel.clear(); this.port = h.id; this.site = this.foe = this.bed = null; this.tab = 'buildings'; } break;
       case 'alarm': {
         if (e.interception && this.pauseOnContact) this.paused = true;
         this.warn(e.text, e, e.ship, e.interception); this.ping(e, RED);
-        this.alarm = { x: e.x, z: e.z, until: performance.now() + 12000 }; this.audio.play('horn', 0.8); break;
+        this.alarm = { x: e.x, z: e.z, until: performance.now() + 12000 }; this.audio.play('danger'); break;
       }
       case 'fitted': if (e.faction === 1) this.floats.push({ x: e.x, z: e.z, text: `${GEAR[e.what].name} fitted`, c: '#ffe2a6', t: 0 }); break;
       case 'scouted': if (e.faction === 1) this.say(`${this.w.get(e.ship)?.name ?? 'Your ship'} has seen the whole area`, 'good'); break;
       case 'found': if (e.faction === 1) { this.say(e.what === 'amber' ? 'Amber found' : 'Fishing ground found', 'good'); this.audio.play('coin', 0.5); this.ping(e, GOLD); } break;
       case 'power': if (e.faction === 1) { this.say(POWERS[e.what].name, 'good'); this.audio.play(e.what === 'wrath' ? 'thunder' : 'horn', 0.9); } break;
-      case 'wave': this.say(`Wave ${e.n} of ${e.of} is coming`, 'bad'); this.audio.play('horn'); break;
+      case 'wave': this.say(`Wave ${e.n} of ${e.of} is coming`, 'bad'); this.audio.play('danger'); break;
       case 'message': this.say(e.text, e.tone); break;
     }
   }
   // ---------- alerts
+  private lastThreat = -Infinity;
+  private danger() {
+    if (this.w.time - this.lastThreat > 12) this.audio.play('danger');
+    this.lastThreat = this.w.time;
+  }
+  private harbourSounds() {
+    const at = this.view.at;
+    let closest = 205, site: Vec | undefined;
+    for (const h of this.w.harbours) {
+      if (h.faction !== 1) continue;
+      const calm = this.w.time - h.lastHitAt;
+      if (calm < .6) this.danger();
+      const work = h.works && calm > 5 ? h.works.plot ?? h : h.queue[0]?.t > 0 ? h.dock : null;
+      if (work && dist(at,work) < closest) { closest = dist(at,work); site = work; }
+    }
+    if (site) {
+      const pan = this.view.project(site.x,2,site.z).x / innerWidth * 2 - 1;
+      this.audio.play('hammer', (1-closest/205)*clamp(200/at.d,.32,1),clamp(pan,-.9,.9));
+    }
+  }
   private alert: { text: string; at: Vec; ship?: number; foes: Ship[]; until: number; interception?: boolean } | null = null; private quiet = 0;
   /** Trouble stays under the bar until it is dealt with or old. Clicking it goes there with your warships in hand. */
   private warn(text: string, at: Vec, ship?: number, interception = false) { this.alert = { text, at: { x: at.x, z: at.z }, ship, interception, foes: this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && dist(q, at) < 220), until: this.w.time + 30 }; }
   private struck(id: number) {
-    const s = this.w.get(id); if (s?.faction !== 1 || !this.playing || this.w.time < this.quiet || this.alert) return; const p = this.view.project(s.x, 2, s.z); if (p.on && p.x > 0 && p.y > 40 && p.x < innerWidth - 240 && p.y < innerHeight) return;
+    const s = this.w.byId.get(id);
+    if (s?.faction !== 1 || !this.playing) return;
+    this.danger();
+    if (!s.alive || this.w.time < this.quiet || this.alert) return;
+    const p = this.view.project(s.x, 2, s.z); if (p.on && p.x > 0 && p.y > 40 && p.x < innerWidth - 240 && p.y < innerHeight) return;
     this.quiet = this.w.time + 25; this.warn(`${s.name} is under attack`, s, s.id); this.ping(s, RED); this.alarm = { x: s.x, z: s.z, until: performance.now() + 8000 };
   }
   private alerts() {
@@ -240,7 +271,7 @@ export class Game {
       input.blur();
     });
     c.addEventListener('contextmenu', (e) => e.preventDefault()); ui.addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('pointerdown', () => this.audio.wake()); addEventListener('blur', () => this.keys.clear()); document.addEventListener('pointerleave', () => (this.mouse.in = false));
+    addEventListener('pointerdown', () => this.audio.wake()); addEventListener('keydown', () => this.audio.wake()); addEventListener('blur', () => this.keys.clear()); document.addEventListener('pointerleave', () => (this.mouse.in = false));
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX, y: e.clientY, in: true }; const d = this.drag; if (d) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.k === 'pan') { this.pan(-e.movementX, -e.movementY); } } this.tip(); });
     c.addEventListener('pointerdown', (e) => {
       if (!this.playing) return; (document.activeElement as HTMLElement)?.blur?.(); c.setPointerCapture(e.pointerId); const at = this.view.ground(e.clientX, e.clientY), right = e.button === 2 || (e.button === 0 && e.ctrlKey), b = { x: e.clientX, y: e.clientY, at, moved: false, shift: e.shiftKey };
@@ -1043,7 +1074,7 @@ export class Game {
   private rings(dt: number) {
     const out: View['rings'] = []; if (!this.playing) return out; const over = this.drag ? undefined : this.under(this.mouse.x, this.mouse.y, () => true);
     const mark = (s: Ship, color: string, a: number) => { const q = this.view.ships.get(s.id)?.root; out.push({ k: 'hull', x: q?.position.x ?? s.x, z: q?.position.z ?? s.z, h: s.h, w: this.view.beamOf(s.id) + 3.7, l: s.cls.length / 2 + 3.6, color, a, v: s.hull / s.maxHull }); };
-    for (const s of this.ships()) mark(s, s.burning > 0 ? '#ff4a20' : '#f5a81c', 1); if (over && !this.sel.has(over.id)) mark(over, over.faction === 1 ? '#fbf1db' : '#ff3b1f', 0.9);
+    if (over && !this.sel.has(over.id)) mark(over, over.faction === 1 ? '#fbf1db' : '#ff3b1f', 0.9);
     const aim = this.mode === 'ram' || this.mode === 'board' ? this.prey(this.mouse.x, this.mouse.y) : undefined, pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160);
     for (const s of this.w.ships) if (s.alive && s.faction !== 1 && this.w.sees(1, s) && (s.id === this.foe || this.mode === 'focus' || this.mode === 'ram' || this.mode === 'fight' || (this.mode === 'board' && s.role !== 'monster'))) mark(s, '#ff3b1f', s === aim || s.id === this.foe ? 1.6 : pulse);
     const star = (p: Vec, r: number, color: string, a = 1) => out.push({ k: 'star', x: p.x, z: p.z, h: performance.now() * 0.0004, w: r, l: r, color, a });
@@ -1114,6 +1145,7 @@ export class Game {
     const poly = (A: Vec[], dash: boolean) => { g.beginPath(); for (let i = 0; i < A.length; i++) for (let k = 0; k < 8; k++) { const a = A[i], b = A[(i + 1) % A.length], q = P({ x: a.x + ((b.x - a.x) * k) / 8, z: a.z + ((b.z - a.z) * k) / 8 }); g.lineTo(q.x, q.y); } g.closePath(); g.fillStyle = 'rgba(155,227,234,.13)'; g.fill(); g.strokeStyle = '#9be3ea'; g.lineWidth = 2; g.setLineDash(dash ? [9, 7] : []); g.stroke(); g.setLineDash([]); };
     const areas = new Set<Vec[]>(); for (const s of this.ships()) for (const o of s.orders) if (o.k === 'scout') areas.add(o.area); for (const A of areas) { poly(A, true); const c = P(this.mid(A)); if (c.on) text('Scouting', c.x, c.y, '#c9f3f6', '700 17px "GFS Neohellenic"'); }
     this.aim = out && !this.drag ? this.intent(this.mouse.x, this.mouse.y) : null; $('gl').style.cursor = this.aim ? (this.aim.foe ? 'crosshair' : 'pointer') : this.hoverSite ? 'pointer' : '';
+    shimmer(g, this.view);
     if (this.view.at.d > 155 && !this.mode) for (const t of w.treasures) {
       if (!w.visible(1, t.x, t.z) || this.aim?.at === t) continue;
       const p = P(t, 1);
@@ -1124,7 +1156,7 @@ export class Game {
       g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
       g.strokeStyle = GOLD; g.lineWidth = 1.5; g.stroke();
     }
-    if (this.sel.size && !this.mode && this.view.at.d < 330 && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if (w.known(1, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
+    if (this.sel.size && !this.mode && this.view.at.d < 330 && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if (b.fish > 0 && w.known(1, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
     if (this.aim) {
       const a = this.aim, col = a.foe ? '#ff8a66' : '#ffe2a6';
       if (!a.hull && a.r) {
@@ -1144,12 +1176,25 @@ export class Game {
     for (const s of this.ships()) { let p = P(s); for (const o of s.orders) { const t = o.k === 'move' ? o : o.k === 'patrol' ? { x: o.bx, z: o.bz } : 'target' in o ? w.get(o.target) : 'harbour' in o ? w.harbours[o.harbour] : 'shoal' in o ? w.shoals.find((b) => b.id === o.shoal) : null; if (!t) continue; const q = P(t), dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy); if (L > 24 && (p.on || q.on)) { const path = new Path2D(), foe = ['attack','ram','board','assault'].includes(o.k); path.moveTo(p.x, p.y); path.quadraticCurveTo((p.x + q.x) / 2 - dy * 0.1, (p.y + q.y) / 2 + dx * 0.1, q.x - (dx / L) * 18, q.y - (dy / L) * 18); g.lineCap = 'round'; g.setLineDash([6, 10]); g.lineDashOffset = 0; g.strokeStyle = INK; g.globalAlpha = 0.24; g.lineWidth = 2.8; g.stroke(path); g.globalAlpha = 0.62; g.strokeStyle = foe || (o.k === 'move' && o.attack) ? '#ff9a6a' : GOLD; g.lineWidth = 1.3; g.stroke(path); g.setLineDash([]); } const em = o.k === 'move' && o.attack ? 'fight' : EMBLEM[o.k], id = `${em}${Math.round(q.x / 40)},${Math.round(q.y / 40)}`; if (em && q.on && !drawn.has(id)) { drawn.add(id); const im = stamp(em, GOLD); g.globalAlpha = .72; if (im.complete) g.drawImage(im, q.x - 13, q.y - 13, 26, 26); } p = q; } } g.globalAlpha = 1;
     let aimed = -1;
     if ((this.mode === 'ram' || this.mode === 'board') && this.mouse.in) { const t = this.prey(this.mouse.x, this.mouse.y); if (t) { aimed = t.id; const p = P(t, 9); text(`${this.mode === 'ram' ? 'Ram' : 'Board'} ${t.name}`, p.x, p.y - 40, '#ffd0b8', '700 22px "GFS Neohellenic"'); text(this.odds(this.mode, t), p.x, p.y - 20, '#fff3d4'); } }
-    const far = this.view.at.d > 330, over = this.drag || !this.mouse.in ? undefined : this.under(this.mouse.x, this.mouse.y, () => true); let labels = 0; const tags: { x: number; y: number }[] = [];
+    const far = this.view.at.d > 330, over = this.drag || !this.mouse.in ? undefined : this.under(this.mouse.x, this.mouse.y, () => true); const tags: { x: number; y: number }[] = [];
     for (const h of w.harbours) { if (!w.realms[1].explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) continue; const p = this.view.project(h.x, 27, h.z); if (!p.on) continue; text(h.name, p.x, p.y, FACTIONS[h.faction].css, `700 ${this.port === h.id ? 26 : 21}px "GFS Neohellenic"`); if (w.visible(1, h.x, h.z) && (h.hp < h.maxHp || h.garrison < h.maxGarrison)) { if (h.hp > 0) stroke(p.x - 32, p.y + 9, p.x - 32 + (64 * h.hp) / h.maxHp, p.y + 9, BONE, 3); if (h.garrison > 0) stroke(p.x - 32, p.y + 16, p.x - 32 + (64 * h.garrison) / h.maxGarrison, p.y + 16, VIOLET, 2); } if (h.faction === 1 && h.queue[0]) { const q = h.queue[0]; stroke(p.x - 32, p.y + 23, p.x - 32 + 64 * (1 - q.t / CLASSES[q.cls].time), p.y + 23, GOLD, 2.5); } }
     for (const s of w.ships) {
-      if (!s.alive || !w.sees(1, s) || s.id === aimed) continue; const top = s.cls.length * (far ? 0.3 : 0.78) + 3, p = this.view.project(s.x, top, s.z); if (!p.on) continue; const hp = s.hull / s.maxHull, sel = this.sel.has(s.id), bw = clamp(5200 / this.view.at.d, 16, 44) * (s.role === 'flagship' || s.role === 'monster' ? 1.4 : 1);
-      const hot = over?.id === s.id && this.mode !== 'ram' && this.mode !== 'board'; if (!sel && (hp < 0.995 || (s.faction !== 1 && !far)) || (s.grapple && s.crew > 0)) { stroke(p.x - bw / 2, p.y + 1, p.x - bw / 2 + bw * hp, p.y + 1, s.faction === 1 ? (hp > 0.35 ? BONE : RED) : FACTIONS[s.faction].css, 3); if (s.crew < s.maxCrew * 0.98) stroke(p.x - bw / 2, p.y + 8, p.x - bw / 2 + (bw * s.crew) / s.maxCrew, p.y + 8, '#e8dabd', 1.5); }
-      if (hot || (sel && hp < 0.3 && labels++ < 3)) { text(`${s.name} · ${s.cls.name}, hull ${Math.ceil(hp * 100)}%`, p.x, p.y - 26, BONE, '700 19px "GFS Neohellenic"'); text(s.faction === 1 && s.helm ? s.say?.text ?? this.verb(s) : s.burning > 0 ? 'Burning' : s.cls.name, p.x, p.y - 8, s.burning > 0 || hp < 0.3 ? '#ff9a78' : GOLD, 'italic 700 17px "GFS Neohellenic"'); continue; }
+      if (!s.alive || !w.sees(1, s) || s.id === aimed) continue;
+      const sel = this.sel.has(s.id), label = sel && markShip(g,this.view,s);
+      const top = s.cls.length * (far ? 0.3 : 0.78) + 3, p = label || this.view.project(s.x, top, s.z);
+      if ('on' in p && !p.on) continue;
+      const hp = s.hull / s.maxHull, bw = clamp(5200 / this.view.at.d, 16, 44) * (s.role === 'flagship' || s.role === 'monster' ? 1.4 : 1);
+      const hot = over?.id === s.id && this.mode !== 'ram' && this.mode !== 'board';
+      if (hp < .995 || (s.faction !== 1 && !far) || s.grapple) {
+        if (!label) stroke(p.x - bw / 2, p.y + 1, p.x - bw / 2 + bw * hp, p.y + 1, s.faction === 1 ? (hp > 0.35 ? BONE : RED) : FACTIONS[s.faction].css, 3);
+        if ((!label || s.grapple) && s.crew < s.maxCrew * .98) stroke(p.x - bw / 2, p.y + 8, p.x - bw / 2 + (bw * s.crew) / s.maxCrew, p.y + 8, '#e8dabd', 1.5);
+      }
+      if (hot || (sel && this.sel.size === 1 && hp < .3)) {
+        const state = s.burning > 0 ? 'Burning' : s.faction === 1 && s.helm ? s.say?.text ?? this.verb(s) : '';
+        text(`${s.name} · ${s.cls.name}, hull ${Math.ceil(hp * 100)}%`, p.x, p.y - (state ? 26 : 8), hp < .3 ? '#ff9a78' : BONE, '700 19px "GFS Neohellenic"');
+        if (state) text(state, p.x, p.y - 8, s.burning > 0 ? '#ff9a78' : GOLD, 'italic 700 17px "GFS Neohellenic"');
+        continue;
+      }
       if (s.berth && s.berth.stage && s.faction === 1 && !s.grapple && !far && (sel || this.view.at.d < 125)) { const busy = s.berth.stage === 2 && s.hull < s.maxHull * 0.99, v = busy ? s.hull / s.maxHull : s.berth.stage === 2 && s.cargo && s.cargo.kind !== 'gold' ? s.cargo.amount / w.hold(s) : 0; text(this.moorage(s) ?? '', p.x, p.y - 8, busy ? '#9dffd0' : '#ffe2a6', '700 15px "GFS Neohellenic"'); if (v) stroke(p.x - 24, p.y, p.x - 24 + 48 * v, p.y, '#7fe0b0', 3); continue; }
       if (s.grapple) { const t = w.get(s.grapple); if (t && s.faction === 1 && !tags.some((q) => Math.abs(q.x - p.x) < 90 && Math.abs(q.y - p.y) < 20) && tags.push(p)) text('Fighting on deck', p.x, p.y - 6, '#ffe2a6'); } else if (s.say && s.faction === 1 && !far && s.orders[0]?.k !== 'hold') text(s.say.text, p.x, p.y - 6, '#fff3d4');
     }

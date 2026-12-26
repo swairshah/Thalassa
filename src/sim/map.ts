@@ -11,12 +11,26 @@ export const NCELL = WORLD / NAV;
 /** Where ships wait off a harbour, measured from the quay. */
 export const ROADS = 44;
 
-export interface IslandDef { x: number; z: number; r: number; sx?: number; rot?: number; peak?: number; dry?: number }
+type Profile = 'cove' | 'ridge' | 'twins' | 'cape' | 'caldera';
+export interface IslandDef { x: number; z: number; r: number; sx?: number; rot?: number; peak?: number; dry?: number; profile?: Profile; landing?: number }
+
+/** Carve bays out of the original footprint; never close an existing sea lane. */
+function carve(profile: Profile, u: number, v: number, radius: number) {
+  switch (profile) {
+    case 'cove': return Math.max(0, 1 - radius + .59 - Math.hypot(u*.9, v-.88));
+    case 'twins': return .59 * (1 - smooth(0,.58,Math.abs(u+.12))) * Math.abs(v);
+    case 'ridge': return .73 * Math.abs(v + .21*Math.sin(u*4));
+    case 'cape': return Math.max(0, .55*u + Math.abs(v)*1.26 - radius);
+    case 'caldera': return Math.max(0, 1 - radius + .42 - Math.hypot(u-.26,v+.74));
+  }
+}
 export interface HarbourDef { island: number; angle: number; faction: FactionId; name: string; hq?: boolean; hall?: number; tower?: number; yard?: number; market?: number; garrison?: number; moorage?: number; workshop?: number; smithy?: number; sea?: number; war?: number; school?: number }
 export interface MapDef { sandbar?: { width: number; northOf: number }; seed: number; islands: IslandDef[]; harbours: HarbourDef[]; shoals?: Vec[]; amber?: Vec[]; chests?: Vec[] }
 
 export class GameMap {
   height = new Float32Array(HN * HN);
+  aridity = new Float32Array(HN * HN);
+  private islands;
   blocked = new Uint8Array(NAV * NAV);
   solids: Solid[] = [];
   private land = new Uint8Array(NAV * NAV);
@@ -30,10 +44,15 @@ export class GameMap {
   private deepWater?: Uint8Array<ArrayBuffer>;
 
   constructor(public def: MapDef) {
+    this.islands = def.islands.map((d,i) => {
+      const a = d.landing ?? def.harbours.find(h => h.island === i)?.angle;
+      return { ...d, c: Math.cos(d.rot ?? 0), n: Math.sin(d.rot ?? 0),
+        approach: a == null ? null : { x: Math.sin(a), z: Math.cos(a) } };
+    });
     for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
       const x = i * HCELL - HALF, z = j * HCELL - HALF;
       const shelf = smooth(HALF - 28, HALF - 2, Math.max(Math.abs(x), Math.abs(z)));
-      const depth = this.raw(x, z);
+      const depth = this.raw(x, z, j * HN + i);
       const bar = def.sandbar;
       const shore = bar ? Math.max(Math.abs(x) - bar.width, z - bar.northOf) + Math.sin(.05 * z) * 5 : 100;
       const sand = depth + (1 - smooth(-16, 16, shore)) * Math.max(0, -3.6 + .6 * Math.sin(x * .18 + z * .04) - depth);
@@ -44,18 +63,37 @@ export class GameMap {
     this.buildNav();
   }
 
-  private raw(x: number, z: number) {
+  dryAt(x: number, z: number) {
+    const index = (p: number) => clamp(Math.round((p + HALF)/HCELL), 0, HN-1);
+    return this.aridity[index(z)*HN + index(x)];
+  }
+
+  private raw(x: number, z: number, cell: number) {
     const s = this.def.seed;
     const wx = x + (fbm(x * 0.012 + s, z * 0.012, 3) - 0.5) * 62;
     const wz = z + (fbm(x * 0.012 - 40, z * 0.012 + s, 3) - 0.5) * 62;
     let best = -1;
     let peak = 20;
-    for (const d of this.def.islands) {
-      const c = Math.cos(d.rot ?? 0), n = Math.sin(d.rot ?? 0);
+    for (const d of this.islands) {
+      const { c, n, approach } = d;
       const dx = wx - d.x, dz = wz - d.z;
       const u = (dx * c + dz * n) / (d.sx ?? 1), v = -dx * n + dz * c;
-      const k = 1 - Math.hypot(u, v) / d.r;
-      if (k > best) { best = k; peak = d.peak ?? 20; }
+      const radius = Math.hypot(u, v) / d.r;
+      if (1 - radius <= best) continue;
+      let k = 1 - radius;
+      if (d.profile) {
+        const facing = approach ? ((x-d.x)*approach.x + (z-d.z)*approach.z) / Math.max(1, Math.hypot(x-d.x,z-d.z)) : -1;
+        const weight = (1-smooth(.55,.84,facing)) * (1-smooth(1,1.55,radius));
+        k -= weight * carve(d.profile,u/d.r,v/d.r,radius);
+      }
+      if (k > best) {
+        best = k;
+        peak = d.peak ?? 20;
+        if (d.profile === 'caldera') peak *= .09 + 1.35 * smooth(.13,.44,radius);
+        if (d.profile === 'twins') peak *= .32 + .94 * smooth(.03,.42,Math.abs(u/d.r));
+        if (d.profile === 'cove') peak *= .63;
+        this.aridity[cell] = d.dry ?? .5;
+      }
     }
     if (best < 0) return -clamp(2 + -best * 16 + fbm(x * 0.02, z * 0.02, 3) * 5, 0, 22);
     const rough = fbm(x * 0.03 + s, z * 0.03 - s, 5);
