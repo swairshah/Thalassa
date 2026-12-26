@@ -8,6 +8,44 @@ const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cycl
 const box = (x: number, z: number, r: number) => [{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }];
 
 describe('jobs given by hand', () => {
+  test.each(['amber','fish'] as const)('return a partial %s harvest and mixed freight, then wait', kind => {
+    const { w, home } = start(), s = w.spawn('trader',1,home.dock);
+    s.cargo = { kind, amount: 14.75 };
+    s.freight = { amber: 4, gold: 3 };
+    s.orders = [{ k:'fish', shoal:w.shoals.find(b => b.kind === kind)!.id }, { k:'move',x:0,z:0 }];
+    home.stores = { gold: 0, amber: 0, fish: 0 };
+    w.order([s.id], q => ({ k:'dock', harbour:w.unloadPort(q)!.id, unload:true }));
+    const before = { ...home.stores };
+    for (let i=0;i<1800 && s.cargo;i++) {
+      Object.assign(before,home.stores);
+      w.step();
+    }
+    expect(s.cargo).toBeNull();
+    expect(s.freight).toBeUndefined();
+    expect(s.orders).toEqual([{ k:'hold' }]);
+    // Allow for one tick of passive town income.
+    expect(home.stores[kind] - before[kind]).toBeCloseTo(14.75 + (kind === 'amber' ? 4 : 0), 1);
+    expect(home.stores.gold - before.gold).toBeCloseTo(3, 0);
+    for (let i=0;i<300;i++) w.step();
+    expect(s.orders).toEqual([{ k:'hold' }]);
+  });
+  test('board a laden merchant and cash in its trade goods once without restarting trade', () => {
+    const { w, home, me } = start(), brain = w.brain;
+    const s = w.spawn('trader',2,home.dock), crew = w.spawn('boarder',1,{ x:s.x+7,z:s.z });
+    s.cargo = { kind:'gold', amount:1 }; s.tradeFrom = 0; s.crew = 1;
+    w.brain = null;
+    crew.helm = { v:{ k:'board',target:s.id }, by:'test' };
+    for (let i=0;i<600 && s.faction===2;i++) w.step();
+    expect(s.faction).toBe(1);
+    w.brain = brain;
+    const before = me.earned;
+    w.order([s.id], q => ({ k:'dock', harbour:w.unloadPort(q)!.id, unload:true }));
+    for (let i=0;i<1800;i++) w.step();
+    expect(s.cargo).toBeNull();
+    expect(me.earned).toBeGreaterThan(before);
+    expect(w.events.filter(e => e.k==='delivered' && e.ship===s.id)).toHaveLength(1);
+    expect(s.orders).toEqual([{ k:'hold' }]);
+  });
   test('a scout sees the whole box, then says so', () => {
     const { w, home } = start(), s = w.spawn('scout', 1, home.dock); let area = null;
     for (let a = 0; a < 12 && !area; a++) { const q = box(home.dock.x + Math.cos(a / 2) * 160, home.dock.z + Math.sin(a / 2) * 160, 40); if (w.unseen(1, s, { area: q, since: w.time })) area = q; }

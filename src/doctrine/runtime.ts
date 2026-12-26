@@ -242,7 +242,7 @@ export class Runtime {
       }
       case 'dock': {
         const h = w.harbours[o.harbour];
-        if (!h || h.faction !== s.faction || (s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
+        if (!h || h.faction !== s.faction || (!o.unload && s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
         return helm({ k: 'dock', harbour: h.id });
       }
       case 'repair': {

@@ -1,5 +1,5 @@
 import { deepHull, district, shallow, standardFit, type Passage } from './passage';
-import { BATCH, magazine, space } from './supplies';
+import { BATCH, dockedAt, magazine, space, supplies, transfer } from './supplies';
 import { allowance, battery, forts, improved, priority, sizes, townForts, weapon } from './artillery';
 import { berthsOf, fits, slipway, solidsOf, type Berth } from './berths';
 import { coast, pickSpot, repeats, survey, SHORE } from './plots';
@@ -170,6 +170,15 @@ export class World {
   }
   /** The friendly harbour with the closest quay. */
   port(f: FactionId, p: Vec) { let b: Harbour | undefined, d = Infinity; for (const h of this.harbours) if (h.faction === f && !h.outpost) { const q = dist(this.quay(h, p), p); if (q < d) { d = q; b = h; } } return b; }
+  unloadPort(s: Ship) {
+    if (s.grain || (!s.cargo && !s.freight)) return;
+    const here = dockedAt(this, s);
+    if (here && !here.outpost) return here;
+    return this.harbours.filter(h => h.faction === s.faction && !h.outpost &&
+      !(this.passage && deepHull(s) && shallow(h.dock.x,h.dock.z)) &&
+      this.berths(h).some(b => fits(b,s.role)))
+      .sort((a,b) => dist(this.quay(a,s),s) - dist(this.quay(b,s),s))[0];
+  }
   /** How much a ship carries. A Dock gives merchants bigger holds. */
   hold(s: Ship) {
     if (!civil(s.role)) return s.role === 'monster' ? 0 : this.passage ? 100 : 12;
@@ -935,14 +944,23 @@ export class World {
         if (!this.passage && s.marines === 0 && s.crew >= s.maxCrew && !civil(s.role)) delete s.marines;
         if (s.refit && (s.refit.t -= DT) <= 0) { s.gear = s.refit.gear; s.refit = null; this.emit({ k: 'fitted', ship: s.id, what: s.gear, faction: s.faction, x: s.x, z: s.z }); }
       }
-      if (!h.outpost && civil(s.role) && this.time - q!.t > 2 && s.helm?.v.k === 'dock' && s.orders[0]?.k !== 'dock') this.unload(s, h);
+      const job = s.orders[0];
+      if (job?.k === 'dock' && job.unload && job.harbour === h.id && !s.grain && !h.outpost && dockedAt(this,s) === h) {
+        if (s.cargo?.kind === 'gold') this.sellGoods(s,h);
+        for (const kind of supplies) {
+          const amount = transfer(this,s,h,kind,false,Number.MAX_SAFE_INTEGER);
+          if (amount && kind !== 'shot') this.emit({ k:'delivered', ship:s.id, amount, what:kind, faction:s.faction, x:s.x, z:s.z });
+        }
+        if (s.freight?.shot && s.faction === 1) this.emit({ k:'message', text:`${h.name} magazine full. ${s.freight.shot} shots still aboard.` });
+        s.orders.shift();
+        if (!s.orders.length) s.orders.push({ k:'hold' });
+      } else if (!h.outpost && civil(s.role) && this.time - q!.t > 2 && s.helm?.v.k === 'dock' && job?.k !== 'dock') this.unload(s, h);
     }
     if (s.helm?.v.k === 'assault') { const h = this.harbours[s.helm.v.harbour]; if (h.faction !== s.faction && dist(s, this.landing(h, 2)) <= DOCK_RANGE && h.hp <= h.maxHp * TOWER_DOWN) this.storm(s, h); }
   }
   private hostileNear(h: Harbour) { return this.time - h.lastHitAt < 3; }
 
   private unload(s: Ship, h: Harbour) {
-    const r = this.realms[s.faction];
     const good: Good | undefined = s.cargo?.kind;
     if (s.cargo && good !== 'gold' && good && h.faction === s.faction) {
       // The hold empties a basket at a time.
@@ -956,11 +974,20 @@ export class World {
     }
     if (s.role === 'boat' || this.passage || s.freight) return;
     if (s.helm?.v.k !== 'dock' || (s.faction === 1 && s.orders[0]?.k !== 'trade' && s.helm.by !== 'Merchant Routine')) return;
-    if (s.cargo?.kind === 'gold' && s.tradeFrom !== h.id) {
-      const n = Math.round(dist(h, this.harbours[s.tradeFrom]) * 0.24 * (h.faction === 0 ? 1.3 : 1) * (1 + this.has(s.faction, 'market') * 0.12) + 10); (h.stores ?? r).gold += n; r.earned += n; s.cargo = null;
-      this.emit({ k: 'delivered', ship: s.id, amount: n, what: 'gold', faction: s.faction, x: s.x, z: s.z });
-    }
+    if (s.cargo?.kind === 'gold' && s.tradeFrom !== h.id) this.sellGoods(s,h);
     if (!s.cargo && this.time - s.berth!.t > 5) { s.cargo = { kind: 'gold', amount: 1 }; s.tradeFrom = h.id; }
+  }
+
+  private sellGoods(s: Ship, h: Harbour) {
+    const r = this.realms[s.faction], from = this.harbours[s.tradeFrom];
+    s.cargo = null;
+    if (!from || from === h) {
+      if (s.faction === 1) this.emit({ k:'message', text:'Trade goods returned. Sell at a different port to earn gold.' });
+      return;
+    }
+    const n = Math.round(dist(h, from) * 0.24 * (h.faction === 0 ? 1.3 : 1) * (1 + this.has(s.faction, 'market') * 0.12) + 10);
+    (h.stores ?? r).gold += n; r.earned += n;
+    this.emit({ k: 'delivered', ship: s.id, amount: n, what: 'gold', faction: s.faction, x: s.x, z: s.z });
   }
 
   private hitHarbour(h: Harbour) {

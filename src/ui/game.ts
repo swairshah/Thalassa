@@ -629,6 +629,20 @@ export class Game {
       case 'pause': this.paused = !this.paused; break; case 'speed': this.speed = Number(d.v); this.paused = false; break;
       case 'attack': this.key(new KeyboardEvent('keydown', { code: { fight: 'KeyF', ram: 'KeyR', board: 'KeyB' }[d.v!] })); break;
       case 'mode': this.setMode(this.mode === d.v ? null : (d.v as Mode)); break; case 'hold': this.order(() => ({ k: 'hold' })); break; case 'stop': this.setMode(null); this.order(() => ({ k: 'hold' })); for (const s of this.ships()) this.w.passage?.escorts.delete(s.id); this.say('Route cleared. Holding position.'); break;
+      case 'unload': {
+        this.setMode(null);
+        const ports = new Set<Harbour>();
+        this.order(s => {
+          const port = this.w.unloadPort(s);
+          if (!port) return null;
+          ports.add(port);
+          return { k:'dock', harbour:port.id, unload:true };
+        });
+        for (const p of ports) this.ping(p.dock,GOLD);
+        if (!ports.size) this.say('No friendly settlement can receive this cargo.', 'bad');
+        else this.say(`Unload at ${[...ports].map(p => p.name).join(', ')} and wait.`);
+        break;
+      }
       case 'repair': this.order(s => { const p = this.w.port(1, s); return p ? { k: 'repair', harbour: p.id } : null; }); break;
       case 'guardBoat': {
         const ship = this.w.get(Number(d.id)), guard = this.w.get(Number(d.v));
@@ -880,7 +894,7 @@ export class Game {
         return `${action} · ${Math.ceil(bed.fish)} left → ${this.w.port(1,bed)?.name ?? 'No port'}`;
       }
     }
-    if (job?.k === 'dock') return `${dockedAt(this.w,s)?.id === job.harbour ? 'Docked' : 'Dock for cargo'} · ${this.w.harbours[job.harbour].name}${this.paused ? ' · paused' : ''}`;
+    if (job?.k === 'dock') return `${job.unload ? 'Unload' : dockedAt(this.w,s)?.id === job.harbour ? 'Docked' : 'Dock for cargo'} · ${this.w.harbours[job.harbour].name}${this.paused ? ' · paused' : ''}`;
     if (job?.k === 'settle') return `${job.fort ? 'Found fort' : 'Found settlement'}${this.paused ? ' · paused' : ' · sailing to shore'}`;
     if (job?.k === 'move' && job.treasure !== undefined) return this.paused ? 'Collect treasure · paused' : 'Collecting treasure';
     if (this.paused && job) return `${job.k === 'fish' ? 'Gather' : job.k === 'move' ? 'Sail' : job.k} · paused`;
@@ -911,6 +925,9 @@ export class Game {
     const burning = s.filter(q => q.burning > 0).length;
     const warning = burning ? `<small class="short">${one ? 'Burning' : `${burning} burning`}</small>` : '';
     const docked = one && !one.grain && dockedAt(w,one);
+    const loaded = s.some(q => !q.grain && (q.cargo || q.freight));
+    const receive = one && w.unloadPort(one);
+    const unloading = loaded ? `<button class="deal" data-act="unload" data-tip="End the route, unload goods and ammunition, then wait. Mounted weapons stay aboard.">Unload${receive ? ` at ${esc(receive.name)}` : ' at port'}</button>` : '';
     const cargo = one ? cargoPanel(w, one, this.cargoSize <= w.hold(one) ? this.cargoSize : 0, this.choosingPort === one.id) : '';
     if (one && docked && this.shipOrders !== one.id) {
       const arms = equipment(w,docked,one,this.loading === one.id);
@@ -918,12 +935,12 @@ export class Game {
       const tabs = arms && this.choosingPort !== one.id ? `<div class="pair">
         <button data-act="cargoTab" data-v="goods" class="${show ? '' : 'on'}">Goods & ammo</button>
         <button data-act="cargoTab" data-v="arms" class="${show ? 'on' : ''}">Arms ${one.machines?.length ?? 0}/${artillery.racks(one)}</button></div>` : '';
-      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header><p class="status">${this.status(one)}</p>${work ? gear : ''}${tabs}${show && tabs ? arms : cargo}
+      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header><p class="status">${this.status(one)}</p>${unloading}${work ? gear : ''}${tabs}${show && tabs ? arms : cargo}
         <div class="pair"><button data-act="shipOrders" data-id="${one.id}">Ship orders</button><button data-act="pane">Doctrines</button></div>`;
     }
     if (!docked) this.armsTab = this.shipOrders = undefined;
     const actions = docked && one ? `<button class="deal" data-act="shipOrders" data-id="${one.id}">Transfer cargo</button>` : cargo;
-    const details = one ? `<p class="status">${this.status(one)}</p>${work ? gear : ''}${actions}${this.voyage(one)}${work ? this.cargo(one) :
+    const details = one ? `<p class="status">${this.status(one)}</p>${unloading}${work ? gear : ''}${actions}${this.voyage(one)}${work ? this.cargo(one) :
       `<p>Hull ${Math.ceil(one.hull)}/${one.maxHull} · crew ${Math.ceil(one.crew)}/${one.maxCrew}<br>Board ${w.strength(one).toFixed(1)} · ${one.kills} victories</p>`}` :
       `<div class="roll fleet">${s.map(q => {
         const status = this.status(q);
@@ -941,7 +958,7 @@ export class Game {
       <button class="more" data-act="aimcrew" data-v="${preferCrew ? 'hull' : 'crew'}" data-tip="Target crew: lighter shots, stone catapults hold fire.">${preferCrew ? 'Aiming at crew · target hull' : 'Target crew'}</button>`;
     const filters = kinds.length > 1 ? `<div class="grid kinds">${kinds.map(k =>
       `<button data-act="role" data-v="${k}" data-in="1" data-tip="Keep only the ${CLASSES[k].plural.toLowerCase()}">${vessel(k)}<b>${s.filter(x => x.role === k).length}</b></button>`).join('')}</div>` : '';
-    return `<header>${portrait}<h3>${one ? esc(one.name) : `${s.length} ships`}${warning}</h3></header>${role}${details}${w.passage ? plan(w.passage, s) : ''}${filters}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${main}${policy}<div class="grid four">${orders}</div><div class="pair"><button data-act="stop">Stop · K</button><button data-act="mode" data-v="explore" data-tip="Click or drag over water. Return on contact.">Scout area</button></div>${work ? '' : gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
+    return `<header>${portrait}<h3>${one ? esc(one.name) : `${s.length} ships`}${warning}</h3></header>${role}${one ? '' : unloading}${details}${w.passage ? plan(w.passage, s) : ''}${filters}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${main}${policy}<div class="grid four">${orders}</div><div class="pair"><button data-act="stop">Stop · K</button><button data-act="mode" data-v="explore" data-tip="Click or drag over water. Return on contact.">Scout area</button></div>${work ? '' : gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
   }
   private voyage(s: Ship) {
     if (s.grain || !civil(s.role) || dockedAt(this.w,s)) return '';

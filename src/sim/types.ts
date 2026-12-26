@@ -71,7 +71,7 @@ export type Order =
   | { k: 'patrol'; ax: number; az: number; bx: number; bz: number; leg: number }
   | { k: 'fish'; shoal: number }
   | { k: 'settle'; x: number; z: number; fort?: boolean; convert?: boolean }
-  | { k: 'dock'; harbour: number }
+  | { k: 'dock'; harbour: number; unload?: boolean }
   /** Sail around an area until all of it has been seen since the order was given. `tx, tz` is where the ship is heading now. */
   | { k: 'scout'; area: Vec[]; since: number; tx?: number; tz?: number; until?: number; home?: Vec }
   /** Carry goods back and forth between home and another harbour. */
