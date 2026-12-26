@@ -5,6 +5,7 @@ import { angTo, clamp, dist, type Craft, type Gear, type FactionId, type Guns, t
 export interface Host {
   world: World;
   faction: FactionId;
+  unit: typeof Unit;
   /** Name of the doctrine currently running, used to attribute claims. */
   by: string;
 }
@@ -187,7 +188,7 @@ export function view(h: Host, s: Ship): Unit {
   let m = cache.get(h);
   if (!m) cache.set(h, (m = new Map()));
   let e = m.get(s.id);
-  if (!e) m.set(s.id, (e = { s, u: new Unit(h, s) }));
+  if (!e) m.set(s.id, (e = { s, u: new h.unit(h, s) }));
   return e.u;
 }
 

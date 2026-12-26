@@ -38,9 +38,6 @@ export interface LogLine { t: number; from: string; text: string; error?: boolea
 
 const files = import.meta.glob('./library/*.js', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
-/** Verbs live on the shared ship prototype, so ownership is tracked once for every runtime. */
-const verbs = new Map<string, string>();
-
 /** Structured clone preserves object identity but drops Unit's private fields. Use the
  * cloned objects themselves as keys, so ordinary player data can never look like a ship. */
 function memoryViews(roots: object[], restore?: (key: object) => Unit | null | undefined) {
@@ -73,6 +70,9 @@ function memoryViews(roots: object[], restore?: (key: object) => Unit | null | u
 }
 
 export class Runtime {
+  /** Share commands across doctrines in one battle, never across battles. */
+  private unit = class extends Unit {};
+  private verbs = new Map<string, string>();
   library = new Map<string, Doctrine>();
   assignments: Assignment[] = [];
   logs: LogLine[] = [];
@@ -84,8 +84,9 @@ export class Runtime {
   private nextId = 1;
   private random = () => (this.world ? this.world.rng.next() : 0.5);
 
-  constructor() {
+  constructor(library: Record<string, string> = {}) {
     for (const [path, source] of Object.entries(files)) this.define(path.split('/').pop()!.replace('.js', ''), source, true);
+    for (const [id, source] of Object.entries(library)) this.define(id, source);
   }
 
   attach(world: World) {
@@ -93,7 +94,7 @@ export class Runtime {
     this.assignments = []; this.logs = []; this.pending = []; this.nextId = 1;
     this.hosts = {};
     for (const f of [1, 2, 3, 4] as FactionId[]) {
-      const host: Host = { world, faction: f, by: '' };
+      const host: Host = { world, faction: f, by: '', unit: this.unit };
       this.hosts[f] = { host, world: new WorldView(host), realm: new RealmView(host) };
     }
     const emit = world.emit.bind(world);
@@ -107,15 +108,18 @@ export class Runtime {
 
   snapshot() {
     const scripts = new Map<string, { name: string; source: string; builtin: boolean }>();
-    const assignments = this.assignments.map(({ doctrine, error, ...state }) => {
-      const { id, name, builtin, runningSource } = doctrine;
+    const include = ({ id, name, builtin, runningSource }: Doctrine) => {
       if (!builtin || id === 'fire-pots' || id === 'quicklime') {
         if (!runningSource) throw new Error(`Cannot save an invalid doctrine: ${name}`);
         scripts.set(id, { name, builtin, source: runningSource });
       }
-      return { ...state, doctrine: id, error: error && { message: error.message, line: error.line } };
+    };
+    for (const id of this.verbs.values()) include(this.library.get(id)!);
+    const assignments = this.assignments.map(({ doctrine, error, ...state }) => {
+      include(doctrine);
+      return { ...state, doctrine: doctrine.id, error: error && { message: error.message, line: error.line } };
     });
-    return { scripts, assignments, pending: this.pending, nextId: this.nextId, views: memoryViews(this.memories()) };
+    return { scripts, verbs: this.verbs, assignments, pending: this.pending, nextId: this.nextId, views: memoryViews(this.memories()) };
   }
 
   restore(save: ReturnType<Runtime['snapshot']>) {
@@ -126,6 +130,16 @@ export class Runtime {
       let key = id;
       while (this.library.has(key) && this.library.get(key)!.source !== script.source) key += '-saved';
       restored.set(id, this.library.get(key) ?? this.define(key, script.source, script.builtin, script.name));
+    }
+    if (save.verbs) {
+      for (const k of this.verbs.keys()) Reflect.deleteProperty(this.unit.prototype, k);
+      this.verbs.clear();
+      for (const [k, id] of save.verbs) {
+        const provider = restored.get(id) ?? this.library.get(id);
+        const fn = provider?.hooks?.verbs?.[k];
+        if (!provider || !fn) throw new Error(`Missing command: ${k}`);
+        this.addVerb(k, fn, provider.id);
+      }
     }
     this.assignments = save.assignments.map(({ doctrine: id, error, ...state }) => {
       const doctrine = restored.get(id) ?? this.library.get(id);
@@ -151,8 +165,11 @@ export class Runtime {
     d.source = source;
     try {
       const hooks = compile(source, this.random);
+      for (const k of Object.keys(hooks.verbs ?? {}))
+        if (k in Unit.prototype) throw new DoctrineError(`verbs.${k} would replace a built-in ship command. Pick another name.`);
+      this.removeVerbs(id);
       d.hooks = hooks; d.error = null; d.name = hooks.name ?? name ?? d.name;
-      for (const [k, fn] of Object.entries(hooks.verbs ?? {})) this.addVerb(k, fn, d.name);
+      for (const [k, fn] of Object.entries(hooks.verbs ?? {})) this.addVerb(k, fn, id);
       d.runningSource = source;
       for (const a of this.assignments) if (a.doctrine === d) {
         a.error = null; a.strikes = 0; a.mem = {}; a.started = false; a.marks = [];
@@ -162,12 +179,20 @@ export class Runtime {
     this.library.set(id, d);
     return d;
   }
-  remove(id: string) { this.library.delete(id); this.assignments = this.assignments.filter((a) => a.doctrine.id !== id); }
+  remove(id: string) { this.removeVerbs(id); this.library.delete(id); this.assignments = this.assignments.filter((a) => a.doctrine.id !== id); }
+
+  private removeVerbs(id: string) {
+    for (const [k, owner] of this.verbs) if (owner === id) {
+      this.verbs.delete(k);
+      Reflect.deleteProperty(this.unit.prototype, k);
+      const builtin = [...this.library.values()].find(d => d.builtin && d.id !== id && d.hooks?.verbs?.[k]);
+      if (builtin) this.addVerb(k, builtin.hooks!.verbs![k], builtin.id);
+    }
+  }
 
   private addVerb(k: string, fn: (...a: any[]) => unknown, owner: string) {
-    if (k in Unit.prototype && !verbs.has(k)) throw new DoctrineError(`verbs.${k} would replace a built-in ship command. Pick another name.`);
-    verbs.set(k, owner);
-    Object.defineProperty(Unit.prototype, k, { configurable: true, writable: true, value: function (this: Unit, ...a: unknown[]) { return fn(this, ...a); } });
+    this.verbs.set(k, owner);
+    Object.defineProperty(this.unit.prototype, k, { configurable: true, writable: true, value: function (this: Unit, ...a: unknown[]) { return fn(this, ...a); } });
   }
 
   private defaults(d: Doctrine, given: Record<string, unknown> = {}) {

@@ -61,7 +61,7 @@ const rank = (id: string) => (id === 'passage' ? 0 : id === 'lessons' ? 1 : id =
 const SLATE = new Set(['cyclades', 'lessons']);
 
 export class Game {
-  w!: World; m!: Mission; rt = new Runtime(); view: View; audio = new Audio();
+  w!: World; m!: Mission; rt!: Runtime; view: View; audio = new Audio();
   sel = new Set<number>(); port: number | null = null; mode: Mode = null; shape: Formation = 'line'; speed = 1; paused = false; playing = false; sheet: Sheet = null; editing: string | null = null;
   private groups: Record<string, number[]> = {}; private acc = 0; private last = performance.now(); private ui = 0; private g: CanvasRenderingContext2D; private keys = new Set<string>(); private mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
   private drag: { k: 'box' | 'order' | 'region' | 'pan'; x: number; y: number; at: Vec; moved: boolean; shift: boolean } | null = null;
@@ -73,7 +73,6 @@ export class Game {
   private frame = chartWindow();
   constructor() {
     this.view = new View($('gl') as HTMLCanvasElement); this.view.low = this.wantsLow(); this.g = ($('overlay') as HTMLCanvasElement).getContext('2d')!;
-    for (const [id, src] of Object.entries(this.saved())) this.rt.define(id, src);
     $('ui').innerHTML = `${DEFS}<div id="bar" class="slab"><div id="wind"></div><div id="info"></div><div id="top"></div><div id="time"></div></div><button id="alert" class="hide" data-act="alert"></button><div id="feed"></div><form id="quill" class="slab hide">${ic('chisel')}<input type="text" spellcheck="false" aria-label="One-line order"></form>
       <div id="side" class="slab">
         <div id="resizeSide" role="separator" aria-label="Sidebar width" aria-orientation="vertical" aria-keyshortcuts="Shift+Tab" tabindex="0" title="Drag to resize · Double-click to reset · Shift+Tab then left/right arrows"></div>
@@ -102,7 +101,7 @@ export class Game {
     this.foe = this.site = this.aim = this.bed = null; this.pane = 'main'; this.alarm = null; this.view.follow = null; this.view.tiltBias = 0;
     this.m = m;
     if (loaded) { this.rt = loaded.rt; this.w = loaded.w; }
-    else { this.w = startMission(m, this.rt); this.w.step(); }
+    else { this.rt = new Runtime(this.saved()); this.w = startMission(m, this.rt); this.w.step(); }
     this.alert = null; this.quiet = 0; this.view.start(this.w, m.sky); this.sel.clear(); this.port = null; this.groups = {}; this.pings = []; this.floats = []; this.playing = play; this.paused = false; this.speed = 1; this.setMode(null); this.show(null); this.slots.clear(); $('feed').innerHTML = ''; $('over').classList.add('hide'); this.html.clear();
     if (!play) { this.rt.assign('board-and-bombard'); this.rt.assign('repair-when-hurt'); }
     const f = this.w.fleet(1).filter((s) => !civil(s.role)), c = this.mid(f); this.tab = 'buildings'; this.step = null; this.view.look(c.x, c.z, play ? 150 : 125, m.id === 'strait' ? 0.25 : 0.5, true); if (play) for (const s of f) this.sel.add(s.id);

@@ -81,3 +81,22 @@ test('remembered ships in nested doctrine and per-ship memory remain live comman
   lead.x += 50;
   expect(a.mem.target).toMatchObject({ x: lead.x });
 });
+
+test('a later library override cannot replace saved ship commands, even from an unassigned provider', () => {
+  const m = MISSIONS[0], rt = new Runtime(), w = startMission(m, rt);
+  rt.define('caller', 'group.first.kite(group[1]);');
+  rt.assign('caller', { priority: 120 });
+  const original = capture(1, m, w, rt, commands);
+  const custom = 'export default { verbs: { kite(ship) { ship.hold(); } } }';
+  rt.define('tactics', custom);
+  const modified = capture(2, m, w, rt, commands);
+  const newer = 'export default { verbs: { kite(ship) { ship.steer(1); } } }';
+  const first = restore(original, { tactics: newer });
+  const second = restore(modified, { tactics: newer });
+  rt.define('tactics', newer);
+  for (let i = 0; i < 20; i++) { w.step(); first.w.step(); second.w.step(); }
+  expect(w.fleet(1)[0].helm?.v.k).toBe('steer');
+  expect(first.w.fleet(1)[0].guns?.v).toMatchObject({ k: 'target', id: first.w.fleet(1)[1].id });
+  expect(second.w.fleet(1)[0].helm?.v.k).toBe('hold');
+  expect(second.rt.library.get('tactics')?.source).toBe(newer);
+});

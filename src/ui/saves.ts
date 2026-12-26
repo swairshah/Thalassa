@@ -34,8 +34,7 @@ export function restore(save: Save, library: Record<string, string>) {
   if (save.version !== VERSION || !m || !Number.isFinite(save.commands.camera.d) ||
       !(save.commands.selection instanceof Set) || !Number.isFinite(save.world.state.time))
     throw new Error('Incompatible save');
-  const rt = new Runtime();
-  for (const [id, source] of Object.entries(library)) rt.define(id, source);
+  const rt = new Runtime(library);
   const w = startMission(m, rt);
   w.restore(save.world);
   rt.restore(save.runtime);
