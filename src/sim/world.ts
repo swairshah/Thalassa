@@ -269,7 +269,8 @@ export class World {
     const c = (p.x + 500) / 10, d = (p.z + 500) / 10;
     for (let j = 0; j < VIS; j++) for (let i = 0; i < VIS; i++) if (Math.hypot(i + 0.5 - c, j + 0.5 - d) < r / 10) { const k = j * VIS + i; this.realms[f].explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
   }
-  known(f: FactionId, s: Shoal) { return this.realms[f].explored[this.cell(s.origin)] === 1; }
+  explored(f: FactionId, p: Vec) { return this.realms[f].explored[this.cell(p)] === 1; }
+  known(f: FactionId, s: Shoal) { return this.explored(f,s.origin); }
   private cell(p: Vec) { return clamp(((p.z + HALF) / VCELL) | 0, 0, VIS - 1) * VIS + clamp(((p.x + HALF) / VCELL) | 0, 0, VIS - 1); }
   income(f: FactionId) {
     let g = 0;

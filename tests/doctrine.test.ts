@@ -10,6 +10,13 @@ const mine = (id: string, src: string, o = {}) => { rt.define(id, src); return r
 
 test('every built-in doctrine compiles', () => { for (const d of rt.library.values()) expect(d.error, d.id).toBeNull(); });
 
+test('exploration works for ports and ordinary coordinates without shoal origins', () => {
+  const a = mine('chart', 'for (const h of world.harbours) world.explored(h); world.explored({x:0,z:0});');
+  run(2);
+  expect(a.strikes).toBe(0);
+  expect(a.error).toBeNull();
+});
+
 test('an endless loop is suspended and the battle goes on', () => {
   const a = mine('loop', 'while (true) {}'); run(3);
   expect(a.strikes).toBe(3); expect(a.error!.message).toMatch(/endless loop/); expect(w.time).toBeGreaterThan(2.9);

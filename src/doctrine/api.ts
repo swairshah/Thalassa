@@ -204,7 +204,7 @@ export class WorldView {
   /** Fishing grounds and amber beds appear once someone has seen them. */
   get shoals() { return this.#beds('fish'); }
   get amber() { return this.#beds('amber'); }
-  explored(p: Vec) { need(p, 'explored()'); return this.#h.world.known(this.#h.faction, p as any); }
+  explored(p: Vec) { need(p, 'explored()'); return this.#h.world.explored(this.#h.faction, p); }
   get regions() { return this.#h.faction === 1 ? this.#h.world.regions.map((r) => new RegionView(r)) : []; }
   region(name: string) { return this.regions.find((r) => r.name.toLowerCase() === String(name).toLowerCase()) ?? null; }
   distance(a: Vec, b: Vec) { return dist(need(a, 'distance()'), need(b, 'distance()')); }
