@@ -149,7 +149,8 @@ export class World {
     const all = this.berths(h).filter(b => fits(b, s.role) &&
       (!job?.site || !this.blocksLaunch(job.site, job.cls, b, b.r, s.cls.length)));
     const held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
-    const free = all.filter((b) => !held.has(b.key) && this.map.joined(s, b.from)).sort((a, b) => Number(b.small) - Number(a.small) || dist(a.from, s) - dist(b.from, s))[0];
+    const free = all.filter(b => !this.berthOccupied(s,b) && this.map.joined(s,b.from))
+      .sort((a, b) => Number(b.small) - Number(a.small) || dist(a.from, s) - dist(b.from, s))[0];
     if (free) { s.berth = { b: free, stage: 0, t: 0 }; return; }
     for (const b of all) { const q = held.get(b.key); if (q?.berth?.stage === 2 && q.helm?.v.k !== 'dock' && !q.refit) { q.berth.stage = 3; q.post = this.anchor(h, q.id); return; } }
   }
@@ -157,16 +158,17 @@ export class World {
   landing(h: Harbour, i: number): Vec { const u = ((i % 5) - 2) * 10, v = 39; return this.map.nearestOpen({ x: h.x + Math.cos(h.dir) * u + Math.sin(h.dir) * v, z: h.z - Math.sin(h.dir) * u + Math.cos(h.dir) * v }); }
   /** A place to lie at anchor off the harbour. */
   private anchor(h: Harbour, i: number): Vec { const a = h.dir + ((i % 7) - 3) * 0.32, r = 20 + (i % 3) * 14; return this.map.nearestOpen({ x: h.dock.x + Math.sin(a) * r, z: h.dock.z + Math.cos(a) * r }); }
+  private berthOccupied(s: Ship, b: Berth) {
+    return this.ships.some(o => {
+      const other = o.berth?.b;
+      if (!o.alive || o === s || !other || other.harbour !== b.harbour) return false;
+      return other.key === b.key || this.hullGap(b,b.r,s.cls.length,other,other.r,o.cls.length).best < 0;
+    });
+  }
   /** A boat crossing the pier head must not slide through a ship backing out. */
   private laneBusy(s: Ship, b: Berth) {
-    return this.ships.some(o => {
-      const other = o.berth;
-      if (!o.alive || o === s || !other) return false;
-      if (other.b.key === b.key) return true;
-      if (!other.stage || other.b.harbour !== b.harbour) return false;
-      if (this.hullGap(b,b.r,s.cls.length,other.b,other.b.r,o.cls.length).best < 0) return true;
-      return other.stage !== 2 && b.small !== other.b.small && dist(b.from,other.b.from) < 23;
-    });
+    return this.ships.some(o => o.alive && o !== s && o.berth && (o.berth.stage === 1 || o.berth.stage === 3) &&
+      o.berth.b.harbour === b.harbour && b.small !== o.berth.b.small && dist(b.from,o.berth.b.from) < 23);
   }
   /** Moves a ship that is sliding into a berth, tied to it or backing out. True while the pier has hold of it. */
   private tie(s: Ship): boolean {
@@ -732,7 +734,8 @@ export class World {
         else {
           q.t = 1; want = q.b.r; thr = 0; s.speed *= 0.9;
           s.h = wrap(s.h + clamp(wrap(want - s.h), -1.1 * DT, 1.1 * DT));
-          if (Math.abs(wrap(want - s.h)) < 0.4 && !this.laneBusy(s,q.b)) { q.stage = 1; s.path = []; }
+          if (this.berthOccupied(s,q.b)) { s.berth = null; this.claim(s,h); }
+          else if (Math.abs(wrap(want - s.h)) < 0.4 && !this.laneBusy(s,q.b)) { q.stage = 1; s.path = []; }
         }
         break;
       }

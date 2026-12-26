@@ -52,6 +52,23 @@ test.each(['dock','build'])('Trireme and Siege Ship reservations leave room at S
   expect(w.fleet(1).at(-1)).toMatchObject({role:'siege',x:site.x,z:site.z});
 });
 
+test.each([false,true])('a moored hull overlapping a distinct berth leaves other berths usable (already assigned: %s)', assigned => {
+  const w = start(), h = w.harbours.at(-1)!;
+  const b = w.berths(h).find(b => !b.small)!;
+  const adjacent = {...b, key:-1, x:b.x+2};
+  w.berths(h).unshift(adjacent);
+  const moored = w.spawn('ram',1,b,b.r);
+  moored.berth = {b,stage:2,t:w.time};
+  w.order([moored.id],()=>({k:'dock',harbour:h.id}));
+  const ship = w.spawn('ram',1,adjacent.from,adjacent.r);
+  w.order([ship.id],()=>({k:'dock',harbour:h.id}));
+  if (assigned) ship.berth = {b:adjacent,stage:0,t:0};
+  for (let i=0;i<1200 && !ship.docked;i++) w.step();
+  expect(ship.docked).toBe(true);
+  expect(ship.berth?.b.key).not.toBe(adjacent.key);
+  expect(moored.berth?.b.key).toBe(b.key);
+});
+
 test('a passing ship delays launch instead of displacing the finished hull', () => {
   const w = startMission(MISSIONS.find(m => m.id === 'salamis')!, new Runtime(), 7);
   w.brain = null;
