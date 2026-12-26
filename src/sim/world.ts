@@ -836,7 +836,7 @@ export class World {
 
   private fire(s: Ship) {
     const guns = s.guns?.v ?? FREE;
-    const special: Ammo = s.ammoClaim?.v ?? 'stone'; s.ammo = this.has(s.faction, 'sea') || !this.harbours.some((h) => h.faction === s.faction) ? special : 'stone';
+    const special: Ammo = s.ammoClaim?.v ?? s.ammoPref ?? 'stone'; s.ammo = this.has(s.faction, 'sea') || !this.harbours.some((h) => h.faction === s.faction) ? special : 'stone';
     const vet = 1 + Math.min(5, s.kills) * 0.05;
     let rate = vet * (0.5 + 0.5 * Math.min(1, (s.crew / s.maxCrew) * 1.6));
     if (s.role !== 'flagship' && this.ships.some((o) => o.alive && o.role === 'flagship' && o.faction === s.faction && dist(o, s) < 75)) rate *= 1.18;

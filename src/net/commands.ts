@@ -1,12 +1,49 @@
 import { focus } from '../sim/artillery';
 import { makeShot, transfer } from '../sim/supplies';
-import type { FactionId, Ship } from '../sim/types';
+import type { FactionId, Order, Ship } from '../sim/types';
 import type { World } from '../sim/world';
 import type { NetCommand } from './protocol';
 
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const vec = (v: unknown): v is { x: number; z: number } =>
+  !!v && typeof v === 'object' && num((v as { x?: unknown }).x) && num((v as { z?: unknown }).z);
+
+function validOrder(o: Order): boolean {
+  if (!o || typeof o !== 'object' || typeof o.k !== 'string') return false;
+  switch (o.k) {
+    case 'move':
+      return num(o.x) && num(o.z) && (o.face === undefined || num(o.face)) && (o.cap === undefined || num(o.cap));
+    case 'attack':
+    case 'board':
+    case 'ram':
+    case 'escort':
+      return num(o.target);
+    case 'repair':
+    case 'assault':
+    case 'bombard':
+    case 'dock':
+    case 'trade':
+      return num(o.harbour) && (o.k === 'dock' || o.k === 'trade' || o.fort === undefined || num(o.fort));
+    case 'patrol':
+      return num(o.ax) && num(o.az) && num(o.bx) && num(o.bz) && num(o.leg);
+    case 'fish':
+      return num(o.shoal);
+    case 'settle':
+      return num(o.x) && num(o.z);
+    case 'scout':
+      return Array.isArray(o.area) && o.area.length >= 3 && o.area.length <= 16 && o.area.every(vec) && num(o.since) && (o.home === undefined || vec(o.home));
+    case 'hold':
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** Execute a player command on the authoritative Host World, strictly enforcing faction ownership. */
 export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boolean {
+  if (!cmd || typeof cmd !== 'object') return false;
   const ownShips = (ids: number[]): Ship[] => {
+    if (!Array.isArray(ids)) return [];
     const out: Ship[] = [];
     for (const id of ids) {
       const s = w.get(id);
@@ -21,26 +58,26 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
 
   switch (cmd.k) {
     case 'order': {
+      if (!validOrder(cmd.order)) return false;
       const ships = ownShips(cmd.ships);
       if (!ships.length) return false;
-      for (const s of ships) {
-        if (cmd.queue) s.orders.push({ ...cmd.order });
-        else s.orders = [{ ...cmd.order }];
-      }
+      w.order(ships.map((s) => s.id), () => ({ ...cmd.order }), Boolean(cmd.queue));
       return true;
     }
     case 'formation': {
+      if (!vec(cmd.at) || !num(cmd.face)) return false;
       const ships = ownShips(cmd.ships);
       if (!ships.length) return false;
       const slots = w.formation(ships, cmd.at, cmd.face, cmd.shape, cmd.width);
       const cap = ships.length > 1 ? Math.min(...ships.map((x) => x.cls.speed)) : undefined;
-      for (const s of ships) {
-        const p = slots.get(s.id);
-        if (!p) continue;
-        const order = { k: 'move' as const, x: p.x, z: p.z, face: cmd.face, cap, attack: cmd.attack };
-        if (cmd.queue) s.orders.push(order);
-        else s.orders = [order];
-      }
+      w.order(
+        ships.map((s) => s.id),
+        (s) => {
+          const p = slots.get(s.id);
+          return p ? { k: 'move', x: p.x, z: p.z, face: cmd.face, cap, attack: cmd.attack } : null;
+        },
+        Boolean(cmd.queue),
+      );
       return true;
     }
     case 'stop': {
@@ -53,9 +90,13 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
       return true;
     }
     case 'ammo': {
+      if (cmd.ammo !== 'stone' && cmd.ammo !== 'fire' && cmd.ammo !== 'lime') return false;
       const ships = ownShips(cmd.ships);
       if (!ships.length) return false;
-      for (const s of ships) s.ammo = cmd.ammo;
+      for (const s of ships) {
+        s.ammoPref = cmd.ammo;
+        s.ammo = cmd.ammo;
+      }
       return true;
     }
     case 'firePolicy': {
