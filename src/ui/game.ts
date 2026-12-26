@@ -31,11 +31,13 @@ type Gfx = 'auto' | 'full' | 'low'; const GFX = 'thalassa.gfx';
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const KEY = 'thalassa.doctrines', SHAPES: Formation[] = ['line', 'wedge', 'column'], GREEK = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa'];
 const WINDS = ['Boreas', 'Kaikias', 'Apeliotes', 'Euros', 'Notos', 'Lips', 'Zephyros', 'Skiron'];
-/** Order keys: action, value, emblem, key, label, tip. */
-const ORDERS: ([string, string, string, string, string, string] | null)[] = [
-  ['mode', 'fight', 'fight', 'F', 'Fight', 'Sail somewhere and attack anything met on the way.'], ['mode', 'ram', 'ram', 'R', 'Ram', 'Sprint into a hull. Flanks take the most damage.'], ['mode', 'board', 'board', 'B', 'Board', 'Grapple a ship and take it.'], ['ammo', '', 'pots', 'C', 'Shot', 'What catapults throw: stone, fire pots or quicklime. The last two need a Temple of the Sea.'], null,
-  ['mode', 'escort', 'escort', 'G', 'Escort', 'Stay with a friendly ship.'], ['mode', 'patrol', 'patrol', 'T', 'Patrol', 'Sail back and forth, attacking intruders.'], ['shape', '', 'formation', 'V', 'Formation', 'Formation used when you order a move.'], null, ['hold', '', 'hold', 'H', 'Hold', 'Stay put and shoot.'], ['repair', '', 'repair', 'X', 'Repair', 'Go to the nearest friendly dock.'],
-];
+const words = (c: Partial<Price> & { fish?: number }) => [c.gold && `${c.gold} gold`, c.amber && `${c.amber} amber`, c.fish && `${c.fish} fish`].filter(Boolean).join(', ');
+const paintings = ['move','stop','cargo','explore','amber','fish','town','fort','fight','board','ram','escort','repair','patrol','shape','ammo'] as const;
+function tile(art: typeof paintings[number], label: string, tip: string, act: string, value = '', key = '', on = false, dim = false) {
+  const i = paintings.indexOf(art);
+  return `<button class="command ${on ? 'on' : dim ? 'no' : ''}" data-act="${act}" data-v="${value}" data-tip="${esc(label + (key ? ` (${key})` : '') + ' · ' + tip)}">
+    <i style="background-position:${i%4*100/3}% ${Math.floor(i/4)*100/3}%"></i><span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+}
 const POWER_KEYS: [Power, string][] = [['wrath', 'P'], ['mending', 'O'], ['fury', 'I'], ['wind', 'U']];
 const SHOTS = ['stone', 'fire-pots', 'quicklime'] as const, SHOT_NAME = { stone: 'Stone', 'fire-pots': 'Fire pots', quicklime: 'Quicklime' };
 const DOCTRINE_EMBLEM: Record<string, string> = { 'repair-when-hurt': 'repair', 'board-and-bombard': 'board', 'standard-orders': 'standard', 'merchant-routine': 'coin', quartermaster: 'yard', 'protect-region': 'escort', 'fire-pots': 'pots', quicklime: 'lime', 'kraken-mind': 'trident' };
@@ -46,8 +48,8 @@ type Sheet = number | 'orders' | 'add' | null;
 type Tab = 'buildings' | 'ships' | 'smithy' | 'workshop' | 'powers';
 /** What a click would do with the ships you hold. */
 interface Intent { say: string; more?: string; at: Vec; r: number; hull?: Ship; foe?: boolean; run(queue: boolean): void }
-type Mode = null | 'focus' | 'convoy' | 'explore' | 'fight' | 'board' | 'ram' | 'escort' | 'patrol' | 'region' | 'wrath' | 'mending' | 'place' | 'settle';
-const MODE_TEXT: Record<Exclude<Mode, null>, string> = { focus: 'Click a visible enemy inside a firing band. Esc cancels', convoy: 'Click a grain ship or drag over the merchants to protect', explore: 'Drag over the water to scout, or click to scout one point', fight: 'Click an enemy ship or harbour, or a place to fight your way to', board: 'Click an enemy ship to board it', ram: 'Click an enemy ship to ram it', escort: 'Click a friendly ship to escort', patrol: 'Click where the patrol should turn around', region: 'Drag a guard zone. Only ships assigned Protect Region will defend it', wrath: 'Click where the wave should break', mending: 'Click among the ships to mend', place: 'Click where it should stand', settle: 'Click an empty coast' };
+type Mode = null | 'move' | 'fish' | 'amber' | 'focus' | 'convoy' | 'explore' | 'fight' | 'board' | 'ram' | 'escort' | 'patrol' | 'region' | 'wrath' | 'mending' | 'place' | 'settle';
+const MODE_TEXT: Record<Exclude<Mode, null>, string> = { move: 'Click open water to sail there', fish: 'Click a school of fish', amber: 'Click an amber beach', focus: 'Click a visible enemy inside a firing band. Esc cancels', convoy: 'Click a grain ship or drag over the merchants to protect', explore: 'Drag over the water to scout, or click to scout one point', fight: 'Click an enemy ship or harbour, or a place to fight your way to', board: 'Click an enemy ship to board it', ram: 'Click an enemy ship to ram it', escort: 'Click a friendly ship to escort', patrol: 'Click where the patrol should turn around', region: 'Drag a guard zone. Only ships assigned Protect Region will defend it', wrath: 'Click where the wave should break', mending: 'Click among the ships to mend', place: 'Click where it should stand', settle: 'Click an empty coast' };
 
 declare global { interface Window { shell?: { fullscreen(): void; onSwipe(f: (d: string) => void): void } } }
 
@@ -555,7 +557,18 @@ export class Game {
     }
     const m = this.mode, foe = this.prey(x, y);
     if (m === 'wrath' || m === 'mending') { this.w.call(1, m, at); return this.setMode(null); }
-    if (m === 'fight') { const h = this.harbourAt(at); if (foe) this.strike('attack', foe, q); else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
+    if (m === 'move') {
+      if (this.w.passage && shallow(at.x,at.z) && this.ships().some(deepHull)) return this.say('Deep hulls cannot enter the shoals', 'bad');
+      this.sail(this.w.map.nearestOpen(at),undefined,q);
+    } else if (m === 'fish' || m === 'amber') {
+      const bed = this.bedAt(x,y);
+      if (!bed || bed.kind !== m) return this.say(MODE_TEXT[m], 'bad');
+      if (!bed.fish) return this.say('This site is depleted', 'bad');
+      this.order(s => civil(s.role) && !s.grain ? { k:'fish', shoal:bed.id } : null,q);
+      this.ping(bed,GOLD);
+      const risk = this.w.passage?.patrolRisk(bed);
+      if (risk) this.say(`${risk}, send an escort`, 'bad');
+    } else if (m === 'fight') { const h = this.harbourAt(at); if (foe) this.strike('attack', foe, q); else if (h && h.faction !== 1) { this.order(() => ({ k: 'assault', harbour: h.id }), q); this.ping(h.dock, RED); } else this.sail(at, undefined, q, true); }
     else if (m === 'board' || m === 'ram') { if (!foe) return this.say(this.w.ships.some((s) => s.alive && s.faction !== 1 && this.w.sees(1, s)) ? 'Click one of the ships ringed in red' : 'No enemy ship is in sight', 'bad'); this.foe = foe.id; this.strike(m, foe, q); }
     else if (m === 'escort') { const f = this.under(x, y, (s) => s.faction === 1); if (!f) return; this.order((s) => (s.id === f.id ? null : { k: 'escort', target: f.id }), q); this.ping(f, GOLD); }
     else if (m === 'patrol') { const b = this.w.map.nearestOpen(at); this.order((s) => ({ k: 'patrol', ax: s.x, az: s.z, bx: b.x, bz: b.z, leg: 1 }), q); this.ping(b, GOLD); }
@@ -639,7 +652,7 @@ export class Game {
           return { k:'dock', harbour:port.id, unload:true };
         });
         for (const p of ports) this.ping(p.dock,GOLD);
-        if (!ports.size) this.say('No friendly settlement can receive this cargo.', 'bad');
+        if (!ports.size) this.say(this.ships().some(s => s.cargo || s.freight) ? 'No friendly settlement can receive this cargo.' : 'No goods or ammunition aboard.', 'bad');
         else this.say(`Unload at ${[...ports].map(p => p.name).join(', ')} and wait.`);
         break;
       }
@@ -906,28 +919,44 @@ export class Game {
   }
   private crew(s: Ship[]) {
     const w = this.w, one = s.length === 1 ? s[0] : null, work = s.every((x) => civil(x.role)), avg = Math.round((s.reduce((a, x) => a + x.hull / x.maxHull, 0) / s.length) * 50) * 2, kinds = [...new Set(s.map((x) => x.role))], shot = this.shot();
-    const list = work ? ORDERS.filter((o) => o && ['hold', 'repair', 'escort'].includes(o[2])) : ORDERS.filter((o) => o && (o[0] !== 'ammo' || (w.has(1, 'sea') && s.some((x) => x.role === 'bomber' || x.role === 'flagship'))) && (o[1] !== 'ram' || s.some((x) => x.cls.ram)) && (o[1] !== 'board' || s.some((x) => x.cls.boarding >= 1)) && (o[0] !== 'shape' || s.length > 2));
-    const main = work ? '' : `<div class="acts2">${([['fight', 'F', 'Attack', 'Then click an enemy, a harbour or a place'], ['ram', 'R', 'Ram', 'Then click an enemy ship. Hits on the side do the most damage'], ['board', 'B', 'Board', 'Then click an enemy ship. Crew, experience and hull decide who wins']] as const).map(([v, k, l, t]) => `<button class="do ${this.mode === v ? 'on' : ''} ${v === 'ram' && !s.some((x) => x.cls.ram) ? 'no' : ''}" data-act="attack" data-v="${v}" data-tip="${t}"><span>${l}</span><kbd>${k}</kbd></button>`).join('')}</div>`;
-    const orders = list.filter((o) => !['fight', 'ram', 'board'].includes(o![1])).map((o) => { const [act, v, e, k, l, tip] = o!, on = act === 'mode' ? this.mode === v : act === 'ammo' && shot !== 'stone'; return `<button class="met ${on ? 'on' : ''}" data-act="${act}" data-v="${v}" data-tip="${act === 'shape' ? `${this.shape[0].toUpperCase() + this.shape.slice(1)} formation` : act === 'ammo' ? SHOT_NAME[shot] : l} (${k}). ${tip}">${em(act === 'ammo' && shot === 'quicklime' ? 'lime' : e)}</button>`; }).join('');
+    const mode = (art: 'move' | 'explore' | 'amber' | 'fish' | 'escort' | 'patrol', label: string, key = '') =>
+      tile(art,label,MODE_TEXT[art],'mode',art,key,this.mode === art);
     const found = (fort: boolean) => {
-      const c = w.settleCost(1, fort), active = this.mode === 'settle' && this.foundingFort === fort;
-      const needsHome = !w.harbours.some(h => h.faction === 1 && !h.outpost);
-      const tip = fort && needsHome ? 'Found one settlement first to support a fortress.' :
-        `Your ship stays at the new pier. ${fort ? 'Build on an explored coast. Bring weapons and ammunition.' : 'Local stores and a quay. Grow it into a town.'}`;
-      return `<button class="deal ${needsHome && fort ? 'no' : active || needsHome ? 'hint' : ''}" data-act="found" data-v="${fort ? 'fort' : 'town'}" data-tip="${tip}"><span>${fort ? 'Build fortress' : 'Found a settlement'}</span><span class="cost">${c.gold ? ic('coin') + c.gold : ''}${c.amber ? ic('amber') + c.amber : ''}</span></button>`;
+      const cost = w.settleCost(1,fort), needsHome = fort && !w.harbours.some(h => h.faction === 1 && !h.outpost);
+      const tip = needsHome ? 'Found a settlement first.' : `${words(cost)}. Keep the ship. ${fort ? 'Supply weapons and ammunition by sea.' : 'Build a quay with local stores.'}`;
+      return tile(fort ? 'fort' : 'town',fort ? 'Fortress' : 'Settle',tip,'found',fort ? 'fort' : 'town','',this.mode === 'settle' && this.foundingFort === fort,needsHome);
     };
+    const build = work && one && !one.grain ? found(false) + found(true) : '';
+    const loaded = s.some(q => !q.grain && (q.cargo || q.freight));
+    const receive = one && w.unloadPort(one);
+    const unload = tile('cargo','Unload',`End the route, deliver goods and ammo at ${receive ? receive.name : 'the nearest friendly settlement'} and wait. Weapons stay aboard.`,'unload','','',false,!loaded);
+    const tiles = [mode('move','Move'),tile('stop','Stop','Clear the route and hold position.','stop','','K')];
+    if (work && s.some(q => !q.grain)) {
+      tiles.push(unload,mode('explore','Scout'),mode('amber','Amber'),mode('fish','Fish'),build);
+    } else {
+      if (!work) {
+        tiles.push(tile('fight','Attack',MODE_TEXT.fight,'attack','fight','F',this.mode === 'fight'),
+          tile('board','Board',MODE_TEXT.board,'attack','board','B',this.mode === 'board'));
+        if (s.some(q => q.cls.ram)) tiles.push(tile('ram','Ram',MODE_TEXT.ram,'attack','ram','R',this.mode === 'ram'));
+        tiles.push(mode('patrol','Patrol','T'));
+        if (s.length > 2) tiles.push(tile('shape','Form',`Change formation. Now: ${this.shape}.`,'shape','','V'));
+        if (w.has(1,'sea') && s.some(q => q.role === 'bomber' || q.role === 'flagship'))
+          tiles.push(tile('ammo','Shot',`Cycle ammunition. Now: ${SHOT_NAME[shot]}.`,'ammo','','C',shot !== 'stone'));
+        if (loaded) tiles.push(unload);
+      }
+      tiles.push(mode('explore','Scout'));
+    }
+    tiles.push(tile('repair','Repair','Go to the nearest friendly dock.','repair','','X'),mode('escort','Escort','G'));
+    const orders = `<div class="commands">${tiles.join('')}</div>`;
     const conversion = one?.role === 'trader' && this.capital() && this.mode === 'settle' && !this.foundingFort ?
       `<button class="deal" data-act="found" data-v="convert">${this.convertMerchant ? 'Cancel conversion' : `Give up ${esc(one.name)} instead · save 100 ${w.passage ? 'amber' : 'gold'}`}</button>` : '';
-    const gear = work ? (one && !one.grain ? found(false) + found(true) + conversion : '') : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.gold} gold, ${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
+    const gear = work ? conversion : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.gold} gold, ${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
     const powers = !work && w.has(1, 'war') ? `<div class="grid four">${POWER_KEYS.map(([k, key]) => { const wait = Math.max(0, w.realms[1].ready[k] - w.time); return `<button class="met ${this.mode === k || w.realms[1].until[k] > w.time ? 'on' : ''} ${w.canCall(1, k) ? 'no' : ''}" data-act="power" data-v="${k}" data-tip="${POWERS[k].name} (${key}), ${POWERS[k].amber} amber. ${POWERS[k].blurb}">${wait ? `<b>${Math.ceil(wait)}</b>` : em(k)}</button>`; }).join('')}</div>` : '';
     const role = one ? `<p class="kind"><b>${one.cls.name}</b>${w.passage ? deepHull(one) ? ' · deep' : ' · shallow' : ''}<br>${purpose(one,!!w.passage)}</p>` : '';
     const portrait = kinds.length === 1 ? vessel(kinds[0]) : '';
     const burning = s.filter(q => q.burning > 0).length;
     const warning = burning ? `<small class="short">${one ? 'Burning' : `${burning} burning`}</small>` : '';
     const docked = one && !one.grain && dockedAt(w,one);
-    const loaded = s.some(q => !q.grain && (q.cargo || q.freight));
-    const receive = one && w.unloadPort(one);
-    const unloading = loaded ? `<button class="deal" data-act="unload" data-tip="End the route, unload goods and ammunition, then wait. Mounted weapons stay aboard.">Unload${receive ? ` at ${esc(receive.name)}` : ' at port'}</button>` : '';
     const cargo = one ? cargoPanel(w, one, this.cargoSize <= w.hold(one) ? this.cargoSize : 0, this.choosingPort === one.id) : '';
     if (one && docked && this.shipOrders !== one.id) {
       const arms = equipment(w,docked,one,this.loading === one.id);
@@ -935,12 +964,12 @@ export class Game {
       const tabs = arms && this.choosingPort !== one.id ? `<div class="pair">
         <button data-act="cargoTab" data-v="goods" class="${show ? '' : 'on'}">Goods & ammo</button>
         <button data-act="cargoTab" data-v="arms" class="${show ? 'on' : ''}">Arms ${one.machines?.length ?? 0}/${artillery.racks(one)}</button></div>` : '';
-      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header><p class="status">${this.status(one)}</p>${unloading}${work ? gear : ''}${tabs}${show && tabs ? arms : cargo}
+      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header><p class="status">${this.status(one)}</p>${build || loaded ? `<div class="commands">${build}${unload}</div>` : ''}${conversion}${tabs}${show && tabs ? arms : cargo}
         <div class="pair"><button data-act="shipOrders" data-id="${one.id}">Ship orders</button><button data-act="pane">Doctrines</button></div>`;
     }
     if (!docked) this.armsTab = this.shipOrders = undefined;
     const actions = docked && one ? `<button class="deal" data-act="shipOrders" data-id="${one.id}">Transfer cargo</button>` : cargo;
-    const details = one ? `<p class="status">${this.status(one)}</p>${unloading}${work ? gear : ''}${actions}${this.voyage(one)}${work ? this.cargo(one) :
+    const details = one ? `<p class="status">${this.status(one)}</p>${orders}${conversion}${actions}${this.voyage(one)}${work ? this.cargo(one) :
       `<p>Hull ${Math.ceil(one.hull)}/${one.maxHull} · crew ${Math.ceil(one.crew)}/${one.maxCrew}<br>Board ${w.strength(one).toFixed(1)} · ${one.kills} victories</p>`}` :
       `<div class="roll fleet">${s.map(q => {
         const status = this.status(q);
@@ -958,7 +987,7 @@ export class Game {
       <button class="more" data-act="aimcrew" data-v="${preferCrew ? 'hull' : 'crew'}" data-tip="Target crew: lighter shots, stone catapults hold fire.">${preferCrew ? 'Aiming at crew · target hull' : 'Target crew'}</button>`;
     const filters = kinds.length > 1 ? `<div class="grid kinds">${kinds.map(k =>
       `<button data-act="role" data-v="${k}" data-in="1" data-tip="Keep only the ${CLASSES[k].plural.toLowerCase()}">${vessel(k)}<b>${s.filter(x => x.role === k).length}</b></button>`).join('')}</div>` : '';
-    return `<header>${portrait}<h3>${one ? esc(one.name) : `${s.length} ships`}${warning}</h3></header>${role}${one ? '' : unloading}${details}${w.passage ? plan(w.passage, s) : ''}${filters}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${main}${policy}<div class="grid four">${orders}</div><div class="pair"><button data-act="stop">Stop · K</button><button data-act="mode" data-v="explore" data-tip="Click or drag over water. Return on contact.">Scout area</button></div>${work ? '' : gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
+    return `<header>${portrait}<h3>${one ? esc(one.name) : `${s.length} ships`}${warning}</h3></header>${role}${one ? '' : orders}${details}${w.passage ? plan(w.passage, s) : ''}${filters}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${policy}${work ? '' : gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
   }
   private voyage(s: Ship) {
     if (s.grain || !civil(s.role) || dockedAt(this.w,s)) return '';
@@ -996,7 +1025,7 @@ export class Game {
     }
     if (h === w.passage?.fort && h.faction === 2) return `<header><h3>${h.name}</h3></header><p>${w.passage.armed ? 'Break both weapons to open the route.' : 'Disarmed'}</p>${w.passage.mounts.map(m => `<p>${m.name} · ${m.hp > 0 ? `${Math.ceil(m.hp)} HP · range ${m.weapon.min}–${m.weapon.range}` : 'broken'}</p>`).join('')}`;
     if (h.faction !== 1) return `<header><h3>${h.name}</h3></header><p>${FACTIONS[h.faction].name}. ${h.faction ? '' : 'Trade with it, or take it.'}</p><span class="groove" data-tip="Walls"><i style="width:${Math.round((h.hp / h.maxHp) * 100)}%"></i></span><p>Garrison of ${Math.ceil(h.garrison)}</p>`;
-    const words = (c: Partial<Price> & { fish?: number }) => [c.gold && `${c.gold} gold`, c.amber && `${c.amber} amber`, c.fish && `${c.fish} fish`].filter(Boolean).join(', '), done = (v: number) => `<span class="groove"><i style="width:${Math.round(v * 50) * 2}%"></i></span>`;
+    const done = (v: number) => `<span class="groove"><i style="width:${Math.round(v * 50) * 2}%"></i></span>`;
     /** The price as it is printed on a button. What you cannot afford is red. */
     const cost = (c: Partial<Price> & { fish?: number }, funds: Price = r) => `<span class="cost">${c.gold ? `<i class="${funds.gold < c.gold ? 'red' : ''}">${ic('coin')}${c.gold}</i>` : ''}${c.amber ? `<i class="${funds.amber < c.amber ? 'red' : ''}">${ic('amber')}${c.amber}</i>` : ''}${c.fish ? `<i class="${r.fish < c.fish ? 'red' : ''}">${ic('jar')}${c.fish}</i>` : ''}</span>`;
     const cell = (act: string, v: string, pic: string, tip: string, o: { no?: string | null; cls?: string; extra?: string; name?: string; cost?: Partial<Price> | null } = {}) => `<button class="cell ${o.no ? 'no' : ''} ${o.cls ?? ''}" data-act="${act}" data-v="${v}" data-tip="${esc(tip)}">${pic}${o.extra ?? ''}${o.name ? `<small>${o.name}</small>` : ''}${o.cost && !o.no?.startsWith('Needs a') ? cost(o.cost, act === 'upgrade' ? w.buildingFunds(h) : r) : ''}</button>`;
@@ -1264,7 +1293,7 @@ export class Game {
       g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
       g.strokeStyle = GOLD; g.lineWidth = 1.5; g.stroke();
     }
-    if (this.sel.size && !this.mode && this.view.at.d < 330 && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if (b.fish > 0 && w.known(1, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
+    if (this.sel.size && ((!this.mode && this.view.at.d < 330) || this.mode === 'fish' || this.mode === 'amber') && this.ships().some((s) => civil(s.role))) for (const b of w.shoals) if ((!this.mode || this.mode === b.kind) && b.fish > 0 && w.known(1, b) && this.aim?.at !== b) circle(b, b.kind === 'amber' ? 12 : b.r, 'rgba(255,240,200,.5)', '', [5, 9]);
     if (this.aim) {
       const a = this.aim, col = a.foe ? '#ff8a66' : '#ffe2a6';
       if (!a.hull && a.r) {

@@ -69,6 +69,38 @@
 #ctx p, #ctx p.status { margin: 5px 0; line-height: 18px; }
 #ctx p.kind { margin: 5px 0; }
 #ctx .grid, .acts2 { gap: 4px; }
+#ctx .commands {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 4px;
+  margin: 7px 0;
+}
+#ctx .command {
+  position: relative;
+  padding: 2px;
+  text-align: center;
+  color: #eee3ce;
+  background: #221e1c;
+  box-shadow: var(--lip);
+  font: 600 12px/16px Georgia, serif;
+}
+#ctx .command i {
+  display: block;
+  aspect-ratio: 1;
+  background: url(./actions.webp) 0 0/400% 400%;
+  box-shadow: inset 0 0 4px 1px #120b07aa;
+}
+#ctx .command kbd {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font: bold 10px/14px system-ui;
+  padding: 0 3px;
+  background: #13100dc9;
+  color: #ead7b6;
+}
+#ctx .command.no i { filter: saturate(.3) brightness(.65); }
+#ctx .command:hover, #ctx .command.on { outline: 2px solid #ecca88; outline-offset: -1px; }
 #commands :is(.deal, .go, .pair button, .policy button, .freight button, .gear button, .do, .cell, .four .met, .kinds button, .sail) {
   background: var(--metal);
   box-shadow: var(--lip);
