@@ -50,9 +50,11 @@ export class World {
   events: SimEvent[] = [];
   brain: (() => void) | null = null;
   onTick: (() => void) | null = null;
+  /** Local player faction (defaults to 1 in single-player; 2 for P2P guest). */
+  me: FactionId = 1;
   /** Sandbox: the player sees the whole map. */
   revealed = false;
-  over: { won: boolean; text: string } | null = null;
+  over: { won: boolean; text: string; winner?: FactionId } | null = null;
   private nextId = 1;
   private windGoal = { dir: 0.7, strength: 0.6 };
   private names: Record<number, number> = {};
@@ -448,14 +450,14 @@ export class World {
   private updateVision() {
     for (const f of [1, 2, 3, 4] as FactionId[]) {
       const r = this.realms[f];
-      if (f === 1 && this.revealed) { r.visible.fill(1); r.explored.fill(1); continue; }
+      if (f === this.me && this.revealed) { r.visible.fill(1); r.explored.fill(1); continue; }
       const sage = this.has(f, 'school') > 0, before = this.shoals.filter((s) => this.known(f, s));
       r.visible.fill(0);
       const reveal = (x: number, z: number, rad: number) => {
         const c = (x + HALF) / VCELL, d = (z + HALF) / VCELL, q = rad / VCELL;
         for (let j = Math.max(0, Math.floor(d - q)); j <= Math.min(VIS - 1, d + q); j++)
           for (let i = Math.max(0, Math.floor(c - q)); i <= Math.min(VIS - 1, c + q); i++)
-            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; if (f === 1) this.seen[k] = this.time; }
+            if ((i + 0.5 - c) ** 2 + (j + 0.5 - d) ** 2 <= q * q) { const k = j * VIS + i; r.visible[k] = 1; r.explored[k] = 1; if (f === this.me) this.seen[k] = this.time; }
       };
       for (const s of this.ships) if (s.alive && s.faction === f) reveal(s.x, s.z, s.cls.vision * (sage ? 1.25 : 1));
       for (const h of this.harbours) if (h.faction === f) reveal(h.x, h.z, 125);

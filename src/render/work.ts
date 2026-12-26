@@ -29,7 +29,7 @@ export class Work {
 
   /** The ship on the slip: keel and ribs first, then planks from the keel up, then mast and sail. */
   build(w: World, h: Harbour, t: number, chips: (x: number, y: number, z: number) => void) {
-    const job = w.visible(1, h.x, h.z) ? h.queue[0] : undefined; let v = this.sites.get(h.id);
+    const job = w.visible(w.me, h.x, h.z) ? h.queue[0] : undefined; let v = this.sites.get(h.id);
     if (v && v.job !== job) { v.ship.dispose(); v.frame.removeFromParent(); v.props.removeFromParent(); v.frame.geometry.dispose(); v.props.geometry.dispose(); this.sites.delete(h.id); v = undefined; }
     if (!job) return; if (!v) { v = this.lay(w, h, job.cls); v.job = job; this.sites.set(h.id, v); }
     const u = clamp(1 - job.t / CLASSES[job.cls].time, 0, 1), { at, L } = v;
@@ -97,7 +97,7 @@ export class Shoals {
     this.mesh = new THREE.InstancedMesh(k.build(), tint(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.35 }), { key: 'fish' }), 420); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0;
   }
   update(w: World, t: number, wave: (x: number, z: number) => number, splash: (x: number, z: number) => void) {
-    let n = 0; for (const b of w.shoals) { if (b.kind !== 'fish' || !b.fish || !w.known(1, b)) continue; const all = Math.ceil(34 * clamp(b.fish / b.capacity, 0.1, 1));
+    let n = 0; for (const b of w.shoals) { if (b.kind !== 'fish' || !b.fish || !w.known(w.me, b)) continue; const all = Math.ceil(34 * clamp(b.fish / b.capacity, 0.1, 1));
       for (let i = 0; i < all && n < 420; i++) { const ring = 3.5 + ((i * 7.3) % 13), dir = i % 9 === 0 ? -1 : 1, a = i * 2.4 + (t * dir * 2.6) / ring, x = b.x + Math.sin(a) * ring, z = b.z + Math.cos(a) * ring, k = (t * 0.22 + i * 0.137) % 1, leap = i % 3 === 0 && k < 0.2 ? Math.sin((k / 0.2) * Math.PI) : 0, tilt = leap ? -Math.cos((k / 0.2) * Math.PI) * 0.9 : 0;
         if (w.map.h(x,z) >= 0) continue;
         if (leap && (k < 0.012 || k > 0.19) && Math.random() < 0.3) splash(x, z);

@@ -155,7 +155,7 @@ export class View {
   heightOf(id: number) { return this.ships.get(id)?.root.position.y ?? 0; }
 
   event(e: SimEvent) {
-    const see = (x: number, z: number) => this.w.visible(1, x, z), fx = this.fx, near = (x: number, z: number, p: number) => { const d = Math.hypot(x - this.at.x, z - this.at.z); this.shake = Math.min(1.6, this.shake + p * clamp(1 - d / 220, 0, 1) * clamp(130 / this.at.d, 0, 1.4)); };
+    const see = (x: number, z: number) => this.w.visible(this.w.me, x, z), fx = this.fx, near = (x: number, z: number, p: number) => { const d = Math.hypot(x - this.at.x, z - this.at.z); this.shake = Math.min(1.6, this.shake + p * clamp(1 - d / 220, 0, 1) * clamp(130 / this.at.d, 0, 1.4)); };
     const R = Math.random;
     if (e.k === 'shot' && see(e.x, e.z)) {
       const v = [...this.ships.values()].find((q) => Math.hypot(q.ship.x - e.x, q.ship.z - e.z) < 0.01);
@@ -179,7 +179,7 @@ export class View {
       else for (const s of this.w.fleet(e.faction)) { if (e.what === 'mending' && Math.hypot(s.x - e.x, s.z - e.z) > 55) continue; for (let i = 0; i < 18; i++) { const q = R() * 6.3; fx.add(s.x + Math.sin(q) * s.cls.length * 0.4, 1, s.z + Math.cos(q) * s.cls.length * 0.4, { vy: 3 + R() * 6, life: 1.2 + R(), s0: 0.9, s1: 0.2, r: own[0], g: own[1], b: own[2], add: 1, kind: 2 }); } }
     }
     if (e.k === 'built') { const s = this.w.get(e.ship), h = this.w.harbours[e.harbour]; if (s) { const p = slipway(h, s.role, s.cls.length); if (Math.hypot(p.x - s.x, p.z - s.z) < 40) this.launches.set(s.id, { x: p.x - s.x, z: p.z - s.z, t: 0 }); if (see(s.x, s.z)) fx.splash(s.x, s.z, 1.2); } }
-    if (e.k === 'treasure' && e.faction === 1) for (let i = 0; i < 26; i++) fx.add(e.x, 1, e.z, { vx: (R() - 0.5) * 7, vy: 5 + R() * 7, vz: (R() - 0.5) * 7, life: 1 + R(), s0: 0.5, s1: 0.2, r: 7, g: 4.6, b: 1, add: 1, kind: 2, grav: 9 });
+    if (e.k === 'treasure' && e.faction === this.w.me) for (let i = 0; i < 26; i++) fx.add(e.x, 1, e.z, { vx: (R() - 0.5) * 7, vy: 5 + R() * 7, vz: (R() - 0.5) * 7, life: 1 + R(), s0: 0.5, s1: 0.2, r: 7, g: 4.6, b: 1, add: 1, kind: 2, grav: 9 });
   }
 
   /** `a` is how far we are between two simulation ticks; `dt` is game time, `real` is wall time. */
@@ -230,12 +230,12 @@ export class View {
       // A new ship runs down the slip and into the water.
       let ox = 0, oz = 0; const go = this.launches.get(s.id); if (go) { go.t += dt / 2.6; const u = 1 - Math.min(1, go.t) ** 2; ox = go.x * u; oz = go.z * u; if (go.t >= 1) { this.launches.delete(s.id); fx.splash(s.x, s.z, 1.1); } }
       const x = lerp(s.px, s.x, a) + ox, z = lerp(s.pz, s.z, a) + oz, h = s.ph + wrap(s.h - s.ph) * a, L = s.cls.length, sx = Math.sin(h), sz = Math.cos(h);
-      const shown = s.role === 'monster' ? w.visible(1, s.x, s.z) : w.sees(1, s); v.root.visible = shown;
+      const shown = s.role === 'monster' ? w.visible(w.me, s.x, s.z) : w.sees(w.me, s); v.root.visible = shown;
       if (!shown) continue;
       const hy = env.wave(x, z), bow = env.wave(x + sx * L * 0.35, z + sz * L * 0.35), st = env.wave(x - sx * L * 0.35, z - sz * L * 0.35), pt = env.wave(x + sz * 2.5, z - sx * 2.5), sb = env.wave(x - sz * 2.5, z + sx * 2.5);
       const hp = s.hull / s.maxHull;
       if (s.role === 'monster') {
-        const up = s.alive && w.sees(1, s) ? 1 : 0; v.rise += (up - v.rise) * (1 - Math.exp(-dt * 1.8)); v.thrash.value = v.rise;
+        const up = s.alive && w.sees(w.me, s) ? 1 : 0; v.rise += (up - v.rise) * (1 - Math.exp(-dt * 1.8)); v.thrash.value = v.rise;
         v.root.position.set(x, hy - 30 * (1 - v.rise) + (s.alive ? 0 : -(w.time - s.sinkAt) * 3), z); v.root.rotation.y = h;
         if (R() < dt * (4 + v.rise * 30)) { const q = R() * 6.3; fx.splash(x + Math.sin(q) * 9, z + Math.cos(q) * 9, 0.4 + v.rise * 0.4); this.wake.stamp(x, z, 0, 26, 26, 0.75); }
         continue;
@@ -296,7 +296,7 @@ export class View {
     let ns = 0, na = 0; const R = Math.random, dir = new THREE.Vector3(), Zp = new THREE.Vector3(0, 0, 1);
     for (const p of this.w.projectiles) {
       const u = clamp((p.t + (a - 1) * 0.05) / p.dur, 0, 1), x = lerp(p.x0, p.x1, u), z = lerp(p.z0, p.z1, u), y = p.y0 * (1 - u) + 1.5 * u + p.apex * 4 * u * (1 - u);
-      if (!this.w.visible(1, x, z)) continue;
+      if (!this.w.visible(this.w.me, x, z)) continue;
       if (p.kind === 'stone' || p.kind === 'fire' || p.kind === 'lime') {
         if (ns < 256) this.stones.setMatrixAt(ns++, this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(new THREE.Euler(p.t * 6, p.t * 4, 0)), this.s.set(1.1, 1.1, 1.1)));
         if (p.kind === 'fire') { fires.push({ x, y, z, p: 0.8 }); if (dt > 0) for (let i = 0; i < 2; i++) fx1(this.fx, x, y, z, R); } else if (p.kind === 'lime') { if (dt > 0) this.fx.add(x, y, z, { life: 1.3, s0: 0.8, s1: 3, r: 1.5, g: 1.55, b: 1.35, a: 0.4 }); } else if (R() < dt * 16) this.fx.add(x, y, z, { life: 0.7, s0: 0.7, s1: 1.8, r: 0.7, g: 0.7, b: 0.7, a: 0.14 });
@@ -322,8 +322,8 @@ export class View {
         t.g = makeHarbour(this.env, this.w.map, h, ruined); t.key = key; this.scene.add(t.g);
       }
       t.g.traverse((o) => { if (o.userData.flag) o.rotation.y = this.w.wind.dir - h.dir - Math.PI / 2; });
-      const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(1, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
-      if (!this.w.visible(1, h.x, h.z)) return;
+      const bc = t.g.userData.beacon as THREE.Vector3 | undefined; if (bc && this.w.visible(this.w.me, h.x, h.z)) { if (this.env.def.fire > 0.5) fires.push({ x: bc.x, y: bc.y, z: bc.z, p: 1 }); if (Math.random() < dt * 22) this.fx.flame(bc.x, bc.y, bc.z, 0.75); }
+      if (!this.w.visible(this.w.me, h.x, h.z)) return;
       const hp = h.hp / h.maxHp;
       if (hp < 0.6) { const n = Math.ceil((0.65 - hp) * 6); for (let q = 0; q < n; q++) { const a = q * 2.1 + i, x = h.x + Math.sin(a) * 13 - Math.sin(h.dir) * 14, z = h.z + Math.cos(a) * 13 - Math.cos(h.dir) * 14, y = this.w.map.h(x, z) + 4; if (Math.random() < dt * 22) this.fx.flame(x + Math.random() * 2, y, z, 1.7); if (Math.random() < dt * 5) this.fx.smoke(x, y + 3, z, 1.9, 0.07, 0.6); if (q < 2) fires.push({ x, y: y + 3, z, p: 1.6 }); } }
       else if (Math.random() < dt * 1.4) this.fx.smoke(h.x - Math.sin(h.dir) * 24, this.w.map.h(h.x - Math.sin(h.dir) * 24, h.z - Math.cos(h.dir) * 24) + 6, h.z - Math.cos(h.dir) * 24, 0.35, 0.6, 0.25);
@@ -331,10 +331,10 @@ export class View {
   }
   private stepProps() {
     const { w, env, t } = this; let n = 0;
-    for (const c of w.treasures) if (n < 128 && w.visible(1, c.x, c.z)) this.chests.setMatrixAt(n++, this.m.compose(this.p.set(c.x, env.wave(c.x, c.z) + 0.2, c.z), this.q.setFromEuler(new THREE.Euler(Math.sin(t + c.id) * 0.2, c.id + t * 0.2, Math.cos(t * 1.2) * 0.2)), this.s.set(1.5, 1.5, 1.5)));
+    for (const c of w.treasures) if (n < 128 && w.visible(w.me, c.x, c.z)) this.chests.setMatrixAt(n++, this.m.compose(this.p.set(c.x, env.wave(c.x, c.z) + 0.2, c.z), this.q.setFromEuler(new THREE.Euler(Math.sin(t + c.id) * 0.2, c.id + t * 0.2, Math.cos(t * 1.2) * 0.2)), this.s.set(1.5, 1.5, 1.5)));
     this.chests.count = n; this.chests.instanceMatrix.needsUpdate = true; n = 0;
     for (const s of w.shoals) {
-      if (s.kind !== 'fish' || !s.fish || !w.visible(1, s.x, s.z)) continue;
+      if (s.kind !== 'fish' || !s.fish || !w.visible(w.me, s.x, s.z)) continue;
       for (let i = 0; i < 4 && n < 60; i++) {
         const phase = s.id * 1.83 + i * 2.4, a = t * (.21 + i * .022) + phase;
         const r = 12 + i * 2 + Math.sin(a * .52) * 4, y = 7 + i * 1.6 + Math.sin(t * .54 + phase) * 1.7;
@@ -344,7 +344,7 @@ export class View {
     }
     this.fish.update(w, t, (x, z) => env.wave(x, z), (x, z) => { this.fx.splash(x, z, 0.14); this.wake.stamp(x, z, 0, 2.6, 2.6, 0.45); });
     this.lumps.count = 0;
-    for (const s of w.shoals) if (s.kind === 'amber' && s.fish > 0 && w.known(1,s)) {
+    for (const s of w.shoals) if (s.kind === 'amber' && s.fish > 0 && w.known(w.me,s)) {
       const count = Math.min(this.lumps.instanceMatrix.count - this.lumps.count, Math.ceil(256 * Math.min(1,s.fish / s.capacity)));
       for (let i = 0; i < count; i++) {
         const q = i * 2.4, r = Math.sqrt(i) * 0.53 * (0.82 + 0.17 * Math.sin(i * 4));

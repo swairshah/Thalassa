@@ -21,12 +21,12 @@ export function chartSites(g: CanvasRenderingContext2D, w: World, pos: (v: numbe
   for (const h of w.harbours) if (charted(h)) mark(h.x, h.z, tower, FACTIONS[h.faction].css, lintel);
   const amber = new Path2D('M1 -8L6 -2L3 6H-4L-6 -1Z'), facet = new Path2D('M1 -8L-1 0L-4 6L-6 -1Z');
   const fish = new Path2D('M-9 0Q-4 -8 4 -1L8 -4V4L4 1Q-4 8 -9 0Z'), fin = new Path2D('M-8 0Q-4 -7 4 -1Z');
-  for (const b of w.shoals) if (b.fish && w.known(1, b)) {
+  for (const b of w.shoals) if (b.fish && w.known(w.me, b)) {
     if (b.kind === 'amber') mark(b.x, b.z, amber, '#f49627', facet);
     else mark(b.x, b.z, fish, '#82b4bc', fin);
   }
   const gem = new Path2D('M0 -5L5 0L0 5L-5 0Z'), glint = new Path2D('M0 -5V5L-5 0Z');
-  for (const q of w.treasures) if (w.visible(1, q.x, q.z)) mark(q.x, q.z, gem, '#ffd363', glint);
+  for (const q of w.treasures) if (w.visible(w.me, q.x, q.z)) mark(q.x, q.z, gem, '#ffd363', glint);
   g.restore();
 }
 
