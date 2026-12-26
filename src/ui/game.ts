@@ -204,7 +204,7 @@ export class Game {
       case 'founded': this.chart = this.survey(); if (e.faction === 1) { const h = this.w.harbours[e.harbour]; this.say(`${h.name} founded`, 'good'); this.audio.play('horn', 0.8); this.sel.clear(); this.port = h.id; this.site = this.foe = this.bed = null; this.tab = 'buildings'; } break;
       case 'alarm': {
         if (e.interception && this.pauseOnContact) this.paused = true;
-        this.warn(e.text, e, e.ship, e.interception); this.ping(e, RED);
+        this.warn(e.text, e, e.ship, e.interception, e.fort); this.ping(e, RED);
         this.alarm = { x: e.x, z: e.z, until: performance.now() + 12000 }; this.audio.play('danger'); break;
       }
       case 'fitted': if (e.faction === 1) this.floats.push({ x: e.x, z: e.z, text: `${GEAR[e.what].name} fitted`, c: '#ffe2a6', t: 0 }); break;
@@ -237,9 +237,9 @@ export class Game {
       this.audio.play('hammer', (1-closest/205)*clamp(200/at.d,.32,1),clamp(pan,-.9,.9));
     }
   }
-  private alert: { text: string; at: Vec; ship?: number; foes: Ship[]; until: number; interception?: boolean } | null = null; private quiet = 0;
+  private alert: { text: string; at: Vec; ship?: number; foes: Ship[]; until: number; interception?: boolean; fort?: number } | null = null; private quiet = 0;
   /** Trouble stays under the bar until it is dealt with or old. Clicking it goes there with your warships in hand. */
-  private warn(text: string, at: Vec, ship?: number, interception = false) { this.alert = { text, at: { x: at.x, z: at.z }, ship, interception, foes: this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && dist(q, at) < 220), until: this.w.time + 30 }; }
+  private warn(text: string, at: Vec, ship?: number, interception = false, fort?: number) { this.alert = { text, at: { x: at.x, z: at.z }, ship, interception, fort, foes: fort !== undefined ? [] : this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && dist(q, at) < 220), until: this.w.time + 30 }; }
   private struck(id: number) {
     const s = this.w.byId.get(id);
     if (s?.faction !== 1 || !this.playing) return;
@@ -263,7 +263,14 @@ export class Game {
   private answer() {
     if (this.w.passage?.grain.some(s => s.id === this.view.follow)) this.convoyDetour = true;
     this.view.follow = null;
-    const a = this.alert; if (!a) return; this.alert = null; const own = a.ship ? this.w.get(a.ship) : undefined, at = own?.alive ? own : a.at, foe = this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && this.w.visible(1, q.x, q.z)).sort((p, q) => dist(p, at) - dist(q, at))[0], to = foe && dist(foe, at) < 260 ? foe : at;
+    const a = this.alert; if (!a) return; this.alert = null;
+    if (a.fort !== undefined) {
+      const h = this.w.harbours.find(h => h.faction === 1 && h.plots.some(p => p.id === a.fort));
+      this.view.look(a.at.x,a.at.z,140);
+      if (h) { this.setMode(null); this.visit(h,a.fort); }
+      return;
+    }
+    const own = a.ship ? this.w.get(a.ship) : undefined, at = own?.alive ? own : a.at, foe = this.w.ships.filter((q) => q.alive && this.w.hostile(1, q.faction) && this.w.visible(1, q.x, q.z)).sort((p, q) => dist(p, at) - dist(q, at))[0], to = foe && dist(foe, at) < 260 ? foe : at;
     this.port = null;
     this.sel = new Set(this.w.fleet(1).filter(q => !civil(q.role) && dist(q, to) < (this.w.passage ? 180 : 320)).map(q => q.id));
     this.view.look(to.x, to.z, this.w.passage ? 280 : 170); this.foe = null;

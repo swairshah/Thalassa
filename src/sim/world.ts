@@ -1000,7 +1000,7 @@ export class World {
       h.reload = gun.reload;
       h.shot--;
       if (!h.shot || h.shot === magazine(h) / 4) this.emit({ k:'alarm',
-        text:`${h.name} · ${h.shot ? `${h.shot} shots left` : 'out of ammunition'}. Send supplies.`, x:h.x,z:h.z });
+        text:`${h.name} · ${h.shot ? `${h.shot} shots left` : 'out of ammunition'}. Send supplies.`, x:p.x,z:p.z,fort:p.id });
       const flight = nearest / gun.speed;
       this.launch(p,gun.kind as Projectile['kind'],h.faction,-1-h.id,14,
         best.x + Math.sin(best.h)*best.speed*flight, best.z + Math.cos(best.h)*best.speed*flight,gun,best.id,1);

@@ -226,7 +226,7 @@ export type SimEvent =
   | { k: 'built'; ship: number; harbour: number; faction: FactionId }
   | { k: 'founded'; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'fitted'; ship: number; what: Gear; faction: FactionId; x: number; z: number }
-  | { k: 'alarm'; text: string; x: number; z: number; interception?: boolean; ship?: number }
+  | { k: 'alarm'; text: string; x: number; z: number; interception?: boolean; ship?: number; fort?: number }
   | { k: 'moored'; ship: number; harbour: number; faction: FactionId; x: number; z: number }
   | { k: 'upgraded'; harbour: number; what: string }
   | { k: 'found'; shoal: number; what: 'fish' | 'amber'; x: number; z: number; faction: FactionId }
