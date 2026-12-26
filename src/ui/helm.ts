@@ -108,6 +108,13 @@ export function chartMarkers(w: World, selected: ReadonlySet<number>, size: numb
   return ships.map(({ s, x, y, dx, dy }) => ({ s, x: fit(x, dx), y: fit(y, dy) }));
 }
 
+export function chartTarget(w: World, selected: ReadonlySet<number>, size: number, x: number, y: number) {
+  const hit = chartMarkers(w, selected, size).findLast(m =>
+    m.s.role === 'monster' ? Math.hypot(x - m.x, y - m.y) <= 9
+      : Math.abs(x - m.x) <= 11 && Math.abs(y - m.y) <= 9);
+  return hit ? { x: hit.s.x, z: hit.s.z } : { x: x * WORLD / size - HALF, z: y * WORLD / size - HALF };
+}
+
 export function chartShips(g: CanvasRenderingContext2D, w: World, selected: ReadonlySet<number>) {
   for (const { s, x, y } of chartMarkers(w, selected, g.canvas.width)) {
     g.save();

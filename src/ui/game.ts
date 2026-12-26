@@ -16,7 +16,7 @@ import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, t
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { slipway } from '../sim/berths';
 import { View } from '../render/view';
-import { compass, chartFog, chartShips, vessel } from './helm';
+import { compass, chartFog, chartShips, chartTarget, vessel } from './helm';
 import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
 import { API, makeEditor, TEMPLATE } from './editor';
@@ -313,7 +313,14 @@ export class Game {
     ui.addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.dataset.change === 'open') this.openEditor(t.value); if (t.dataset.change === 'mind') { this.rt.assignments = this.rt.assignments.filter((a) => a.faction !== 2 || a.system); if (t.value) this.rt.assign(t.value, { faction: 2 }); t.blur(); } });
     this.quill.addEventListener('blur', () => $('quill').classList.add('hide'));
     ui.addEventListener('submit', (e) => { e.preventDefault(); const i = this.quill; this.quick(i.value); if (!i.classList.contains('bad')) { i.value = ''; i.blur(); } });
-    const mm = $('map').querySelector('canvas')!, go = (e: PointerEvent) => { const r = mm.getBoundingClientRect(), p = { x: ((e.clientX - r.left) / r.width) * WORLD - HALF, z: ((e.clientY - r.top) / r.height) * WORLD - HALF }; if (e.buttons & 2) { if (e.type === 'pointerdown') this.smart(p, -1, -1, null, e.shiftKey); } else if (e.buttons & 1) { this.view.follow = null; this.view.look(p.x, p.z); } };
+    const mm = $('map').querySelector('canvas')!, go = (e: PointerEvent) => {
+      if (!(e.buttons & 3) || this.lift) return;
+      const r = mm.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+      const p = e.type === 'pointerdown' ? chartTarget(this.w, this.sel, mm.width, u * mm.width, v * mm.height)
+        : { x: u * WORLD - HALF, z: v * WORLD - HALF };
+      if (e.buttons & 2) { if (e.type === 'pointerdown') this.smart(p, -1, -1, null, e.shiftKey); }
+      else { this.view.follow = null; this.view.look(p.x, p.z); }
+    };
     mm.addEventListener('pointerdown', go); mm.addEventListener('pointermove', go);
   }
   private key(e: KeyboardEvent) {
