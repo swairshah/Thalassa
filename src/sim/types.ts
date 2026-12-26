@@ -88,6 +88,8 @@ export interface Ship {
   x: number; z: number; h: number; speed: number;
   px: number; pz: number; ph: number;
   throttle: number;
+  turnRate?: number;
+  landing?: Vec & { bed: number };
   hull: number; maxHull: number;
   crew: number; maxCrew: number;
   stamina: number;

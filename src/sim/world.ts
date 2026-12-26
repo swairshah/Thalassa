@@ -468,10 +468,27 @@ export class World {
     return { h: angTo(s, wp), d: s.path.length > 1 ? dist(s, wp) + 50 : dist(s, wp) };
   }
 
+  /** Keep a separate approach for each crew working the same beach. */
+  private amberLanding(s: Ship, bed: Shoal) {
+    if (s.landing?.bed === bed.id && !this.map.isBlocked(s.landing.x,s.landing.z)) return s.landing;
+    const centre = this.map.nearestOpen(bed), a = angTo(bed,centre);
+    const taken = this.ships.filter(o => o !== s && o.alive && o.landing?.bed === bed.id);
+    let best = centre, clearance = -Infinity;
+    for (const offset of [0, -9, 9, -15, 15]) {
+      const p = this.map.nearestOpen({x:centre.x+offset*Math.cos(a),z:centre.z-offset*Math.sin(a)});
+      if (dist(p,centre) > 16 || !this.map.clear(centre,p)) continue;
+      const gap = taken.reduce((n,o) => Math.min(n,dist(o.landing!,p)),Infinity);
+      if (gap > clearance) { clearance = gap; best = p; }
+      if (gap >= 8) break;
+    }
+    return s.landing = {...best,bed:bed.id};
+  }
+
   private stepShip(s: Ship) {
     const c = s.cls;
     const helm = s.helm?.v ?? HOLD;
-    if (s.berth && !s.grapple && this.tie(s)) { this.after(s); return; }
+    if (helm.k !== 'fish') delete s.landing;
+    if (s.berth && !s.grapple && this.tie(s)) { s.turnRate = 0; this.after(s); return; }
     let want = s.h, thr = 0, ignore = 0;
     const go = (p: Vec, arrive = 5) => {
       const n = this.nav(s, p);
@@ -571,7 +588,7 @@ export class World {
         const f = this.shoals.find((q) => q.id === helm.shoal);
         if (!f || s.grain || !civil(s.role) || space(this, s, f.kind) <= 0) break;
         // Fish are at sea. Amber is on the beach, so the boat lands and its crew digs.
-        const spot = f.kind === 'amber' ? this.map.nearestOpen(f) : f, near = f.kind === 'amber' ? 7 : f.r * 0.8;
+        const spot = f.kind === 'amber' ? this.amberLanding(s,f) : f, near = f.kind === 'amber' ? 7 : f.r * 0.8;
         if (dist(s, spot) > near) go(spot, near * 0.75);
         else {
           if (f.kind === 'amber') { want = angTo(s, f); thr = 0; } else { want = s.h + 0.5; thr = 0.12; }
@@ -650,7 +667,13 @@ export class World {
     s.speed += clamp(target - s.speed, -c.accel * 1.3 * DT, c.accel * (s.sprinting ? 2 : 1) * DT);
     if (engagedMelee) s.speed *= 0.9;
     const rate = turning ? c.turn : c.turn * (0.4 + 0.6 * clamp(s.speed / (c.speed * 0.5), 0, 1)) * (thr > 0 ? 1 : 0.15);
-    if (!s.grapple) s.h = wrap(s.h + clamp(err * 1.8, -rate, rate) * DT);
+    // Avoidance can switch sides on consecutive ticks in a queue. Ease the helm through neutral.
+    const turn = clamp(err * 1.8, -rate, rate);
+    if (helm.k === 'fish' || helm.k === 'dock') {
+      const previous = s.turnRate ?? 0, change = c.turn * DT * 5;
+      s.turnRate = previous + clamp(turn - previous, -change, change);
+    } else s.turnRate = undefined;
+    if (!s.grapple) s.h = wrap(s.h + (s.turnRate ?? turn) * DT);
     const nx = s.x + Math.sin(s.h) * s.speed * DT, nz = s.z + Math.cos(s.h) * s.speed * DT;
     if (this.passage && deepHull(s) && shallow(nx, nz)) { s.speed = 0; s.pathAt = -99; }
     else if (!this.map.isBlocked(nx, nz)) { s.x = nx; s.z = nz; s.stuck = Math.max(0, s.stuck - DT); }
@@ -870,7 +893,8 @@ export class World {
       }
       if (best >= 0) continue;
       if (this.hostile(a.faction, b.faction)) { this.tryRam(a, b); this.tryRam(b, a); }
-      const m = Math.hypot(ox, oz) || 1, push = -best * 0.35;
+      const m = Math.hypot(ox, oz) || 1;
+      const push = a.faction === b.faction ? Math.min(-best * .35, 2.5 * DT) : -best * .35;
       const fixed = (s: Ship) => !!s.berth?.stage || (s.speed < 0.1 && !s.throttle && a.faction === b.faction);
       const ma = fixed(a) && !fixed(b) ? 1 : fixed(b) && !fixed(a) ? 0 : a.maxHull / (a.maxHull + b.maxHull);
       const shove = (s: Ship, x: number, z: number) => { if (!(s.berth && s.berth.stage) && s.way.free <= this.time && !this.map.isBlocked(s.x + x, s.z + z)) { s.x += x; s.z += z; } };
