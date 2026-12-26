@@ -29,6 +29,20 @@ describe('jobs given by hand', () => {
     for (let i=0;i<300;i++) w.step();
     expect(s.orders).toEqual([{ k:'hold' }]);
   });
+  test('unloading skips the source of trade goods even when already tied up there', () => {
+    const { w, home } = start(), s = w.spawn('trader',1,home.dock);
+    s.cargo = { kind:'trade', amount:1 };
+    s.tradeFrom = home.id;
+    expect(w.unloadPort(s)).toBeUndefined();
+    s.orders = [{ k:'dock', harbour:home.id, unload:true }];
+    for (let i=0; i<1800 && !s.docked; i++) w.step();
+    expect(s.docked).toBe(true);
+    expect(s.cargo).toEqual({ kind:'trade', amount:1 });
+    expect(w.unloadPort(s)).toBeUndefined();
+    const buyer = w.harbours.find(h => !h.faction)!;
+    buyer.faction = 1;
+    expect(w.unloadPort(s)).toBe(buyer);
+  });
   test('board a laden merchant and cash in its trade goods once without restarting trade', () => {
     const { w, home, me } = start(), brain = w.brain;
     const s = w.spawn('trader',2,home.dock), crew = w.spawn('boarder',1,{ x:s.x+7,z:s.z });

@@ -170,9 +170,10 @@ export class World {
   port(f: FactionId, p: Vec) { let b: Harbour | undefined, d = Infinity; for (const h of this.harbours) if (h.faction === f && !h.outpost) { const q = dist(this.quay(h, p), p); if (q < d) { d = q; b = h; } } return b; }
   unloadPort(s: Ship) {
     if (s.grain || (!s.cargo && !s.freight)) return;
-    const here = dockedAt(this, s);
-    if (here && !here.outpost) return here;
-    return this.harbours.filter(h => h.faction === s.faction && !h.outpost &&
+    const here = dockedAt(this, s), source = s.cargo?.kind === 'trade' ? this.harbours[s.tradeFrom] : undefined;
+    if (s.cargo?.kind === 'trade' && !source) return;
+    if (here && !here.outpost && here !== source) return here;
+    return this.harbours.filter(h => h.faction === s.faction && !h.outpost && h !== source &&
       !(this.passage && deepHull(s) && shallow(h.dock.x,h.dock.z)) &&
       this.berths(h).some(b => fits(b,s.role)))
       .sort((a,b) => dist(this.quay(a,s),s) - dist(this.quay(b,s),s))[0];
@@ -1041,11 +1042,11 @@ export class World {
 
   private sellGoods(s: Ship, h: Harbour) {
     const r = this.realms[s.faction], from = this.harbours[s.tradeFrom];
-    s.cargo = null;
     if (!from || from === h) {
-      if (s.faction === 1) this.emit({ k:'message', text:'Trade goods returned. Sell at a different port to earn amber.' });
+      if (s.faction === 1) this.emit({ k:'message', text:'Trade goods still aboard. Sell at a different port to earn amber.' });
       return;
     }
+    s.cargo = null;
     const n = Math.round(dist(h, from) * 0.24 * (h.faction === 0 ? 1.3 : 1) * (1 + this.has(s.faction, 'market') * 0.12) + 10);
     (h.stores ?? r).amber += n; r.earned += n;
     this.emit({ k: 'delivered', ship: s.id, amount: n, what: 'amber', faction: s.faction, x: s.x, z: s.z });

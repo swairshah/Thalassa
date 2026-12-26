@@ -710,7 +710,8 @@ export class Game {
           return { k:'dock', harbour:port.id, unload:true };
         });
         for (const p of ports) this.ping(p.dock,GOLD);
-        if (!ports.size) this.say(this.ships().some(s => s.cargo || s.freight) ? 'No friendly settlement can receive this cargo.' : 'No goods or ammunition aboard.', 'bad');
+        if (!ports.size && this.ships().some(s => s.cargo?.kind === 'trade')) this.say('Trade goods need a different port. Trade with a neutral town or unload at another settlement.', 'bad');
+        else if (!ports.size) this.say(this.ships().some(s => s.cargo || s.freight) ? 'No friendly settlement can receive this cargo.' : 'No goods or ammunition aboard.', 'bad');
         else this.say(`Unload at ${[...ports].map(p => p.name).join(', ')} and wait.`);
         break;
       }
