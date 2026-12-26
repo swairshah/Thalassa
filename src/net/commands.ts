@@ -1,4 +1,4 @@
-import { focus } from '../sim/artillery';
+import * as artillery from '../sim/artillery';
 import { makeShot, transfer } from '../sim/supplies';
 import type { FactionId, Order, Ship } from '../sim/types';
 import type { World } from '../sim/world';
@@ -169,7 +169,51 @@ export function applyCommand(w: World, faction: FactionId, cmd: NetCommand): boo
       if (!h || !target || !w.hostile(faction, target.faction)) return false;
       const plot = h.plots.find((p) => p.id === cmd.plotId);
       if (!plot) return false;
-      return !focus(w, h, plot, target);
+      return !artillery.focus(w, h, plot, target);
+    }
+    case 'fortAction': {
+      const h = ownHarbour(cmd.harbour);
+      if (!h) return false;
+      const plot = cmd.plotId !== undefined ? h.plots.find((p) => p.id === cmd.plotId) : undefined;
+      switch (cmd.action) {
+        case 'research':
+          return !!cmd.group && !!cmd.stat && !artillery.research(w, h, cmd.group, cmd.stat);
+        case 'produce':
+          return !!cmd.machine && !artillery.produce(w, h, cmd.machine);
+        case 'repair':
+        case 'replenish':
+          return !artillery.service(w, h, cmd.action);
+        case 'expand':
+          return !!plot && !artillery.expand(w, h, plot);
+        case 'fit':
+          return !!plot && !!cmd.machine && !artillery.fit(w, h, plot, cmd.machine, cmd.source);
+        case 'install': {
+          const s = cmd.ship !== undefined ? w.get(cmd.ship) : undefined;
+          return !!plot && !!cmd.machine && !!s && s.faction === faction && !artillery.fit(w, h, plot, cmd.machine, s);
+        }
+        case 'unfocus':
+          if (!plot) return false;
+          delete artillery.battery(plot).focus;
+          return true;
+        case 'scrap': {
+          if (!plot || !num(cmd.index)) return false;
+          const b = artillery.battery(plot);
+          if (cmd.index < 0 || cmd.index >= b.mounts.length) return false;
+          b.mounts.splice(cmd.index, 1);
+          return true;
+        }
+        case 'pack':
+        case 'load':
+        case 'unload': {
+          const s = cmd.ship !== undefined ? w.get(cmd.ship) : undefined;
+          if (!s || s.faction !== faction || !cmd.machine) return false;
+          return cmd.action === 'unload'
+            ? !artillery.unload(w, s, cmd.machine)
+            : !artillery.pack(w, s, cmd.machine, cmd.action === 'load');
+        }
+        default:
+          return false;
+      }
     }
     case 'makeShot': {
       const h = ownHarbour(cmd.harbour);

@@ -607,7 +607,7 @@ export class World {
       case 'assault': {
         const h = this.harbours[helm.harbour];
         if (helm.fort !== undefined) {
-          const fort = this.enemyFort(h,helm.fort), gun = this.siegeGun(s);
+          const fort = this.enemyFort(h,helm.fort,s.faction), gun = this.siegeGun(s);
           if (!fort?.hp || !gun) break;
           const distance = dist(s,fort.p), max = gun.range + ROOM.tower;
           if (distance > max || distance < gun.min) {
@@ -850,7 +850,7 @@ export class World {
       const heavy = w.kind === 'stone' || w.kind === 'bolt' || w.kind === 'flame';
       const h = guns.k === 'harbour' ? this.harbours[guns.id] : null;
       if (h && heavy && guns.k === 'harbour' && guns.fort !== undefined) {
-        const fort = this.enemyFort(h,guns.fort);
+        const fort = this.enemyFort(h,guns.fort,s.faction);
         if (!fort?.hp) return;
         const d = dist(s,fort.p);
         if (d < w.min || d > w.range + ROOM.tower) return;
@@ -903,8 +903,8 @@ export class World {
     this.emit({ k: 'shot', x: o.x, z: o.z, kind, faction, h: angTo(o, { x: x1, z: z1 }), tx: x1, tz: z1 });
   }
 
-  private damageWalls(h: Harbour, damage: number, crew: number, id?: number) {
-    const fort = id === undefined ? undefined : this.enemyFort(h,id);
+  private damageWalls(h: Harbour, damage: number, crew: number, id?: number, attacker?: FactionId) {
+    const fort = id === undefined ? undefined : this.enemyFort(h, id, attacker ?? (h.faction === 1 ? 2 : 1));
     if (id !== undefined && !fort?.hp) return;
     this.hitHarbour(h);
     if (h === this.passage?.fort && this.passage.armed) return this.passage.hit(damage);
@@ -1073,9 +1073,9 @@ export class World {
     this.emit({ k: 'harbour', harbour: h.id, from, to: h.faction, name: h.name });
   }
 
-  enemyFort(h: Harbour, id: number) {
+  enemyFort(h: Harbour, id: number, faction: FactionId = this.me) {
     const towers = forts(h), index = towers.findIndex(p => p.id === id);
-    if (index < 0 || h.faction === 1) return;
+    if (index < 0 || !this.hostile(faction, h.faction)) return;
     const p = towers[index], name = `${h.name}${towers.length > 1 ? ` · Fort ${index+1}` : ''}`;
     if (h === this.passage?.fort) {
       const mounts = this.passage.mounts.filter(m => m.hp > 0);

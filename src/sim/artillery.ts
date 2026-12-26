@@ -66,8 +66,8 @@ function spend(w: World, h: Harbour, cost: number) {
   w.realms[h.faction][k] -= cost - local;
 }
 export function research(w: World, h: Harbour, group: Group, stat: Improvement) {
-  if (h.faction !== 1 || !h.workshop || !groups.includes(group) || !improvements.includes(stat)) return 'Needs a Workshop';
-  const tree = w.realms[1].research ??= {};
+  if (h.faction === 0 || !h.workshop || !groups.includes(group) || !improvements.includes(stat)) return 'Needs a Workshop';
+  const tree = w.realms[h.faction].research ??= {};
   const tech = tree[group] ??= {};
   const level = tech[stat] ?? 0;
   if (level >= 3) return 'Already fully upgraded';
@@ -77,7 +77,7 @@ export function research(w: World, h: Harbour, group: Group, stat: Improvement) 
   w.clearArmoury();
 }
 export function expand(w: World, h: Harbour, p: Plot) {
-  if (h.faction !== 1 || !forts(h).includes(p)) return 'Select a finished fort';
+  if (h.faction === 0 || !forts(h).includes(p)) return 'Select a finished fort';
   const b = battery(p);
   if (b.size >= 2 || allowance(w,h) >= 15) return 'Fort limit reached';
   const no = spend(w,h,expansionPrice(b));
@@ -105,7 +105,7 @@ export function serviceQuote(w: World, h: Harbour) {
   return { repair, replenish, rounds };
 }
 export function service(w: World, h: Harbour, action: 'repair'|'replenish') {
-  if (h.faction !== 1 || !forts(h).length) return 'Select a finished fortress';
+  if (h.faction === 0 || !forts(h).length) return 'Select a finished fortress';
   if (action === 'replenish' && h.outpost && !h.supplied) return 'Deliver the first ammunition by ship';
   const quote = serviceQuote(w,h), cost = quote[action];
   if (!(cost > 0)) return 'Already full';
@@ -115,7 +115,7 @@ export function service(w: World, h: Harbour, action: 'repair'|'replenish') {
   else h.shot = (h.shot ?? 0) + quote.rounds;
 }
 export function produce(w: World, h: Harbour, m: Machine) {
-  if (h.faction !== 1 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';
+  if (h.faction === 0 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';
   const no = spend(w,h,price(m));
   if (no) return no;
   const stock = h.arsenal ??= {};
@@ -124,7 +124,7 @@ export function produce(w: World, h: Harbour, m: Machine) {
 export const racks = (s: Ship) => s.grain || s.role === 'monster' ? 0 : s.role === 'trader' ? 4 : 1;
 export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
   const h = dockedAt(w,s);
-  if (!h || s.faction !== 1 || !models.includes(m) || s.grain) return 'Dock at a friendly port';
+  if (!h || s.faction === 0 || !models.includes(m) || s.grain) return 'Dock at a friendly port';
   if ((s.machines?.length ?? 0) >= racks(s)) return 'No empty weapon racks';
   if (fromStock) {
     if (!h.arsenal?.[m]) return 'Not in stock here';
@@ -138,13 +138,13 @@ export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
 }
 export function unload(w: World, s: Ship, m: Machine) {
   const h = dockedAt(w,s), i = s.machines?.indexOf(m) ?? -1;
-  if (!h || s.faction !== 1 || i < 0) return 'Dock the delivery ship here';
+  if (!h || s.faction === 0 || i < 0) return 'Dock the delivery ship here';
   s.machines!.splice(i,1);
   const stock = h.arsenal ??= {};
   stock[m] = (stock[m] ?? 0) + 1;
 }
 export function fit(w: World, h: Harbour, p: Plot, m: Machine, source?: Ship|'stock') {
-  if (h.faction !== 1 || !forts(h).includes(p) || !models.includes(m)) return 'Select a finished fort';
+  if (h.faction === 0 || !forts(h).includes(p) || !models.includes(m)) return 'Select a finished fort';
   const b = battery(p);
   if (free(b) < machines[m][1]) return 'Remove a weapon to free space';
   if (source === 'stock') {
@@ -162,7 +162,7 @@ export function fit(w: World, h: Harbour, p: Plot, m: Machine, source?: Ship|'st
   b.mounts.push({model:m,ready:w.time + weapon(w,m).reload});
 }
 export function focus(w: World, h: Harbour, p: Plot, target: Ship) {
-  if (h.faction !== 1 || !forts(h).includes(p) || !target.alive || !w.hostile(1,target.faction) || !w.sees(1,target)) return 'Choose a visible enemy';
+  if (h.faction === 0 || !forts(h).includes(p) || !target.alive || !w.hostile(h.faction,target.faction) || !w.sees(h.faction,target)) return 'Choose a visible enemy';
   const b = battery(p);
   if (!b.mounts.some(m => {
     const gun = weapon(w,m.model), d = dist(p,target);

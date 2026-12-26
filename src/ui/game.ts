@@ -942,6 +942,7 @@ export class Game {
       case 'researchGroup': this.group = d.v as artillery.Group; break;
       case 'research': {
         if (!h) break;
+        if (this.sendCmd({ k: 'fortAction', harbour: h.id, action: 'research', group: this.group, stat: d.v as artillery.Improvement })) { this.say('Research ordered'); break; }
         const no = artillery.research(this.w,h,this.group,d.v as artillery.Improvement);
         if (no) this.say(no,'bad'); else this.say('Research applied to existing and future units','good');
         break;
@@ -949,7 +950,9 @@ export class Game {
       case 'foundry': if (h) this.foundryAt = this.foundryAt === h.id ? undefined : h.id; break;
       case 'produce': {
         if (!h) break;
-        const m = d.v as artillery.Machine, no = artillery.produce(this.w,h,m);
+        const m = d.v as artillery.Machine;
+        if (this.sendCmd({ k: 'fortAction', harbour: h.id, action: 'produce', machine: m })) { this.say(`Ordering ${artillery.machines[m][0]} at ${h.name}`); break; }
+        const no = artillery.produce(this.w,h,m);
         if (no) this.say(no,'bad'); else this.say(`${artillery.machines[m][0]} ready at ${h.name}`, 'good');
         break;
       }
@@ -958,6 +961,8 @@ export class Game {
         if (a === 'equipment') this.loading = this.loading === ship.id ? undefined : ship.id;
         else {
           const m = d.v as artillery.Machine;
+          const port = dockedAt(this.w, ship);
+          if (port && this.sendCmd({ k: 'fortAction', harbour: port.id, action: a === 'unloadArms' ? 'unload' : a === 'loadArms' ? 'load' : 'pack', ship: ship.id, machine: m })) { this.loading = undefined; break; }
           const no = a === 'unloadArms' ? artillery.unload(this.w,ship,m) : artillery.pack(this.w,ship,m,a === 'loadArms');
           if (no) this.say(no,'bad'); else this.loading = undefined;
         }
@@ -967,6 +972,15 @@ export class Game {
       case 'refit': case 'fortFit': case 'scrap': case 'install': case 'expand': case 'unfocus': {
         const fort = this.selectedFort(); if (!fort) break;
         const {h,p} = fort, b = artillery.battery(p);
+        if (this.isGuest && a !== 'refit') {
+          if (a === 'repairFort' || a === 'replenishFort') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: a === 'repairFort' ? 'repair' : 'replenish' });
+          else if (a === 'unfocus') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'unfocus' });
+          else if (a === 'scrap') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'scrap', index: Number(d.v) });
+          else if (a === 'expand') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'expand' });
+          else if (a === 'fortFit') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'fit', machine: d.v as artillery.Machine, source: d.source === 'stock' ? 'stock' : undefined });
+          else if (a === 'install') this.sendCmd({ k: 'fortAction', harbour: h.id, plotId: p.id, action: 'install', machine: d.v as artillery.Machine, ship: Number(d.id) });
+          break;
+        }
         let no: string | undefined;
         if (a === 'repairFort' || a === 'replenishFort') no = artillery.service(this.w,h,a === 'repairFort' ? 'repair' : 'replenish');
         if (a === 'refit') this.refit = this.refit === p.id ? undefined : p.id;

@@ -25,6 +25,18 @@ export type NetCommand =
   | { k: 'rally'; harbour: number; at: Vec | null }
   | { k: 'transfer'; ship: number; harbour: number; kind: Supply; amount: number; load: boolean }
   | { k: 'focusFort'; harbour: number; plotId: number; target: number }
+  | {
+      k: 'fortAction';
+      harbour: number;
+      plotId?: number;
+      action: 'research' | 'produce' | 'repair' | 'replenish' | 'expand' | 'fit' | 'unfocus' | 'scrap' | 'pack' | 'load' | 'unload' | 'install';
+      group?: import('../sim/artillery').Group;
+      stat?: import('../sim/artillery').Improvement;
+      machine?: import('../sim/artillery').Machine;
+      source?: 'stock';
+      ship?: number;
+      index?: number;
+    }
   | { k: 'makeShot'; harbour: number }
   | { k: 'claims'; claims: ShipClaimDelta[] };
 
