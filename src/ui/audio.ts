@@ -9,8 +9,19 @@ export class Audio {
     this.sfx = c.createGain(); this.sfx.gain.value = 0.7; this.sfx.connect(this.out); this.mus = c.createGain(); this.mus.gain.value = 0.34; this.mus.connect(this.out);
     this.noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.verb = c.createConvolver(); const ir = c.createBuffer(2, c.sampleRate * 2.6, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const q = ir.getChannelData(ch); for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / q.length, 3); } this.verb.buffer = ir; const w = c.createGain(); w.gain.value = 0.35; this.verb.connect(w).connect(this.out); this.mus.connect(this.verb);
-    // Surf: two slow swells of filtered noise.
-    for (const [f, g, r] of [[420, 0.075, 0.11], [1400, 0.02, 0.17]]) { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f; const v = c.createGain(); v.gain.value = g; const o = c.createOscillator(); o.frequency.value = r; const og = c.createGain(); og.gain.value = g * 0.6; o.connect(og).connect(v.gain); o.start(); s.connect(lp).connect(v).connect(this.out); s.start(); }
+    // A swell, then two independent washes of foam on either side.
+    for (const [hz, gain, rate, pan] of [[340,.13,.093,0],[1260,.047,.157,-.73],[1960,.032,.193,.73]]) {
+      const wave = c.createBufferSource(), filter = c.createBiquadFilter();
+      wave.buffer = this.noise; wave.loop = true;
+      filter.type = pan ? 'bandpass' : 'lowpass'; filter.frequency.value = hz; filter.Q.value = .68;
+      const level = c.createGain(), stereo = c.createStereoPanner(), swell = c.createOscillator();
+      stereo.pan.value = pan; level.gain.value = gain; swell.frequency.value = rate;
+      const depth = c.createGain(), brightness = c.createGain();
+      depth.gain.value = gain * .82; brightness.gain.value = hz * .48;
+      swell.connect(depth).connect(level.gain); swell.connect(brightness).connect(filter.frequency);
+      wave.connect(filter).connect(level).connect(stereo).connect(this.out);
+      swell.start(); wave.start(0, 1 + pan);
+    }
     this.next = c.currentTime + 0.5;
   }
   toggle() { this.muted = !this.muted; localStorage.setItem('thalassa.mute', this.muted ? '1' : '0'); if (this.c) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.c.currentTime, 0.05); }
@@ -20,9 +31,36 @@ export class Audio {
   }
   private tone(f0: number, f1: number, dur: number, g: number, type: OscillatorType, to: AudioNode, at = 0, atk = 0.005) { const c = this.c!, t = c.currentTime + at, o = c.createOscillator(), v = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + atk); v.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(v).connect(to); o.start(t); o.stop(t + dur + 0.05); }
   play(k: string, vol = 1, pan = 0) {
-    if (!this.c || vol < 0.02) return; const now = this.c.currentTime, gap: Record<string, number> = { flame: 0.16, arrows: 0.07, splash: 0.05 }; if (now - (this.last[k] ?? -9) < (gap[k] ?? 0.03)) return; this.last[k] = now;
+    if (!this.c || this.muted || vol < 0.02) return;
+    const now = this.c.currentTime, gap: Record<string, number> = { flame: .16, arrows: .07, splash: .05, danger: 7, hammer: 2.6, launch: .6 };
+    if (now - (this.last[k] ?? -9) < (gap[k] ?? .03)) return;
+    this.last[k] = now;
     const h = this.hit.bind(this), s = this.sfx, v = vol;
     switch (k) {
+      case 'danger':
+        for (const [at, f] of [[0, 246.94], [.32, 185]]) {
+          for (const [partial, gain] of [[1,.29],[2,.13],[3,.075],[5,.027]])
+            this.tone(f*.93*partial, f*partial, at ? 1.25 : .64, gain*v, 'sine', s, at,.065);
+          h(420, 85, .58, .36*v, 'lowpass', .85, 0, at);
+        }
+        break;
+      case 'hammer':
+        for (const at of [0,.24,.63]) {
+          const pitch = 1 + .11*Math.random();
+          h(2550,380,.19,.52*v,'bandpass',.8,pan,at);
+          this.tone(225*pitch,147*pitch,.19,.32*v,'triangle',s,at);
+          this.tone(1210*pitch,1170*pitch,.26,.043*v,'sine',s,at);
+        }
+        break;
+      case 'finished':
+      case 'launch':
+        if (k === 'launch') {
+          h(320,1220,.9,.48*v,'lowpass',.75,pan);
+          h(1600,240,1.5,.29*v,'lowpass',.65,pan,.25);
+        }
+        for (const [at,f] of [[0,740],[.21,988]]) for (const p of [1,2.7])
+          this.tone(f*p,f*p,1.65,.12*v/p,'sine',s,at);
+        break;
       case 'arrows': h(2400, 900, 0.28, 0.13 * v, 'bandpass', 1.5, pan); break;
       case 'bolt': h(1500, 300, 0.12, 0.3 * v, 'bandpass', 1, pan); break;
       case 'stone': case 'fire': this.tone(110, 45, 0.22, 0.5 * v, 'triangle', s); h(700, 180, 0.4, 0.3 * v, 'bandpass', 0.8, pan); break;
@@ -44,6 +82,7 @@ export class Audio {
   /** A slow Phrygian lyre over a drone. War drums enter as the fighting grows. */
   tick(dt: number) {
     if (!this.c) return; this.heat = Math.max(0, this.heat - dt * 0.09); const c = this.c, scale = [146.8, 155.6, 185, 196, 220, 233.1, 261.6, 293.7, 311.1, 370];
+    if (this.next < c.currentTime - .25) this.next = c.currentTime;
     while (this.next < c.currentTime + 0.25) {
       const at = Math.max(0, this.next - c.currentTime), s = this.step++, hot = this.heat > 0.8, bar = s % 16;
       if (s % 32 === 0) for (const f of [73.4, 110]) this.tone(f, f, 9, 0.12, 'sawtooth', this.lp(), at, 2.5);

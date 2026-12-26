@@ -222,6 +222,7 @@ export type SimEvent =
   | { k: 'treasure'; x: number; z: number; amount: number; resource: 'amber' | 'gold'; faction: FactionId; ship: number }
   | { k: 'delivered'; ship: number; amount: number; what: Good; faction: FactionId; x: number; z: number }
   | { k: 'hit'; ship: number; by: number }
+  | { k: 'harbourHit'; harbour: number; faction: FactionId }
   | { k: 'wave'; n: number; of: number }
   | { k: 'message'; text: string; tone?: 'good' | 'bad' };
 

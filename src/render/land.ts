@@ -27,17 +27,34 @@ export function makeLand(env: Env, map: GameMap) {
     const a = v(i, j), b = v(i + S, j), c = v(i, j + S), d = v(i + S, j + S), t = env.low ? tiles[tile(i * HCELL - HALF, j * HCELL - HALF)] : idx;
     if (Math.abs(at(i, j) - at(i + S, j + S)) < Math.abs(at(i + S, j) - at(i, j + S))) t.push(a, c, d, a, d, b); else t.push(a, c, b, b, c, d);
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+  const terrain = (p: number[], n: number[], indices: number[]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    const dry = new Float32Array(p.length/3);
+    for (let i=0; i<dry.length; i++) dry[i] = map.dryAt(p[3*i], p[3*i+2]);
+    g.setAttribute('aridity',new THREE.BufferAttribute(dry,1));
+    g.setIndex(indices);
+    return g;
+  };
   const m = tint(env, new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
-    key: 'land', bump: '(texture2D(uNoise, vWp.xz * .05).g * .9 + texture2D(uNoise, vWp.xz * .19 + vWp.y * .05).b * .35) * clamp(1.25 - fwidth(vWp.x) * 1.6 - fwidth(vWp.z) * 1.6, 0., 1.)', uniforms: { uTowns: { value: Array.from({ length: 10 }, (_, i) => { const h = map.harbours[i]; return h ? new THREE.Vector4(h.x - Math.sin(h.dir) * 20, h.z - Math.cos(h.dir) * 20, h.hq ? 42 : 30, 0) : new THREE.Vector4(0, 0, 0, 0); }) } }, vertexHead: 'varying vec3 vNo;', vertex: 'vNo = normal;', head: 'varying vec3 vNo; uniform vec4 uTowns[10];',
+    key: 'land', bump: '(texture2D(uNoise, vWp.xz * .05).g * .9 + texture2D(uNoise, vWp.xz * .19 + vWp.y * .05).b * .35) * clamp(1.25 - fwidth(vWp.x) * 1.6 - fwidth(vWp.z) * 1.6, 0., 1.)', uniforms: { uTowns: { value: Array.from({ length: 10 }, (_, i) => { const h = map.harbours[i]; return h ? new THREE.Vector4(h.x - Math.sin(h.dir) * 20, h.z - Math.cos(h.dir) * 20, h.hq ? 42 : 30, 0) : new THREE.Vector4(0, 0, 0, 0); }) } },
+    vertexHead: 'attribute float aridity; varying float vDry; varying vec3 vNo;',
+    vertex: 'vNo = normal; vDry = aridity;',
+    head: 'varying float vDry; varying vec3 vNo; uniform vec4 uTowns[10];',
     color: /* glsl */ `{
       vec2 p = vWp.xz; float n1 = texture2D(uNoise, p * .011).r, n2 = texture2D(uNoise, p * .05).g, n3 = texture2D(uNoise, p * .19).b;
       float y = vWp.y + (n2 - .5) * 1.6, up = normalize(vNo).y + (n2 - .5) * .22 + (n3 - .5) * .1;
       vec3 sand = mix(vec3(.62, .5, .33), vec3(.75, .65, .47), n3), dry = mix(vec3(.4, .34, .15), vec3(.52, .45, .23), n3), green = mix(vec3(.1, .16, .05), vec3(.2, .26, .09), n3);
       float strata = texture2D(uNoise, vec2(p.x * .004 + p.y * .003, vWp.y * .055 + n2 * .1)).g;
       vec3 rock = mix(vec3(.33, .29, .24), vec3(.72, .67, .58), strata * .65 + n3 * .35);
-      vec3 c = mix(dry, green, smoothstep(.36, .6, n1 * .7 + n2 * .3));
-      c = mix(c, rock, smoothstep(.8, .62, up)); c = mix(c, rock * 1.12, smoothstep(24., 46., y) * .7);
+      float lava = smoothstep(.88, .98, vDry);
+      rock *= mix(vec3(1.), vec3(.26,.23,.26), lava);
+      sand *= mix(vec3(1.), vec3(.53,.42,.39), lava);
+      dry *= mix(vec3(1.),vec3(1.1,.73,.54), vDry);
+      green *= vec3(.71,1.,.83);
+      vec3 c = mix(dry, green, smoothstep(.36, .6, n1 * .7 + n2 * .3 + (.5-vDry)*.56));
+      c = mix(c, rock, 1.-smoothstep(.62,.8, up)); c = mix(c, rock * 1.12, smoothstep(24.-lava*21., 46.-lava*30., y) * .82);
       c = mix(sand, c, smoothstep(1.6, 3.6, y));
       float tw = 0.; for (int i = 0; i < 10; i++) if (uTowns[i].z > 0.) tw = max(tw, 1. - smoothstep(.5, 1.1, length(p - uTowns[i].xy) / uTowns[i].z + (n2 - .5) * .5));
       if (tw > 0.) { vec2 q = p * .85; vec2 id = floor(q), fr = fract(q); float md = 9., m2 = 9.; float tone = 0.; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec2 o = vec2(float(i), float(j)), hh = fract(sin(vec2(dot(id + o, vec2(127.1, 311.7)), dot(id + o, vec2(269.5, 183.3)))) * 43758.5); float d = length(o + hh - fr); if (d < md) { m2 = md; md = d; tone = hh.x; } else m2 = min(m2, d); }
@@ -47,8 +64,8 @@ export function makeLand(env: Env, map: GameMap) {
     }`,
   });
   const out = new THREE.Group();
-  if (env.low) for (const t of tiles) { if (!t.length) continue; const on = new Map<number, number>(), P: number[] = [], M: number[] = [], I = t.map((k) => { let n = on.get(k); if (n === undefined) { on.set(k, (n = on.size)); for (let e = 0; e < 3; e++) { P.push(pos[k * 3 + e]); M.push(nor[k * 3 + e]); } } return n; }), q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(M, 3)); q.setIndex(I); out.add(new THREE.Mesh(q, m)); }
-  else { const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); }
+  if (env.low) for (const t of tiles) { if (!t.length) continue; const on = new Map<number, number>(), P: number[] = [], M: number[] = [], I = t.map((k) => { let n = on.get(k); if (n === undefined) { on.set(k, (n = on.size)); for (let e = 0; e < 3; e++) { P.push(pos[k * 3 + e]); M.push(nor[k * 3 + e]); } } return n; }); out.add(new THREE.Mesh(terrain(P,M,I), m)); }
+  else { const mesh = new THREE.Mesh(terrain(pos,nor,idx), m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); }
   out.add(...plants(env, map));
   return out;
 }
@@ -63,8 +80,10 @@ function plants(env: Env, map: GameMap) {
     if (map.harbours.some((h) => Math.hypot(h.x - x, h.z - z) < (h.hq ? 50 : 36))) continue;
     const slope = Math.hypot(map.h(x + 1.5, z) - map.h(x - 1.5, z), map.h(x, z + 1.5) - map.h(x, z - 1.5)) / 3, wood = fbm(x * 0.016, z * 0.016 + 9, 3);
     if (slope > 0.75) { if (roll < 0.03) { const s = rng.range(0.8, 2.6); kinds[3].push(m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(roll * 90, roll * 140, 0)), new THREE.Vector3(s, s, s)).clone()); } continue; }
-    if (roll > (wood - 0.36) * 4.2 || y > 38) continue;
-    const kind = wood > 0.57 && rng.next() < 0.45 ? 0 : rng.next() < 0.62 ? 1 : 2, s = rng.range(0.75, 1.4);
+    const dry = map.dryAt(x,z);
+    if (roll > (wood - .36 + (.5-dry)*.35) * 4.2 || y > 46-22*dry) continue;
+    const kind = dry > .78 ? 2 : wood > .48 && rng.next() < .62-dry*.5 ? 0 : rng.next() < .62 ? 1 : 2;
+    const s = rng.range(.75, 1.4) * (1.25-.5*dry);
     kinds[kind].push(m.compose(new THREE.Vector3(x, y - 0.15, z), q.setFromAxisAngle(up, roll * 60), new THREE.Vector3(s, s * rng.range(0.85, 1.2), s)).clone());
   }
   const blob = (r: number, d = 1) => { const g = new THREE.IcosahedronGeometry(r, d), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.82 + fbm(p.getX(i) * 2.1 + 5, p.getY(i) * 2.1 + p.getZ(i) * 1.7, 2) * 0.4; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals(); return g; };
