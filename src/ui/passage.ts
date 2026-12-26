@@ -46,17 +46,13 @@ export function chart(p: Passage, g: CanvasRenderingContext2D, scale: number) {
     g.beginPath();
     g.moveTo(at(p.w.harbours[0].dock.x), at(0));
     for (const q of channels[via]) g.lineTo(at(q.x), at(q.z));
-    g.lineWidth = 5; g.setLineDash([10, 6]);
-    g.strokeStyle = via === 'south' && p.armed ? '#a53922' : '#176475'; g.stroke();
+    g.lineWidth = 2; g.setLineDash([8, 6]);
+    g.strokeStyle = via === 'south' && p.armed ? '#f89772' : '#c6e6d9'; g.stroke();
   }
   g.setLineDash([]);
-  g.strokeStyle = '#efbf54'; g.lineWidth = 6;
+  g.strokeStyle = '#eac881'; g.lineWidth = 2;
   g.beginPath(); g.arc(at(EXIT.x), at(EXIT.z), scale * 65, 0, 2 * Math.PI); g.stroke();
-  g.font = 'bold 26px Georgia'; g.fillStyle = '#39271a'; g.textAlign = 'right';
+  g.font = 'italic 23px Georgia'; g.fillStyle = '#fff5cf'; g.textAlign = 'right';
   g.fillText('Naxos', at(EXIT.x), at(EXIT.z) - 35);
-  for (const s of p.grain) if (s.alive) {
-    g.beginPath(); g.arc(at(s.x), at(s.z), 11, 0, Math.PI * 2);
-    g.strokeStyle = s.faction === 1 ? '#ffcc56' : '#ad2210'; g.lineWidth = 4; g.stroke();
-  }
   g.restore();
 }

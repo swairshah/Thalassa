@@ -16,6 +16,8 @@ import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, t
 import { coast, repeats, ROOM, survey } from '../sim/plots';
 import { slipway } from '../sim/berths';
 import { View } from '../render/view';
+import { compass, chartShips, chartTarget, vessel } from './helm';
+import { chartSites, surveyChart } from './chart';
 import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
 import { API, makeEditor, TEMPLATE } from './editor';
@@ -24,7 +26,6 @@ import { DEFS, em, ic, light, portraits, ship as relief, st } from './marble';
 import { guide, type Step } from './guide';
 
 const $ = (id: string) => document.getElementById(id)!;
-type P = [number, number];
 const EXAMPLE = 'for (const s of rams) s.ram(enemies.nearest(s))';
 type Gfx = 'auto' | 'full' | 'low'; const GFX = 'thalassa.gfx';
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -63,12 +64,16 @@ export class Game {
   private pings: { x: number; z: number; c: string; t: number }[] = []; private floats: { x: number; z: number; text: string; c: string; t: number }[] = []; private html = new Map<string, string>(); private ed: ReturnType<typeof makeEditor> | null = null; private lastClick = { t: 0, id: 0 }; private logN = -1; private hinted = { doctrine: false };
   private tab: Tab = 'buildings'; private pane: 'main' | 'doctrines' = 'main'; private hover = ''; private art = portraits(); private step: Step | null = null; private alarm: { x: number; z: number; until: number } | null = null; private pupil!: Pupil; private bed: number | null = null; private foe: number | null = null; private placing: { h: Harbour; b: Building } | null = null; private hoverSite: { h: Harbour; b: Building; id: number; p: { x: number; y: number; z: number } } | null = null;
   private site: { h: number; id: number } | null = null; private aim: Intent | null = null;
-  private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: { land: HTMLCanvasElement; hatch: HTMLCanvasElement; mask: HTMLCanvasElement; tmp: HTMLCanvasElement };
+  private pressed = false; private slots = new Map<string, number>(); private lift: { key: string; y: number; order: string[] } | null = null; private railKey = ''; private chart!: ReturnType<typeof surveyChart>;
 
   constructor() {
     this.view = new View($('gl') as HTMLCanvasElement); this.view.low = this.wantsLow(); this.g = ($('overlay') as HTMLCanvasElement).getContext('2d')!;
     for (const [id, src] of Object.entries(this.saved())) this.rt.define(id, src);
-    $('ui').innerHTML = `${DEFS}<div id="bar" class="slab"><div id="top"></div><div id="info"></div><div id="time"></div></div><button id="alert" class="hide" data-act="alert"></button><div id="feed"></div><form id="quill" class="slab hide">${ic('chisel')}<input type="text" spellcheck="false" aria-label="One-line order"></form><div id="side" class="slab"><div id="map"><canvas width="440" height="440"></canvas></div><div id="task" class="hide"></div><div id="ctx"></div><div id="sand"></div></div><div id="rail" class="hide"></div><div id="sheet" class="slab hide"></div>
+    $('ui').innerHTML = `${DEFS}<div id="bar" class="slab"><div id="wind"></div><div id="info"></div><div id="top"></div><div id="time"></div></div><button id="alert" class="hide" data-act="alert"></button><div id="feed"></div><form id="quill" class="slab hide">${ic('chisel')}<input type="text" spellcheck="false" aria-label="One-line order"></form>
+      <div id="side" class="slab">
+        <div id="map"><canvas width="440" height="440"></canvas></div>
+        <div id="commands"><div id="task" class="hide"></div><div id="ctx"></div><div id="rail" class="hide"></div><div id="sand"></div></div>
+      </div><div id="sheet" class="slab hide"></div>
       <div id="editor" class="slab hide"><header><select data-change="open" aria-label="Doctrine"></select><button class="act" data-act="new">New</button><button class="act" data-act="fork">Duplicate</button><button class="act" data-act="erase">Delete</button><button class="act main" data-act="save">Run <b>⌘↵</b></button><button class="act" data-act="closeEditor">Close</button></header><div class="body"><div class="code"></div><div class="api">${API.map(([h, l]) => `<h4>${h}</h4>${l.map(([s, d]) => `<code>${esc(s)}</code>${d}`).join('')}`).join('')}</div></div><div class="stat"></div><div class="log"></div></div><div id="menu"></div><div id="over" class="modal hide"></div><div id="tip" class="hide"></div>`;
     this.bind(); this.view.onThunder = () => this.audio.play('thunder', 0.8);
     this.start(MISSIONS[0], false); this.menu(); requestAnimationFrame(this.loop);
@@ -92,7 +97,7 @@ export class Game {
       this.paused = true; this.sel.clear();
       this.view.look(-252, 0, 295, 0, true);
     }
-    $('side').scrollTop = 0;
+    $('commands').scrollTop = 0;
     this.pupil = { w: this.w, sel: [], at: this.view.at, from: { ...this.view.goal }, mem: {} };
     if (m.id === 'lessons') {
       // Mark a landing place that is allowed, in sight and clear of the ships.
@@ -308,7 +313,14 @@ export class Game {
     ui.addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.dataset.change === 'open') this.openEditor(t.value); if (t.dataset.change === 'mind') { this.rt.assignments = this.rt.assignments.filter((a) => a.faction !== 2 || a.system); if (t.value) this.rt.assign(t.value, { faction: 2 }); t.blur(); } });
     this.quill.addEventListener('blur', () => $('quill').classList.add('hide'));
     ui.addEventListener('submit', (e) => { e.preventDefault(); const i = this.quill; this.quick(i.value); if (!i.classList.contains('bad')) { i.value = ''; i.blur(); } });
-    const mm = $('map').querySelector('canvas')!, go = (e: PointerEvent) => { const r = mm.getBoundingClientRect(), p = { x: ((e.clientX - r.left) / r.width) * WORLD - HALF, z: ((e.clientY - r.top) / r.height) * WORLD - HALF }; if (e.buttons & 2) { if (e.type === 'pointerdown') this.smart(p, -1, -1, null, e.shiftKey); } else if (e.buttons & 1) { this.view.follow = null; this.view.look(p.x, p.z); } };
+    const mm = $('map').querySelector('canvas')!, go = (e: PointerEvent) => {
+      if (!(e.buttons & 3) || this.lift) return;
+      const r = mm.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+      const p = e.type === 'pointerdown' ? chartTarget(this.w, this.sel, mm.width, u * mm.width, v * mm.height)
+        : { x: u * WORLD - HALF, z: v * WORLD - HALF };
+      if (e.buttons & 2) { if (e.type === 'pointerdown') this.smart(p, -1, -1, null, e.shiftKey); }
+      else { this.view.follow = null; this.view.look(p.x, p.z); }
+    };
     mm.addEventListener('pointerdown', go); mm.addEventListener('pointermove', go);
   }
   private key(e: KeyboardEvent) {
@@ -760,12 +772,13 @@ export class Game {
   private get quill() { return $('quill').querySelector('input')!; }
   private hud() {
     const w = this.w, q = w.realms[1], t = Math.floor(w.time), n = (x: number) => Math.floor(x).toLocaleString(), free = this.m.id === 'proving', d = w.wind.dir, hour = this.view.env.hour; light(hour);
-    const wind = WINDS[Math.round((Math.atan2(-Math.sin(d), Math.cos(d)) / Math.PI) * 4 + 8) % 8], force = ['calm', 'light', 'fresh', 'strong', 'a gale'][Math.min(4, Math.floor(w.wind.strength * 5))], blow = Math.round((360 - ((d - this.view.at.yaw) * 180) / Math.PI) / 4) * 4;
+    const wind = WINDS[Math.round((Math.atan2(-Math.sin(d), Math.cos(d)) / Math.PI) * 4 + 8) % 8], force = ['calm', 'light', 'fresh', 'strong', 'a gale'][Math.min(4, Math.floor(w.wind.strength * 5))];
     const cell = (i: string, v: string, tip: string) => `<span data-tip="${tip}">${i}<b>${v}</b></span>`;
     const carried = (kind: 'fish' | 'amber') => Math.ceil(w.fleet(1).reduce((n, s) => n + aboard(s,kind), 0));
     this.put('top', w.passage ? `${cell(ic('amber'), n(q.amber), `Amber · ${carried('amber')} still at sea`)}${cell(ic('jar'), n(q.fish), `Fish · ${carried('fish')} still at sea`)}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Fleet capacity')}` : `${cell(ic('coin'), free ? '∞' : n(q.gold), `Gold. Your harbours earn ${(w.income(1) * 60).toFixed(0)} a minute, and merchants bring more.`)}${cell(ic('amber'), n(q.amber), 'Amber. Boats gather it. Better buildings, upgrades and powers need it.')}${cell(ic('jar'), free ? '∞' : n(q.fish), 'Provisions. Boats catch fish. Ships need them to launch.')}${cell(ic('hull'), `${w.fleet(1).length}/${w.fleetCap(1)}`, 'Ships, and how many you have room for. A Moorage makes room for more.')}`);
     const sun = hour >= 5 && hour < 19.5;
-    this.put('time', `<span data-tip="${wind}, strength ${Math.round(w.wind.strength * 10)} (${force}). Sailing with the wind is faster."><svg viewBox="0 0 24 24"><path d="M12 1 17 10h-3.500v7l3 5h-9l3-5v-7H7z" fill="var(--red)" transform="rotate(${blow} 12 12)"/></svg></span><span data-tip="A full day lasts eighteen minutes."><svg viewBox="0 0 24 24">${sun ? '<circle cx="12" cy="12" r="6" fill="var(--red)"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="var(--red)" stroke-width="2"/>' : '<path d="M15 2.500A9.500 9.500 0 1 0 21.500 15 8 8 0 0 1 15 2.500z" fill="var(--ink)"/>'}</svg></span><b>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b><button data-act="pause" data-tip="${this.paused ? 'Resume' : 'Pause'} (Space)"><svg viewBox="0 0 14 14"><path d="${this.paused ? 'M3 1l10 6-10 6z' : 'M2 1h3.500v12H2zM8.500 1H12v12H8.500z'}" fill="currentColor"/></svg></button><button data-act="speed" data-v="${this.speed >= 4 ? 1 : this.speed * 2}" data-tip="Speed (+ and −)">${this.speed}×</button><button data-act="full" data-tip="Full screen (F11)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z" fill="currentColor"/></svg></button><button data-act="help" data-tip="Goals, sound and shortcuts (?)" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z" fill="currentColor"/></svg></button>`);
+    this.put('wind', `<span data-tip="${wind}, strength ${Math.round(w.wind.strength * 10)} (${force}). Sailing with the wind is faster.">${compass(this.view.at.yaw, d)}</span>`);
+    this.put('time', `<span data-tip="A full day lasts eighteen minutes."><svg viewBox="0 0 24 24">${sun ? '<circle cx="12" cy="12" r="6" fill="var(--red)"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="var(--red)" stroke-width="2"/>' : '<path d="M15 2.500A9.500 9.500 0 1 0 21.500 15 8 8 0 0 1 15 2.500z" fill="var(--ink)"/>'}</svg></span><b>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</b><button data-act="pause" data-tip="${this.paused ? 'Resume' : 'Pause'} (Space)"><svg viewBox="0 0 14 14"><path d="${this.paused ? 'M3 1l10 6-10 6z' : 'M2 1h3.500v12H2zM8.500 1H12v12H8.500z'}" fill="currentColor"/></svg></button><button data-act="speed" data-v="${this.speed >= 4 ? 1 : this.speed * 2}" data-tip="Speed (+ and −)">${this.speed}×</button><button data-act="full" data-tip="Full screen (F11)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z" fill="currentColor"/></svg></button><button data-act="help" data-tip="Goals, sound and shortcuts (?)" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z" fill="currentColor"/></svg></button>`);
     if (this.m.id === 'lessons') {
       this.pupil.sel = this.ships();
       const was = this.pupil.mem.n;
@@ -795,7 +808,10 @@ export class Game {
   /** The one panel: only what the selected thing can do. */
   private context() {
     const s = this.ships(), h = this.port !== null && !s.length ? this.w.harbours[this.port] : null; if (this.pane === 'doctrines' && h) this.pane = 'main';
-    const doc = this.pane === 'doctrines'; $('rail').classList.toggle('hide', !doc); let q = '';
+    const doc = this.pane === 'doctrines';
+    if ($('rail').classList.contains('hide') === doc) $('commands').scrollTop = 0;
+    $('rail').classList.toggle('hide', !doc);
+    let q = '';
     if (doc) q = `<header><button data-act="pane" data-tip="Back">‹</button><h3>Doctrines</h3></header>`;
     else if (this.foe !== null && this.w.get(this.foe) && this.w.get(this.foe)!.faction !== 1 && this.w.sees(1, this.w.get(this.foe)!)) q = this.enemy(this.w.get(this.foe)!);
     else if (this.placing) {
@@ -861,20 +877,26 @@ export class Game {
     const gear = work ? (one && !one.grain ? found(false) + conversion + (w.has(1, 'yard') ? found(true) : '') : '') : w.passage ? '' : w.has(1, 'workshop') ? `<div class="grid gear">${(Object.keys(GEAR) as Gear[]).map((k) => { const n = s.filter((x) => x.gear === k).length; return `<button data-act="fit" data-v="${k}" class="${s.every((x) => w.canFit(1, x, k)) ? 'no' : ''}" data-tip="${GEAR[k].cost.gold} gold, ${GEAR[k].cost.amber} amber a ship. ${GEAR[k].blurb}">${GEAR[k].name}${n ? ` <b>${n}</b>` : ''}</button>`; }).join('')}</div>` : '';
     const powers = !work && w.has(1, 'war') ? `<div class="grid four">${POWER_KEYS.map(([k, key]) => { const wait = Math.max(0, w.realms[1].ready[k] - w.time); return `<button class="met ${this.mode === k || w.realms[1].until[k] > w.time ? 'on' : ''} ${w.canCall(1, k) ? 'no' : ''}" data-act="power" data-v="${k}" data-tip="${POWERS[k].name} (${key}), ${POWERS[k].amber} amber. ${POWERS[k].blurb}">${wait ? `<b>${Math.ceil(wait)}</b>` : em(k)}</button>`; }).join('')}</div>` : '';
     const role = one ? `<p class="kind"><b>${one.cls.name}</b>${w.passage ? deepHull(one) ? ' · deep' : ' · shallow' : ''}<br>${purpose(one,!!w.passage)}</p>` : '';
+    const portrait = kinds.length === 1 ? vessel(kinds[0]) : '';
+    const burning = s.filter(q => q.burning > 0).length;
+    const warning = burning ? `<small class="short">${one ? 'Burning' : `${burning} burning`}</small>` : '';
     const docked = one && !one.grain && dockedAt(w,one);
     const cargo = one ? cargoPanel(w, one, this.cargoSize <= w.hold(one) ? this.cargoSize : 0, this.choosingPort === one.id) : '';
     if (one && docked && this.shipOrders !== one.id) {
-      return `<header><h3>${esc(one.name)} · Cargo</h3></header>${role}<p class="status">${this.status(one)}</p>${cargo}${equipment(w,docked,one,this.loading === one.id)}
+      return `<header>${portrait}<h3>${esc(one.name)} · Cargo${warning}</h3></header>${role}<p class="status">${this.status(one)}</p>${cargo}${equipment(w,docked,one,this.loading === one.id)}
         <div class="pair"><button data-act="shipOrders" data-id="${one.id}">Ship orders</button><button data-act="pane">Doctrines</button></div>`;
     }
     if (!docked) this.shipOrders = undefined;
     const actions = docked && one ? `<button class="deal" data-act="shipOrders" data-id="${one.id}">Transfer cargo</button>` : cargo;
     const details = one ? `<p class="status">${this.status(one)}</p>${actions}${this.voyage(one)}${work ? this.cargo(one) :
       `<p>Hull ${Math.ceil(one.hull)}/${one.maxHull} · crew ${Math.ceil(one.crew)}/${one.maxCrew}<br>Board ${w.strength(one).toFixed(1)} · ${one.kills} victories</p>`}` :
-      `<div class="roll">${s.map(q => `<button data-act="pickship" data-id="${q.id}"><b>${esc(q.name)}<small>${q.cls.name}</small></b><span>${this.status(q)}</span></button>`).join('')}</div>`;
+      `<div class="roll fleet">${s.map(q => {
+        const status = this.status(q);
+        return `<button data-act="pickship" data-id="${q.id}" data-tip="${status}">${vessel(q.role)}<b>${esc(q.name)} <small>${q.cls.name}</small></b><span>${status}</span></button>`;
+      }).join('')}</div>`;
     if (w.passage && !one && s.some(q => q.grain)) {
       const escorts = s.filter(q => !civil(q.role));
-      return `<header><h3>Grain convoy</h3></header>${details}${plan(w.passage, s)}
+      return `<header><h3>Grain convoy${warning}</h3></header>${details}${plan(w.passage, s)}
         ${escorts.length ? '<button class="more" data-act="role" data-v="war" data-in="1">Command escorts</button>' : ''}
         <p>Click a ship’s name to give it separate orders.</p>`;
     }
@@ -882,7 +904,9 @@ export class Game {
     const policy = work ? '' : `<div class="policy">${(['guard','return','silent'] as const).map(k =>
       `<button data-act="fire" data-v="${k}" class="${fighters.every(q => (q.firePolicy ?? 'guard') === k) ? 'on' : ''}" data-tip="Standing fire policy. A direct attack overrides this.">${{guard:'Fire at will', return:'Return fire', silent:'Hold fire'}[k]}</button>`).join('')}</div>
       <button class="more" data-act="aimcrew" data-v="${preferCrew ? 'hull' : 'crew'}" data-tip="Target crew: lighter shots, stone catapults hold fire.">${preferCrew ? 'Aiming at crew · target hull' : 'Target crew'}</button>`;
-    return `<header><h3>${one ? esc(one.name) : `${s.length} ships`}</h3></header>${role}${details}${w.passage ? plan(w.passage, s) : ''}${kinds.length > 1 ? `<div class="grid kinds">${kinds.map((k) => `<button data-act="role" data-v="${k}" data-in="1" data-tip="Keep only the ${CLASSES[k].plural.toLowerCase()}">${relief(k)}<b>${s.filter((x) => x.role === k).length}</b></button>`).join('')}</div>` : relief(kinds[0], { fire: s.some((x) => x.burning > 0) }).replace('<svg ', '<svg class="face" ')}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${main}${policy}<div class="grid four">${orders}</div><div class="pair"><button data-act="stop">Stop · K</button><button data-act="mode" data-v="explore" data-tip="Click or drag over water. Return on contact.">Scout area</button></div>${gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
+    const filters = kinds.length > 1 ? `<div class="grid kinds">${kinds.map(k =>
+      `<button data-act="role" data-v="${k}" data-in="1" data-tip="Keep only the ${CLASSES[k].plural.toLowerCase()}">${vessel(k)}<b>${s.filter(x => x.role === k).length}</b></button>`).join('')}</div>` : '';
+    return `<header>${portrait}<h3>${one ? esc(one.name) : `${s.length} ships`}${warning}</h3></header>${role}${details}${w.passage ? plan(w.passage, s) : ''}${filters}<span class="groove ${avg < 35 ? 'hurt' : ''}" data-tip="Hull ${avg}%"><i style="width:${avg}%"></i></span>${main}${policy}<div class="grid four">${orders}</div><div class="pair"><button data-act="stop">Stop · K</button><button data-act="mode" data-v="explore" data-tip="Click or drag over water. Return on contact.">Scout area</button></div>${gear}${powers}<button class="more" data-act="pane" data-tip="Behaviours these ships follow by themselves">Doctrines</button>`;
   }
   private voyage(s: Ship) {
     if (s.grain || !civil(s.role) || dockedAt(this.w,s)) return '';
@@ -928,12 +952,12 @@ export class Game {
     const raise = (b: Building, label: string) => { const c = w.upgradeCost(h, b), no = w.canRaise(1, h, b); return h.works?.what === b ? `<button class="deal" data-act="halt" data-tip="Stop work and get everything back"><span>Building, ${Math.ceil(h.works!.t)} s</span></button>` : c ? deal('upgrade', b, label, c, BUILDINGS[b].gives, no, this.step?.focus === b ? 'hint' : '') : ''; };
     const ships = (l: Role[]) => `${h.queue[0] ? `<p>${h.queue[0].t <= 0 ? 'Launch blocked · clear the slip or a berth' : `${h.queue.length} ordered · ${Math.ceil(h.queue[0].t / (h.yard > 1 ? 1.3 : 1))} s to launch`}</p>` : ''}${h.rally ? '<button class="more" data-act="unrally">Clear rally point</button>' : ''}<div class="grid">${l.map((k) => {
       const c = w.price(1,k,h), no = w.canBuild(1,h,k), n = h.queue.filter(x => x.cls === k).length, now = h.queue[0]?.cls === k ? h.queue[0] : null;
-      return cell('build', k, relief(k, { off: !!no }), `${w.passage ? standardFit(k)?.cls.name : CLASSES[k].name}, ${words(c)}. ${w.passage ? 'Standard fit.' : CLASSES[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: w.passage ? c : { gold: c.gold }, name: w.passage ? (standardFit(k)?.cls.name.split(' ')[0] ?? k) : SHORT[k] ?? CLASSES[k].name, cls: this.step?.focus === k ? 'hint' : '', extra: `${n ? `<b>${n}</b>` : ''}${now ? done(1 - now.t / CLASSES[k].time) : ''}` });
+      return cell('build', k, vessel(k), `${w.passage ? standardFit(k)?.cls.name : CLASSES[k].name}, ${words(c)}. ${w.passage ? 'Standard fit.' : CLASSES[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: w.passage ? c : { gold: c.gold }, name: w.passage ? (standardFit(k)?.cls.name.split(' ')[0] ?? k) : SHORT[k] ?? CLASSES[k].name, cls: this.step?.focus === k ? 'hint' : '', extra: `${n ? `<b>${n}</b>` : ''}${now ? done(1 - now.t / CLASSES[k].time) : ''}` });
     }).join('')}</div>${h.queue.length ? `<button class="more" data-act="cancel" data-v="${h.queue.length - 1}" data-tip="Cancel the last ship and get everything back">Cancel last</button>` : ''}`;
     const crafts = (at: 'smithy' | 'workshop') => `<div class="grid">${(Object.keys(CRAFTS) as Craft[]).filter((k) => CRAFT_AT[k] === at).map((k) => { const c = w.craftCost(1, k), no = w.canCraft(1, k), n = r.craft[k]; return cell('craft', k, `<span class="met">${em({ armour: 'escort', speed: 'wind', ram: 'ram', power: 'fight', range: 'patrol' }[k])}</span>`, `${CRAFTS[k].name}${c ? `, ${words(c)}` : ''}. ${CRAFTS[k].blurb}${no ? ` ${no}.` : ''}`, { no, cost: c, name: { armour: 'Armour', speed: 'Speed', ram: 'Rams', power: 'Power', range: 'Range' }[k], extra: n ? `<b>${n}</b>` : '' }); }).join('')}</div>`;
     const L = this.lot(), q = L?.p;
     if (q) {
-      const back = `<header><button data-act="tab" data-v="buildings" data-tip="The whole town" aria-label="Back to the town">‹</button><h3>${q.what === 'yard' && h.yard > 1 ? 'Dock' : BUILDINGS[q.what].name}</h3></header>`;
+      const back = `<header><button data-act="tab" data-v="buildings" data-tip="The whole town" aria-label="Back to the town">‹</button><img src="${this.art[q.what]}" alt=""><h3>${q.what === 'yard' && h.yard > 1 ? 'Dock' : BUILDINGS[q.what].name}</h3></header>`;
       if (h.works?.plot === q || (h.works?.what === q.what && q.what === 'yard')) return `${back}<p>${h.works.what === 'yard' && h.yard ? 'Growing into a Dock' : 'The builders are at work'}. ${Math.ceil(h.works.t)} s left.</p>${done(1 - h.works.t / h.works.total)}<button class="more" data-act="halt" data-tip="Stop work and get everything back">Stop and refund</button>`;
       const hurt = this.hurt().length, berths = w.berths(h), used = w.ships.filter((s) => s.alive && s.berth && s.berth.b.harbour === h.id).length;
       if (w.passage) {
@@ -973,13 +997,24 @@ export class Game {
   }
   private keysOnThread() { const s = this.stack(), i = s.findIndex((a) => a.priority < DIRECT), k = s.map((a) => String(a.id)); k.splice(i < 0 ? k.length : i, 0, 'orders'); return k; }
   private fixed(k: string) { return k !== 'orders' && !!this.rt.assignments.find((a) => String(a.id) === k)?.system; }
-  /** Doctrines stand under the pediment, strongest first. Those above the red block can overrule the player. */
+  /** Doctrines above the red block can overrule the player. Positions are local to the scrolling list. */
   private rail(dt: number) {
-    const keys = this.lift?.order ?? this.keysOnThread(), n = keys.length, mine = keys.indexOf('orders'), top = 372, gap = Math.min(36, (innerHeight - top - 90) / n); let moving = false;
+    if (this.pane !== 'doctrines') return;
+    if (this.lift) {
+      const panel = $('commands'), { top, bottom } = panel.getBoundingClientRect();
+      const edge = clamp(this.mouse.y - bottom + 32, 0, 32) - clamp(top + 32 - this.mouse.y, 0, 32);
+      if (edge) {
+        const before = panel.scrollTop;
+        panel.scrollTop += Math.sign(edge) * Math.ceil(Math.abs(edge) * dt * 12);
+        if (before !== panel.scrollTop) this.moveDoctrine(this.lift.key, this.lift.y + panel.scrollTop - before, this.lift.order);
+      }
+    }
+    const keys = this.lift?.order ?? this.keysOnThread(), mine = keys.indexOf('orders'), top = 24, gap = 36; let moving = false;
     const ys = keys.map((k, i) => { const to = this.lift?.key === k ? this.lift.y : top + 17 + i * gap + (i >= mine ? 3 : 0) + (i > mine ? 22 : 0); let y = this.slots.get(k) ?? to; y += (to - y) * Math.min(1, dt * 14); if (Math.abs(to - y) > 0.3) moving = true; else y = to; this.slots.set(k, y); return y; });
     const A = keys.map((k) => this.rt.assignments.find((a) => String(a.id) === k)), sum = (a: Assignment) => { if (a.error) return 'stopped by an error'; if (!a.enabled) return 'off'; if (a.system) return 'always last'; const q = Object.entries(a.doctrine.hooks?.params ?? {})[0]; return q && typeof a.params[q[0]] === 'number' ? this.fmt(q[1].type, Number(a.params[q[0]])) : typeof a.params[q?.[0] ?? ''] === 'string' ? esc(a.params[q![0]]) : ''; };
     const key = keys.map((k, i) => `${k}${A[i]?.enabled}${A[i] && sum(A[i]!)}${A[i]?.doctrine.name}`).join() + this.sheet + innerHeight + this.sel.size; if (key === this.railKey && !moving && !this.lift) return; this.railKey = key;
-    const who = this.sel.size ? (this.sel.size === 1 ? 'On this ship' : `On these ${this.sel.size} ships`) : 'On the whole fleet', cap = (y: number, t: string) => `<div class="cap" style="top:${y.toFixed(1)}px">${t}</div>`, end = Math.max(...ys) + 22;
+    const who = this.sel.size ? (this.sel.size === 1 ? 'On this ship' : `On these ${this.sel.size} ships`) : 'On the whole fleet', cap = (y: number, t: string) => `<div class="cap" style="top:${y.toFixed(1)}px">${t}</div>`, end = Math.max(Math.max(...ys) + 22, ys[mine] + 42);
+    $('rail').style.height = `${end + 32}px`;
     $('rail').innerHTML = `${cap(top - 20, mine ? 'These overrule you' : who)}${cap(ys[mine] + 20, 'These obey you')}${keys.map((k, i) => { const a = A[i], order = a?.doctrine.id.startsWith('order-'); return `<div class="node ${a ? 'slab' : 'me'} ${i > mine ? 'under' : ''} ${a && !a.enabled ? 'off' : ''} ${a?.error ? 'err' : ''} ${String(this.sheet) === k ? 'open' : ''}" data-k="${k}" style="top:${ys[i].toFixed(1)}px">${a ? `<button class="gl met ${a.enabled ? 'on' : ''}" aria-label="${a.system ? 'About' : `Switch ${esc(a.doctrine.name)} ${a.enabled ? 'off' : 'on'}`}" ${a.system ? '' : `data-tip="Click to switch ${a.enabled ? 'off' : 'on'}. Drag the row to reorder."`}>${em(order ? 'chisel' : DOCTRINE_EMBLEM[a.doctrine.id] ?? 'eye')}</button><button class="nm">${esc(a.doctrine.name)}</button><span class="sum">${sum(a)}</span>` : `${ic('eye')}<button class="nm">${st('Your orders', 13)}</button>`}</div>`; }).join('')}<div class="foot slab" style="top:${end}px"><button data-act="sheet" data-v="add">Add</button><button data-act="mode" data-v="region" data-tip="Draw a boundary for Protect Region. Drawing alone sends no ships.">Draw guard zone</button></div>`;
     $('rail').classList.toggle('lifting', !!this.lift);
   }
@@ -989,14 +1024,23 @@ export class Game {
     const want = shown.filter((k) => !this.fixed(k)), set = new Set(want); let n = 0; const next = ids.map((k) => (set.has(k) ? want[n++] : k)), e = next.indexOf('orders');
     next.forEach((k, i) => { const a = all.find((q) => String(q.id) === k); if (a) a.priority = i < e ? DIRECT + (e - i) * 10 : DIRECT - ((i - e) * 90) / (next.length - e); }); this.rt.sort();
   }
+  private moveDoctrine(key: string, position: number, order: string[]) {
+    const y = clamp(position, 20, 44 + 36 * order.length);
+    const rest = order.filter(q => q !== key), movable = rest.filter(q => !this.fixed(q));
+    const i = movable.filter(q => this.slots.get(q)! < y).length;
+    const index = i < movable.length ? rest.indexOf(movable[i]) : movable.length ? rest.indexOf(movable[i - 1]) + 1 : 0;
+    rest.splice(index, 0, key);
+    this.lift = { key, y, order: rest };
+  }
   private grab(e: PointerEvent) {
     const t = e.target as Element, slide = t.closest('[data-slide]') as HTMLElement | null, node = t.closest('.node') as HTMLElement | null; if (e.button) return;
     const track = (move: (v: PointerEvent) => void, up: () => void) => { const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); up(); }; addEventListener('pointermove', move); addEventListener('pointerup', end); };
     if (slide) { e.preventDefault(); const k = slide.dataset.slide!, x0 = e.clientX, v0 = Number(this.open()?.params[k]), per = Number(slide.dataset.per); track((v) => this.set(k, v0 + (v.clientX - x0) * per), () => {}); return; }
-    if (!node) return; const k = node.dataset.k!, y0 = e.clientY, from = this.slots.get(k)!, start = this.keysOnThread(), glyphHit = !!t.closest('.gl'); let moved = false; e.preventDefault();
+    if (!node) return; const k = node.dataset.k!, y0 = e.clientY, start = this.keysOnThread(), glyphHit = !!t.closest('.gl'); let moved = false; e.preventDefault();
+    const rail = $('rail'), offset = y0 - rail.getBoundingClientRect().top - this.slots.get(k)!;
     track((v) => {
       const dy = v.clientY - y0; if (!moved && Math.abs(dy) < 6) return; if (this.fixed(k)) { if (!moved) this.say('Standing routines always come last'); moved = true; return; } if (!moved) this.show(null); moved = true;
-      const order = this.lift?.order ?? start, y = clamp(from + dy, 380, innerHeight - 60), rest = order.filter((q) => q !== k), movable = rest.filter((q) => !this.fixed(q)); let i = movable.filter((q) => this.slots.get(q)! < y).length; rest.splice(i < movable.length ? rest.indexOf(movable[i]) : movable.length ? rest.indexOf(movable[movable.length - 1]) + 1 : 0, 0, k); this.lift = { key: k, y, order: rest };
+      this.moveDoctrine(k, v.clientY - rail.getBoundingClientRect().top - offset, this.lift?.order ?? start);
     }, () => {
       const L = this.lift; this.lift = null; this.railKey = ''; if (L) { this.arrange(L.order); const eyeAt = L.order.indexOf('orders'), a = this.rt.assignments.find((q) => String(q.id) === k); this.audio.play('order'); this.say(k === 'orders' ? (eyeAt ? `${eyeAt} doctrine${eyeAt > 1 ? 's' : ''} can overrule you` : 'Nothing can overrule you now') : `${a?.doctrine.name} ${L.order.indexOf(k) < eyeAt ? 'can overrule you' : 'obeys you first'}`); }
       if (moved) return; this.audio.play('click'); if (glyphHit && k !== 'orders' && !this.fixed(k)) this.act('toggle', { a: k }); else this.act('sheet', { v: k });
@@ -1007,7 +1051,7 @@ export class Game {
     if (v === 'add') b = `<h2>${st('Add a doctrine', 14)}</h2><div class="scroll">${[...this.rt.library.values()].filter((d) => d.hooks && !d.id.startsWith('order-') && !['kraken-mind', 'standard-orders', 'merchant-routine'].includes(d.id)).sort((p, q) => Number(p.builtin) - Number(q.builtin)).map((d) => `<button class="lib" data-act="assign" data-id="${d.id}"><span class="met">${em(DOCTRINE_EMBLEM[d.id] ?? 'eye')}</span><span><b>${esc(d.name)}</b><small>${esc(d.hooks!.description ?? '')}</small></span></button>`).join('')}</div><div class="acts"><button data-act="new">Write a new one</button></div>`;
     else if (v === 'orders') b = `<h2>${st('Your orders', 14)}</h2><p class="lead">Everything you command by hand sits at the red block. Drag it up or down: doctrines above it can overrule you, those below it cannot.</p>`;
     else {
-      const a = this.open(); if (!a) return this.show(null); const D = a.doctrine, P = D.hooks?.params ?? {}, live = [...a.ships].filter((i) => this.w.get(i)?.faction === 1).length; y = (this.slots.get(String(a.id)) ?? 150) - 17;
+      const a = this.open(); if (!a) return this.show(null); const D = a.doctrine, P = D.hooks?.params ?? {}, live = [...a.ships].filter((i) => this.w.get(i)?.faction === 1).length; y = $('rail').getBoundingClientRect().top + (this.slots.get(String(a.id)) ?? 40) - 17;
       b = `<h2>${st(D.name.slice(0, 22), 13.5)}</h2><p class="lead">${esc(D.hooks?.description ?? D.name)} ${a.scope === 'fleet' ? 'For the whole fleet.' : `For ${live} ship${live === 1 ? '' : 's'}.`}</p>${Object.entries(P).map(([k, p]) => this.dial(a, k, p)).join('')}${a.error ? `<p class="red">Line ${a.error.line}: ${esc(a.error.message)}</p>` : ''}<div class="acts"><button data-act="code" data-id="${D.id}">Open the code</button>${a.system ? '' : `<button data-act="toggle" data-a="${a.id}">Switch ${a.enabled ? 'off' : 'on'}</button><button data-act="drop" data-a="${a.id}">Remove</button>`}</div>`;
     }
     this.put('sheet', b, force); e.style.top = `${clamp(y, 62, Math.max(62, innerHeight - e.offsetHeight - 150))}px`;
@@ -1053,27 +1097,26 @@ export class Game {
   }
   /** Inks the coastlines once for each mission. */
   private survey() {
-    const S = 440, k = S / WORLD, mk = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; }, land = mk(S), hatch = mk(S), g = land.getContext('2d')!, G = 5, N = WORLD / G, H = new Float32Array((N + 1) ** 2); for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = this.w.map.h(i * G - HALF, j * G - HALF);
-    const iso = (lv: number) => { const p = new Path2D(); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = H[j * (N + 1) + i] - lv, b = H[j * (N + 1) + i + 1] - lv, c = H[(j + 1) * (N + 1) + i + 1] - lv, d = H[(j + 1) * (N + 1) + i] - lv, q: P[] = []; if (a > 0 !== b > 0) q.push([i + a / (a - b), j]); if (b > 0 !== c > 0) q.push([i + 1, j + b / (b - c)]); if (d > 0 !== c > 0) q.push([i + d / (d - c), j + 1]); if (a > 0 !== d > 0) q.push([i, j + a / (a - d)]); for (let n = 0; n + 1 < q.length; n += 2) { p.moveTo(q[n][0] * G * k, q[n][1] * G * k); p.lineTo(q[n + 1][0] * G * k, q[n + 1][1] * G * k); } } return p; };
-    g.fillStyle = '#a8957f'; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (H[j * (N + 1) + i] > 0) g.fillRect(i * G * k, j * G * k, G * k + 0.3, G * k + 0.3);
-    const coast = iso(0); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#493427'; g.lineWidth = 3; g.stroke(coast);
-    g.lineWidth = 2.4; for (let j = 6; j < N - 6; j += 3) for (let i = 6; i < N - 6; i += 3) { const h = H[j * (N + 1) + i]; if (h < 22) continue; let top = true; for (let b = -6; b <= 6 && top; b += 3) for (let a = -6; a <= 6; a += 3) if (H[(j + b) * (N + 1) + i + a] > h) { top = false; break; } if (top) { const x = i * G * k, y = j * G * k; g.beginPath(); g.moveTo(x - 11, y + 7); g.lineTo(x, y - 10); g.lineTo(x + 11, y + 7); g.stroke(); } }
-    const q = hatch.getContext('2d')!; q.fillStyle = '#e3e2dc'; q.fillRect(0, 0, S, S);
-    return { land, hatch, mask: mk(VIS), tmp: mk(S) };
+    return surveyChart(this.w.map, $('map').querySelector('canvas')!.width, VIS);
   }
   private minimap() {
-    const c = $('map').querySelector('canvas')!, g = c.getContext('2d')!, S = 440, k = S / WORLD, X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[1], { land, hatch, mask, tmp } = this.chart, m = mask.getContext('2d')!, im = m.createImageData(VIS, VIS), t = tmp.getContext('2d')!; for (let i = 0; i < VIS * VIS; i++) im.data[i * 4 + 3] = r.visible[i] ? 255 : r.explored[i] ? 150 : 0; m.putImageData(im, 0, 0);
-    const layer = (src: HTMLCanvasElement, op: GlobalCompositeOperation) => { t.globalCompositeOperation = 'copy'; t.drawImage(src, 0, 0); t.globalCompositeOperation = op; t.drawImage(mask, 0, 0, S, S); g.drawImage(tmp, 0, 0); }; g.fillStyle = '#b3a395'; g.fillRect(0, 0, S, S); g.strokeStyle = '#94836f'; g.lineWidth = 1.6; g.beginPath(); for (let i = -S; i < S; i += 13) { g.moveTo(i, 0); g.lineTo(i + S, S); } g.stroke(); layer(hatch, 'destination-in'); layer(land, 'destination-in');
-    const mark = (p: Path2D, col: string) => { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#2b1a12'; g.stroke(p); g.fillStyle = col; g.fill(p); }, at = (x: number, y: number, d: [number, number][]) => { const p = new Path2D(); d.forEach(([a, b], i) => (i ? p.lineTo(X(x) + a, X(y) + b) : p.moveTo(X(x) + a, X(y) + b))); p.closePath(); return p; };
+    const c = $('map').querySelector('canvas')!, g = c.getContext('2d')!, S = c.width, k = S / WORLD;
+    const X = (v: number) => (v + HALF) * k, w = this.w, r = w.realms[1], { land, fog, mask, tmp } = this.chart;
+    const m = mask.getContext('2d')!, im = m.createImageData(VIS, VIS), t = tmp.getContext('2d')!;
+    for (let i = 0; i < VIS * VIS; i++) im.data[i * 4 + 3] = r.visible[i] ? 255 : r.explored[i] ? 150 : 0;
+    m.putImageData(im, 0, 0);
+    t.globalCompositeOperation = 'copy'; t.drawImage(land, 0, 0);
+    t.globalCompositeOperation = 'destination-in'; t.drawImage(mask, 0, 0, S, S);
+    g.drawImage(fog, 0, 0); g.drawImage(tmp, 0, 0); g.drawImage(this.chart.grid, 0, 0);
     g.lineWidth = 2.5; g.setLineDash([8, 6]); for (const R of w.regions) { g.strokeStyle = GOLD; g.beginPath(); g.arc(X(R.x), X(R.z), R.r * k, 0, 7); g.stroke(); } g.setLineDash([]);
     if (w.passage) chart(w.passage, g, k);
-    for (const h of w.harbours) if (r.explored[(((h.z + HALF) / 10) | 0) * VIS + (((h.x + HALF) / 10) | 0)]) mark(at(h.x, h.z, [[-8, 9], [-8, -4], [0, -13], [8, -4], [8, 9]]), FACTIONS[h.faction].css);
-    for (const b of w.shoals) if (b.fish && w.known(1, b)) mark(b.kind === 'amber' ? at(b.x, b.z, [[0, -9], [7, -2], [4, 8], [-4, 8], [-7, -2]]) : at(b.x, b.z, [[-10, 0], [-3, -6], [5, -1], [10, -5], [10, 5], [5, 1], [-3, 6]]), b.kind === 'amber' ? '#ff9d2a' : '#3f9fb4');
+    chartSites(g, w, X, h => this.charted(h));
     if (this.alarm && performance.now() < this.alarm.until) { g.strokeStyle = '#ff2a10'; g.lineWidth = 5; g.beginPath(); g.arc(X(this.alarm.x), X(this.alarm.z), 12 + (performance.now() / 40) % 26, 0, 7); g.stroke(); }
     if (this.step?.at) { g.strokeStyle = '#981d12'; g.lineWidth = 4; g.beginPath(); g.arc(X(this.step.at.x), X(this.step.at.z), 13 + Math.sin(performance.now() / 180) * 4, 0, 7); g.stroke(); }
-    for (const q of w.treasures) if (w.visible(1, q.x, q.z)) mark(at(q.x, q.z, [[0, -5], [5, 0], [0, 5], [-5, 0]]), '#ffe59a');
-    for (const s of w.ships) if (s.alive && w.sees(1, s)) { const z = s.role === 'flagship' || s.role === 'monster' ? 1.4 : 1, a = Math.PI - s.h, p = (x: number, y: number): [number, number] => [(x * Math.cos(a) - y * Math.sin(a)) * z, (x * Math.sin(a) + y * Math.cos(a)) * z]; mark(at(s.x, s.z, [p(0, -9), p(4.5, 0), p(3, 7), p(-3, 7), p(-4.5, 0)]), this.sel.has(s.id) ? GOLD : FACTIONS[s.faction].css); }
-    g.beginPath(); for (const [x, y] of [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath(); g.strokeStyle = INK; g.lineWidth = 6; g.globalAlpha = 0.7; g.stroke(); g.globalAlpha = 1; g.strokeStyle = BONE; g.lineWidth = 2.4; g.stroke();
+    g.beginPath(); for (const [x, y] of [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]]) { const p = this.view.ground(x, y); g.lineTo(clamp(X(p.x), -900, 1400), clamp(X(p.z), -900, 1400)); } g.closePath();
+    g.strokeStyle = '#0b1a2366'; g.lineWidth = 4; g.stroke();
+    g.strokeStyle = '#ffe8af'; g.lineWidth = 1.7; g.stroke();
+    chartShips(g, w, this.sel);
   }
 
   // ---------- overlay
