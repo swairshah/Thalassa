@@ -80,6 +80,7 @@ export class Game {
   private snapAcc = 0;
   private guestBrainAcc = 0;
   private hadGuestClaims = false;
+  private guestShot: (typeof SHOTS)[number] = 'stone';
   private get me(): FactionId { return this.w?.me ?? 1; }
   private get isGuest(): boolean { return this.mpActive && this.mp.role === 'guest'; }
   private sendCmd(cmd: NetCommand): boolean {
@@ -162,6 +163,7 @@ export class Game {
     this.closeEditor();
     this.mpActive = true;
     this.snapAcc = 0;
+    this.guestShot = 'stone';
     this.firstHauls.clear(); this.beforeHelp = null; this.lastThreat = -Infinity;
     this.foundryAt = this.loading = this.refit = undefined;
     this.group = 'light';
@@ -779,6 +781,7 @@ export class Game {
   /** Changes what every catapult throws. */
   private load(next: (typeof SHOTS)[number]) {
     if (this.isGuest) {
+      this.guestShot = next;
       const ammo = next === 'quicklime' ? 'lime' : next === 'fire-pots' ? 'fire' : 'stone';
       const ids = this.w.fleet(this.me).filter((s) => s.role === 'bomber' || s.role === 'flagship').map((s) => s.id);
       if (ids.length) this.sendCmd({ k: 'ammo', ships: ids, ammo });
@@ -1302,7 +1305,7 @@ export class Game {
   }
   /** Ships that need a pier and are not on their way to one. */
   private hurt() { return this.w.fleet(this.me).filter((s) => s.hull < s.maxHull * 0.9 && !s.grapple && s.helm?.v.k !== 'dock'); }
-  private shot() { return SHOTS.find((k) => k !== 'stone' && this.rt.assignments.some((a) => a.faction === this.me && a.doctrine.id === k)) ?? 'stone'; }
+  private shot() { return this.isGuest ? this.guestShot : (SHOTS.find((k) => k !== 'stone' && this.rt.assignments.some((a) => a.faction === this.me && a.doctrine.id === k)) ?? 'stone'); }
   // ---------- doctrines
   private open() { return this.rt.assignments.find((a) => a.id === this.sheet); }
   private show(v: Sheet) { this.sheet = v; this.railKey = ''; this.html.delete('sheet'); $('sheet').classList.toggle('hide', v === null); if (v !== null) this.page(true); }
