@@ -47,16 +47,16 @@ export function pickSpot(m: GameMap, all: Harbour[], h: Harbour, what: Building)
 }
 
 /** Whether a settlement could stand on this stretch of coast, and which way it would face. */
-export function coast(m: GameMap, all: Harbour[], p: Vec): { no: string } | { x: number; z: number; r: number; dock: Vec } {
+export function coast(m: GameMap, all: Harbour[], p: Vec, fort = false): { no: string } | { x: number; z: number; r: number; dock: Vec } {
   let at = p, r = seaward(m, p);
   // Slide to the waterline, so a click near the shore is enough.
   for (let i = 0; i < 24 && Math.abs(m.h(at.x, at.z) - 0.7) > 0.5; i++) { const s = m.h(at.x, at.z) > 0.7 ? 1.5 : -1.5; at = { x: at.x + Math.sin(r) * s, z: at.z + Math.cos(r) * s }; r = seaward(m, at); }
   const H = (f: number, s: number) => m.h(at.x + Math.sin(r) * f + Math.cos(r) * s, at.z + Math.cos(r) * f - Math.sin(r) * s);
   if (Math.abs(m.h(at.x, at.z) - 0.7) > 0.9) return { no: 'Needs the water’s edge' };
-  if (Math.max(Math.abs(at.x), Math.abs(at.z)) > 425) return { no: 'Too close to the edge of the world' };
+  if (Math.max(Math.abs(at.x), Math.abs(at.z)) > (fort ? 439 : 425)) return { no: 'Too close to the edge of the world' };
   if (all.some((h) => dist(h, at) < SETTLE.apart)) return { no: 'Too close to another harbour' };
   if (Math.max(H(20, 0), H(14, 9), H(14, -9)) > -1) return { no: 'The water here is too shallow' };
   if (Math.min(H(-16, 0), H(-14, 10), H(-14, -10)) < 1) return { no: 'Not enough dry land' };
-  if (Math.max(H(-14, 0), H(-14, 10), H(-14, -10)) > 13) return { no: 'Too steep' };
+  if (Math.max(H(-14, 0), H(-14, 10), H(-14, -10)) > (fort ? 23 : 13)) return { no: 'Too steep' };
   return { ...at, r, dock: m.nearestOpen({ x: at.x + Math.sin(r) * ROADS, z: at.z + Math.cos(r) * ROADS }) };
 }

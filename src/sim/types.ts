@@ -79,7 +79,7 @@ export type Order =
   | { k: 'hold' };
 
 export interface Ship {
-  machine?: import('./artillery').Machine;
+  machines?: import('./artillery').Machine[];
   id: number;
   cls: ShipClass;
   role: Role;
@@ -146,6 +146,7 @@ export interface Harbour extends Record<Building, number> {
   outpost?: boolean;
   stores?: Record<Good, number>;
   shot?: number;
+  arsenal?: Partial<Record<import('./artillery').Machine, number>>;
   id: number;
   name: string;
   faction: FactionId;

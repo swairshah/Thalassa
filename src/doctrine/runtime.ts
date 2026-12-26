@@ -301,7 +301,7 @@ export class Runtime {
       case 'settle': {
         const no = w.canSettle(s.faction, s, o, o.fort, o.convert);
         if (no) { if (s.faction === 1) w.emit({ k: 'message', text: no, tone: 'bad' }); return done(); }
-        const c = coast(w.map, w.harbours, o); if ('no' in c) return done();
+        const c = coast(w.map, w.harbours, o, o.fort); if ('no' in c) return done();
         const beach = w.map.nearestOpen(c);
         if (dist(s, beach) < 9) { w.settle(s.faction, s, o, o.fort, o.convert); return; }
         return helm({ k: 'move', ...beach, arrive: 5 });

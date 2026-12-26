@@ -20,8 +20,8 @@ export function laboratory(w: World, group: A.Group) {
   return `<div class="policy">${tabs}</div><p class="scope">${applies[group]} · all existing and future units</p>${effects}`;
 }
 
-function catalogue(w: World, action: 'pack'|'fortFit', spaces = 2) {
-  return `<p>Cost in ${A.currency(w)} · ${action === 'pack' ? 'one machine per ship' : 'light 1 space, heavy 2'}</p>` +
+function catalogue(w: World, action: 'produce'|'pack'|'fortFit', spaces = 2) {
+  return `<p>Cost in ${A.currency(w)} · light 1 space, heavy 2</p>` +
     A.models.map(m => {
       const [name,slots] = A.machines[m], gun = A.weapon(w,m);
       return `<button class="deal ${spaces < slots ? 'no' : ''}" data-act="${action}" data-v="${m}" data-tip="${Math.round(gun.hull)} hull · ${gun.crew.toFixed(1)} crew · ${gun.reload.toFixed(1)}s reload">
@@ -29,9 +29,23 @@ function catalogue(w: World, action: 'pack'|'fortFit', spaces = 2) {
     }).join('');
 }
 
+const available = (h: Harbour) => A.models.filter(m => h.arsenal?.[m]);
+export function stockpile(h: Harbour) {
+  const list = available(h).map(m => `${h.arsenal![m]}× ${A.machines[m][0]}`);
+  return list.length ? `<p>Arms in store · ${list.join(' · ')}</p>` : '';
+}
+export function foundry(w: World, h: Harbour, open: boolean) {
+  return `<button class="deal" data-act="foundry">${open ? 'Hide weapons' : 'Build fort weapons'}</button>
+    ${stockpile(h)}${open ? catalogue(w,'produce') : ''}`;
+}
 export function equipment(w: World, h: Harbour, s: Ship, show: boolean) {
-  if (s.machine) return `<p>Carrying ${A.machines[s.machine][0]}. Select a fortress here to install.</p>`;
-  return h.workshop ? `<button class="more" data-act="equipment">${show ? 'Hide machines' : 'Build & load a fort weapon'}</button>${show ? catalogue(w,'pack') : ''}` : '';
+  const cargo = s.machines ?? [], stock = available(h);
+  if (!h.workshop && !stock.length && !cargo.length) return '';
+  const loads = stock.map(m => `<button class="deal" data-act="loadArms" data-v="${m}">Load ${A.machines[m][0]} · ${h.arsenal![m]}</button>`).join('');
+  const unloads = [...new Set(cargo)].map(m => `<button class="deal" data-act="unloadArms" data-v="${m}">Unload ${A.machines[m][0]} × ${cargo.filter(q => q === m).length}</button>`).join('');
+  return `<p>Weapon racks ${cargo.length}/${A.racks(s)}${cargo.length && h.tower ? ' · Select fort to install' : ''}</p>
+    ${unloads}${cargo.length < A.racks(s) ? loads : ''}
+    ${h.workshop && cargo.length < A.racks(s) ? `<button class="more" data-act="equipment">${show ? 'Hide machines' : 'Build & load a fort weapon'}</button>${show ? catalogue(w,'pack') : ''}` : ''}`;
 }
 
 export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
@@ -46,12 +60,13 @@ export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
       ${open ? `<button data-act="scrap" data-v="${i}" data-tip="Discard this weapon without refund">Scrap</button>` :
         `<small>${ready > w.time ? Math.ceil(ready-w.time)+'s' : 'Ready'}</small>`}</div>`;
   }).join('');
-  const deliveries = w.fleet(1).filter(s => s.machine && dockedAt(w,s) === h).map(s =>
-    `<button class="deal" data-act="install" data-id="${s.id}">Install ${A.machines[s.machine!][0]} from ${s.name}</button>`).join('');
+  const deliveries = w.fleet(1).filter(s => s.machines?.length && dockedAt(w,s) === h).flatMap(s =>
+    [...new Set(s.machines)].map(m => `<button class="deal" data-act="install" data-id="${s.id}" data-v="${m}">Install ${A.machines[m][0]} · ${s.name}</button>`)).join('');
+  const stored = available(h).map(m => `<button class="deal" data-act="fortFit" data-v="${m}">Install ${A.machines[m][0]} · ${h.arsenal![m]} in store</button>`).join('');
   const expand = b.size < 2 ? `<button class="deal" data-act="expand" data-tip="${A.allowance(w,h)}/15 fort points used. Expansion costs one more.">Grow to ${A.sizes[b.size+1].name} · ${A.sizes[b.size+1].spaces} spaces <small>${A.expansionPrice(b)} ${A.currency(w)}</small></button>` : '';
   return `<p class="kind">${size.name} · ${A.free(b)}/${size.spaces} spaces free${stock}<br>Walls ${Math.ceil(h.hp)}/${h.maxHp} · ${Math.floor(h.garrison)} guards</p>
     <div class="pair"><button data-act="mode" data-v="focus" data-tip="Click an enemy ship. Each weapon falls back to nearby enemies outside its firing band.">Focus fire · ${A.focusTime}s</button>
     <button data-act="refit">${open ? 'Done' : 'Customize'}</button></div>
-    <p class="scope">${state}</p>${installed}${target ? '<button class="more" data-act="unfocus">Clear focus</button>' : ''}${deliveries}
+    <p class="scope">${state}</p>${deliveries}${stored}${installed}${target ? '<button class="more" data-act="unfocus">Clear focus</button>' : ''}
     ${open ? expand + (h.workshop ? catalogue(w,'fortFit',A.free(b)) : '<p>Dock a ship at a Workshop town, build and load a weapon, then deliver it here.</p>') : ''}`;
 }

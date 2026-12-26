@@ -203,13 +203,13 @@ export class World {
   canSettle(f: FactionId, s: Ship, p: Vec, fort = false, convert = false): string | null {
     if (s.grain) return 'Grain ships must reach Naxos';
     if (!s.alive || s.faction !== f || !civil(s.role)) return 'Send a boat or a merchant ship';
-    if (fort && !this.has(f, 'yard')) return 'Build a Shipyard to supply the fort first';
+    if (fort && !this.harbours.some(h => h.faction === f && !h.outpost)) return 'Found your first settlement to support a fort';
     if (convert && (fort || s.role !== 'trader')) return 'Only a merchant can become a settlement';
     if (fort && !this.sponsor(f,p)) return 'Settlement fort limit reached';
-    if (s.cargo || s.freight || (s.machine && convert)) return 'Unload all cargo before founding';
+    if (!fort && (s.cargo || s.freight || (s.machines?.length && convert))) return 'Unload all cargo before founding';
     if (!this.realms[f].explored[this.cell(p)]) return 'Not explored yet';
-    const c = coast(this.map, this.harbours, p); if ('no' in c) return c.no;
-    if (this.shoals.some(b => dist(b, c) < 38)) return 'Too close to fish or amber';
+    const c = coast(this.map, this.harbours, p, fort); if ('no' in c) return c.no;
+    if (this.shoals.some(b => dist(b, c) < (fort ? 26 : 38))) return 'Too close to fish or amber';
     return this.map.joined(s, c.dock) ? this.afford(f, this.settleCost(f, fort, convert)) : 'No way there by sea';
   }
   /** Your first settlement is free: the settlers brought what they need. */
@@ -220,7 +220,7 @@ export class World {
   }
   settle(f: FactionId, s: Ship, p: Vec, fort = false, convert = false) {
     if (this.canSettle(f, s, p, fort, convert)) return false;
-    const c = coast(this.map, this.harbours, p); if ('no' in c) return false;
+    const c = coast(this.map, this.harbours, p, fort); if ('no' in c) return false;
     const first = !fort && !this.harbours.some(h => h.faction === f && !h.outpost);
     this.pay(f, this.settleCost(f, fort, convert));
     const zero = Object.fromEntries(Object.keys(BUILDINGS).map((b) => [b, 0])) as Record<Building, number>, used = this.harbours.map(h => h.name.replace(/^Fort /, '')), id = this.harbours.length;

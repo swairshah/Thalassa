@@ -87,21 +87,43 @@ export function expand(w: World, h: Harbour, p: Plot) {
   b.size++;
   h.hp += gain; h.maxHp += gain;
 }
-export function pack(w: World, s: Ship, m: Machine) {
-  const h = dockedAt(w,s);
-  if (!h || s.faction !== 1 || !h.workshop || s.grain || !models.includes(m)) return 'Dock at a Workshop town';
-  if (s.machine) return 'Already carrying a machine';
+export function produce(w: World, h: Harbour, m: Machine) {
+  if (h.faction !== 1 || !h.workshop || !models.includes(m)) return 'Needs a Workshop';
   const no = spend(w,h,price(m));
   if (no) return no;
-  s.machine = m;
+  const stock = h.arsenal ??= {};
+  stock[m] = (stock[m] ?? 0) + 1;
+}
+export const racks = (s: Ship) => s.grain || s.role === 'monster' ? 0 : s.role === 'trader' ? 4 : 1;
+export function pack(w: World, s: Ship, m: Machine, fromStock = false) {
+  const h = dockedAt(w,s);
+  if (!h || s.faction !== 1 || !models.includes(m) || s.grain) return 'Dock at a friendly port';
+  if ((s.machines?.length ?? 0) >= racks(s)) return 'No empty weapon racks';
+  if (!h.arsenal?.[m]) {
+    if (fromStock) return 'Not in stock here';
+    const no = produce(w,h,m);
+    if (no) return no;
+  }
+  h.arsenal![m]!--;
+  (s.machines ??= []).push(m);
+}
+export function unload(w: World, s: Ship, m: Machine) {
+  const h = dockedAt(w,s), i = s.machines?.indexOf(m) ?? -1;
+  if (!h || s.faction !== 1 || i < 0) return 'Dock the delivery ship here';
+  s.machines!.splice(i,1);
+  const stock = h.arsenal ??= {};
+  stock[m] = (stock[m] ?? 0) + 1;
 }
 export function fit(w: World, h: Harbour, p: Plot, m: Machine, ship?: Ship) {
   if (h.faction !== 1 || !forts(h).includes(p) || !models.includes(m)) return 'Select a finished fort';
   const b = battery(p);
   if (free(b) < machines[m][1]) return 'Remove a weapon to free space';
   if (ship) {
-    if (ship.machine !== m || dockedAt(w,ship) !== h) return 'Dock the delivery ship here';
-    delete ship.machine;
+    const i = ship.machines?.indexOf(m) ?? -1;
+    if (i < 0 || dockedAt(w,ship) !== h) return 'Dock the delivery ship here';
+    ship.machines!.splice(i,1);
+  } else if (h.arsenal?.[m]) {
+    h.arsenal[m]!--;
   } else {
     if (h.outpost || !h.workshop) return 'Deliver a machine from a Workshop town';
     const no = spend(w,h,price(m));
