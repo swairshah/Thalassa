@@ -141,8 +141,10 @@ export class World {
   }
   /** Finds a free berth. When all are taken, a ship with no reason to stay casts off. */
   private claim(s: Ship, h: Harbour) {
-    const reserved = h.queue[0]?.site?.berth?.key;
-    const all = this.berths(h).filter((b) => b.key !== reserved && fits(b, s.role)), held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
+    const job = h.queue[0];
+    const all = this.berths(h).filter(b => fits(b, s.role) &&
+      (!job?.site || !this.blocksLaunch(job.site, job.cls, b, b.r, s.cls.length)));
+    const held = new Map(this.ships.filter((q) => q.alive && q.berth).map((q) => [q.berth!.b.key, q]));
     const free = all.filter((b) => !held.has(b.key) && this.map.joined(s, b.from)).sort((a, b) => Number(b.small) - Number(a.small) || dist(a.from, s) - dist(b.from, s))[0];
     if (free) { s.berth = { b: free, stage: 0, t: 0 }; return; }
     for (const b of all) { const q = held.get(b.key); if (q?.berth?.stage === 2 && q.helm?.v.k !== 'dock' && !q.refit) { q.berth.stage = 3; q.post = this.anchor(h, q.id); return; } }
@@ -1039,12 +1041,12 @@ export class World {
     this.projectiles.length = n;
   }
 
-  private hullGap(a: Vec, heading: number, length: number, b: Ship) {
+  private hullGap(a: Vec, heading: number, length: number, b: Vec, otherHeading: number, otherLength: number) {
     let best = 99, ox = 0, oz = 0;
     for (const u of [-0.32, 0, 0.32]) for (const v of [-0.32, 0, 0.32]) {
-      const qx = b.x + Math.sin(b.h) * b.cls.length * v - a.x - Math.sin(heading) * length * u;
-      const qz = b.z + Math.cos(b.h) * b.cls.length * v - a.z - Math.cos(heading) * length * u;
-      const d = Math.hypot(qx, qz) - (length + b.cls.length) * 0.15;
+      const qx = b.x + Math.sin(otherHeading) * otherLength * v - a.x - Math.sin(heading) * length * u;
+      const qz = b.z + Math.cos(otherHeading) * otherLength * v - a.z - Math.cos(heading) * length * u;
+      const d = Math.hypot(qx, qz) - (length + otherLength) * 0.15;
       if (d < best) { best = d; ox = qx; oz = qz; }
     }
     return { best, ox, oz };
@@ -1056,7 +1058,7 @@ export class World {
       if (!a.alive || !b.alive || a.grapple === b.id || b.grapple === a.id) continue;
       const dx = b.x - a.x, dz = b.z - a.z;
       if (Math.abs(dx) > 26 || Math.abs(dz) > 26) continue;
-      const { best, ox, oz } = this.hullGap(a, a.h, a.cls.length, b);
+      const { best, ox, oz } = this.hullGap(a, a.h, a.cls.length, b, b.h, b.cls.length);
       if (best >= 0) continue;
       if (this.hostile(a.faction, b.faction)) { this.tryRam(a, b); this.tryRam(b, a); }
       const m = Math.hypot(ox, oz) || 1;
@@ -1208,14 +1210,21 @@ export class World {
     }
   }
 
-  private launchClear(p: Vec, role: Role) {
-    return !this.ships.some(s => s.alive && dist(s,p) < (s.cls.length + CLASSES[role].length) / 2 + 2);
+  private blocksLaunch(site: LaunchSite, role: Role, p: Vec, heading: number, length: number) {
+    return dist(site,p) < 26 && this.hullGap(site,site.r,CLASSES[role].length,p,heading,length).best < 1;
+  }
+  private launchClear(site: LaunchSite, role: Role) {
+    return !this.ships.some(s => {
+      if (!s.alive) return false;
+      const b = s.berth?.b;
+      return dist(s,site) < (s.cls.length + CLASSES[role].length) / 2 + 2 ||
+        (b && this.blocksLaunch(site,role,b,b.r,s.cls.length));
+    });
   }
   private launchSite(h: Harbour, role: Role): LaunchSite | undefined {
-    const way = slipway(h, role, CLASSES[role].length), open = this.map.nearestOpen(way);
-    if (dist(open, way) < 9 && this.launchClear(open, role)) return { ...open, r: way.r };
-    const berth = this.berths(h).find(b => fits(b, role) && this.launchClear(b, role)
-      && !this.ships.some(s => s.alive && s.berth?.b.key === b.key));
+    const way = slipway(h, role, CLASSES[role].length), open = { ...this.map.nearestOpen(way), r: way.r };
+    if (dist(open, way) < 9 && this.launchClear(open, role)) return open;
+    const berth = this.berths(h).find(b => fits(b, role) && this.launchClear(b, role));
     if (berth) return { x: berth.x, z: berth.z, r: berth.r, berth };
   }
   private stepHarbour(h: Harbour) {
@@ -1238,7 +1247,7 @@ export class World {
     }
     if (q && (q.t -= DT * (h.yard > 1 ? 1.3 : 1)) <= 0) {
       const site = q.site;
-      if (!site || this.ships.some(s => s.alive && dist(site,s) < 26 && this.hullGap(site,site.r,CLASSES[q.cls].length,s).best < 1)) {
+      if (!site || this.ships.some(s => s.alive && this.blocksLaunch(site,q.cls,s,s.h,s.cls.length))) {
         if (h.faction === 1 && this.tick % 600 === 0) this.emit({ k: 'message', text: `${h.name}: clear the launch lane or a berth.` });
         q.t = 0;
       }

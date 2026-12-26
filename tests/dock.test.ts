@@ -29,6 +29,29 @@ test.each(['boat','ram'] as const)('%s launches at the exact construction site e
   expect(ship).toMatchObject({role, x:site.x, px:site.x, z:site.z, pz:site.z, h:site.r, ph:site.r, speed:0});
 });
 
+test.each(['dock','build'])('Trireme and Siege Ship reservations leave room at Salamis (%s first)', first => {
+  const w = startMission(MISSIONS.find(m => m.id === 'salamis')!,new Runtime(),7);
+  w.brain = null;
+  const h = w.harbours[0];
+  w.craft(1,'siegecraft');
+  w.step();
+  const outer = w.berths(h).filter(b => !b.small).sort((a,b) => b.x-a.x)[0];
+  const ship = w.spawn('ram',1,{x:outer.from.x,z:outer.from.z-45});
+  ship.helm = {by:'test',v:{k:'dock',harbour:h.id}};
+  if (first === 'dock') w['claim'](ship,h);
+  expect(w.build(1,h,'siege')).toBe(true);
+  w.step();
+  const job = h.queue[0], site = job.site!;
+  if (!ship.berth) w['claim'](ship,h);
+  const b = ship.berth!.b;
+  ship.berth!.stage = 2;
+  ship.x = b.x; ship.z = b.z; ship.h = b.r;
+  job.t = .01;
+  w.step();
+  expect(h.queue).toHaveLength(0);
+  expect(w.fleet(1).at(-1)).toMatchObject({role:'siege',x:site.x,z:site.z});
+});
+
 test('a passing ship delays launch instead of displacing the finished hull', () => {
   const w = startMission(MISSIONS.find(m => m.id === 'salamis')!, new Runtime(), 7);
   w.brain = null;
