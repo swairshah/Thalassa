@@ -41,6 +41,37 @@ const files = import.meta.glob('./library/*.js', { query: '?raw', import: 'defau
 /** Verbs live on the shared ship prototype, so ownership is tracked once for every runtime. */
 const verbs = new Map<string, string>();
 
+/** Structured clone preserves object identity but drops Unit's private fields. Use the
+ * cloned objects themselves as keys, so ordinary player data can never look like a ship. */
+function memoryViews(roots: object[], restore?: (key: object) => Unit | null | undefined) {
+  const units = new Map<object, ReturnType<typeof Unit.reference>>(), fleets = new Set<Fleet>();
+  const seen = new Set<object>();
+  function visit(value: unknown): unknown {
+    if (!value || typeof value !== 'object') return value;
+    if (value instanceof Unit) { units.set(value, Unit.reference(value)); return value; }
+    const unit = restore?.(value);
+    if (unit !== undefined) return unit;
+    if (seen.has(value)) return value;
+    seen.add(value);
+    if (value instanceof Fleet) fleets.add(value);
+    if (value instanceof Map) {
+      const entries = [...value].map(([k,v]) => [visit(k), visit(v)] as const);
+      if (restore) { value.clear(); for (const [k,v] of entries) value.set(k,v); }
+    } else if (value instanceof Set) {
+      const values = [...value].map(visit);
+      if (restore) { value.clear(); for (const item of values) value.add(item); }
+    } else {
+      for (const [key, child] of Object.entries(value)) {
+        const next = visit(child);
+        if (restore && next !== child) Reflect.set(value, key, next);
+      }
+    }
+    return value;
+  }
+  roots.forEach(visit);
+  return { units, fleets };
+}
+
 export class Runtime {
   library = new Map<string, Doctrine>();
   assignments: Assignment[] = [];
@@ -70,6 +101,10 @@ export class Runtime {
     world.brain = () => this.think();
   }
 
+  private memories() {
+    return [...this.assignments.map(a => a.mem), ...this.world.ships.map(s => s.mem)];
+  }
+
   snapshot() {
     const scripts = new Map<string, { name: string; source: string; builtin: boolean }>();
     const assignments = this.assignments.map(({ doctrine, error, ...state }) => {
@@ -80,7 +115,7 @@ export class Runtime {
       }
       return { ...state, doctrine: id, error: error && { message: error.message, line: error.line } };
     });
-    return { scripts, assignments, pending: this.pending, nextId: this.nextId };
+    return { scripts, assignments, pending: this.pending, nextId: this.nextId, views: memoryViews(this.memories()) };
   }
 
   restore(save: ReturnType<Runtime['snapshot']>) {
@@ -99,6 +134,15 @@ export class Runtime {
     });
     this.pending = save.pending;
     this.nextId = save.nextId;
+    if (save.views) {
+      for (const f of save.views.fleets) Object.setPrototypeOf(f, Fleet.prototype);
+      memoryViews(this.memories(), key => {
+        const ref = save.views.units.get(key);
+        if (!ref) return undefined;
+        const ship = this.world.byId.get(ref.id);
+        return ship ? view(this.hosts[ref.faction].host, ship) : null;
+      });
+    }
   }
 
   /** Add or hot-swap a doctrine. A version that fails to compile leaves the running one in place. */

@@ -59,3 +59,25 @@ test('saved doctrine code and memory survive a library edit without overwriting 
   expect(b.mem.calls).toBe(a.mem.calls);
   expect(() => restore({ ...save, version: -1 }, {})).toThrow('Incompatible');
 });
+
+test('remembered ships in nested doctrine and per-ship memory remain live command targets', () => {
+  const m = MISSIONS[0], rt = new Runtime(), w = startMission(m, rt);
+  rt.define('remember', `export default {
+    start(group, {mem}) { mem.leaders = [group.first]; mem.group = group; group[1].mem.target = group.first; },
+    squad(group, {mem}) {
+      if (mem.group.first !== group.first || mem.leaders[0] !== group[1].mem.target) throw new Error('lost reference');
+      group[1].follow(mem.leaders[0]); group[2].follow(group[1].mem.target);
+    }
+  }`);
+  rt.assign('remember');
+  for (let i = 0; i < 20; i++) w.step();
+  const loaded = restore(capture(1, m, w, rt, commands), {});
+  for (let i = 0; i < 20; i++) loaded.w.step();
+  const [lead, a, b] = loaded.w.fleet(1);
+  const assignment = loaded.rt.assignments.find(a => a.doctrine.id === 'remember')!;
+  expect(assignment.error).toBeNull();
+  expect(a.helm?.v).toMatchObject({ k: 'keep', target: lead.id });
+  expect(b.helm?.v).toEqual(a.helm?.v);
+  lead.x += 50;
+  expect(a.mem.target).toMatchObject({ x: lead.x });
+});
