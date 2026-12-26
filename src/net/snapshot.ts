@@ -399,9 +399,11 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
   w.treasures = snap.treasures;
 
   // Sync realms.
+  let researchChanged = false;
   for (const f of [0, 1, 2, 3, 4] as FactionId[]) {
     const rs = snap.realms[f];
     const r = w.realms[f];
+    if (JSON.stringify(r.research) !== JSON.stringify(rs.research) || JSON.stringify(r.craft) !== JSON.stringify(rs.craft)) researchChanged = true;
     r.fish = rs.fish;
     r.amber = rs.amber;
     r.craft = { ...rs.craft };
@@ -415,6 +417,7 @@ export function applySnapshot(w: World, guest: FactionId, snap: WorldSnapshot): 
     r.captured = rs.captured;
     r.earned = rs.earned;
   }
+  if (researchChanged) w.clearArmoury();
 
   // Unpack fog of war bitsets when included.
   if (snap.vis && snap.exp) {

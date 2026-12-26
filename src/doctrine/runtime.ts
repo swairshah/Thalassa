@@ -67,8 +67,13 @@ export class Runtime {
       this.hosts[f] = { host, world: new WorldView(host), realm: new RealmView(host) };
     }
     const emit = world.emit.bind(world);
-    world.emit = (e) => { emit(e); if (e.k === 'hit' || e.k === 'sunk' || e.k === 'captured') this.pending.push(e); };
+    world.emit = (e) => { emit(e); this.onEvent(e); };
     world.brain = () => this.think();
+  }
+
+  /** Queue combat events for doctrine hooks (also used by multiplayer Guests for host-streamed events). */
+  onEvent(e: SimEvent) {
+    if (e.k === 'hit' || e.k === 'sunk' || e.k === 'captured') this.pending.push(e);
   }
 
   /** Add or hot-swap a doctrine. A version that fails to compile leaves the running one in place. */

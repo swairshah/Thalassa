@@ -115,7 +115,7 @@ export class Game {
       },
       onEvents: (events) => {
         if (!this.isGuest) return;
-        for (const e of events) this.event(e);
+        for (const e of events) { this.rt.onEvent(e); this.event(e); }
       },
       onCommand: (cmd) => {
         if (this.mpActive && this.mp.role === 'host') this.mp.applyGuestCommand(this.w, cmd);
