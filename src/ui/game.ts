@@ -14,6 +14,7 @@ import { MISSIONS, spawnGroup, startMission, type Mission } from '../sim/mission
 import { LOT, DT, VIS, TOWER_DOWN, type Formation, type World } from '../sim/world';
 import { angTo, clamp, dist, type Building, type Craft, type Gear, type Power, type Price, type FactionId, type Harbour, type Order, type Role, type Ship, type SimEvent, type Vec } from '../sim/types';
 import { coast, repeats, ROOM, survey } from '../sim/plots';
+import { slipway } from '../sim/berths';
 import { View } from '../render/view';
 import { markShip, shimmer } from './marks';
 import { Audio } from './audio';
@@ -221,7 +222,9 @@ export class Game {
     for (const h of this.w.harbours) {
       if (h.faction !== 1) continue;
       const calm = this.w.time - h.lastHitAt;
-      const work = h.works && calm > 5 ? h.works.plot ?? h : h.queue[0]?.t > 0 ? h.dock : null;
+      const job = h.queue[0];
+      const work = h.works && calm > 5 ? h.works.plot ?? h
+        : job?.t > 0 ? slipway(h, job.cls, CLASSES[job.cls].length) : null;
       if (work && dist(at,work) < closest) { closest = dist(at,work); site = work; }
     }
     if (site) {
