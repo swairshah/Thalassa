@@ -59,6 +59,26 @@ test('Unload lists friendly ports without ordering; a dock click or picker choic
   } finally { vi.unstubAllGlobals(); }
 });
 
+test('right-clicking the trade origin repairs the merchant without selling or changing its preferred dock', () => {
+  const rt = new Runtime(), w = startMission(MISSIONS.find(m => m.id === 'cyclades')!,rt,7);
+  const home = found(w), s = w.spawn('trader',1,home.dock);
+  const game: Game = Object.assign(Object.create(Game.prototype), {
+    w,rt,port:null,sel:new Set([s.id]),say:vi.fn(),audio:{play:vi.fn()},ping:vi.fn(),
+    siteAt:()=>undefined,treasureAt:()=>undefined,under:()=>undefined,view:{ground:()=>home},
+  });
+  w.harbours[2].faction = 1;
+  s.unloadAt = 2;
+  s.hull = s.maxHull/2;
+  s.cargo = {kind:'trade',amount:1}; s.tradeFrom = home.id;
+  s.orders = [{k:'move',x:200,z:200}];
+  game['intent'](1,1,true)!.run(false);
+  for (let i=0;i<1800 && s.hull < .99*s.maxHull;i++) w.step();
+  expect(s.hull).toBeGreaterThan(.98*s.maxHull);
+  expect(s.cargo?.kind).toBe('trade');
+  expect(s.unloadAt).toBe(2);
+  expect(w.realms[1].earned).toBe(0);
+});
+
 test('1× advances 1.1 game seconds in five real seconds; speed and pause scale the same clock', () => {
   const step = vi.fn();
   const game: Game = Object.assign(Object.create(Game.prototype), {

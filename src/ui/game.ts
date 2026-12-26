@@ -698,8 +698,10 @@ export class Game {
     for (const s of this.ships()) {
       const loaded = !!(s.cargo || s.freight);
       if (s.faction !== 1 || s.grain) continue;
-      if (rightClick && h && (!canChooseDock(s) || (h.outpost && (!s.freight?.shot || s.cargo)))) {
+      const origin = s.cargo?.kind === 'trade' && s.tradeFrom === h?.id;
+      if (rightClick && h && (origin || !canChooseDock(s) || (h.outpost && (!s.freight?.shot || s.cargo)))) {
         w.order([s.id],() => ({k:'dock',harbour:h.id}),queue);
+        if (origin) this.say(`Dock at ${h.name} for repairs. Sell these goods at a different port.`);
         continue;
       }
       if (!canChooseDock(s)) continue;
