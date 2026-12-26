@@ -82,6 +82,32 @@ test('remembered ships in nested doctrine and per-ship memory remain live comman
   expect(a.mem.target).toMatchObject({ x: lead.x });
 });
 
+test('a remembered casualty stays dead and can be replaced after the wreck is removed', () => {
+  const m = MISSIONS[0], rt = new Runtime(), w = startMission(m, rt);
+  rt.define('leader', `export default {
+    start(group, {mem}) { mem.lead = group.first; },
+    squad(group, {mem}) {
+      if (!mem.lead.alive) { mem.lost = mem.lead.name; mem.lead = group.first; }
+    }
+  }`);
+  const a = rt.assign('leader');
+  for (let i = 0; i < 20; i++) w.step();
+  const leader = w.fleet(1)[0];
+  a.enabled = false;
+  leader.alive = false;
+  leader.sinkAt = w.time - 15;
+  for (let i = 0; i < 20; i++) w.step();
+  expect(w.byId.has(leader.id)).toBe(false);
+  const loaded = restore(capture(1, m, w, rt, commands), {});
+  const resumed = loaded.rt.assignments.find(q => q.id === a.id)!;
+  resumed.enabled = true;
+  for (let i = 0; i < 20; i++) loaded.w.step();
+  expect(resumed.error).toBeNull();
+  expect(resumed.mem.lost).toBe(leader.name);
+  expect(resumed.mem.lead).toMatchObject({ id: loaded.w.fleet(1)[0].id });
+  expect(loaded.w.byId.has(leader.id)).toBe(false);
+});
+
 test('a later library override cannot replace saved ship commands, even from an unassigned provider', () => {
   const m = MISSIONS[0], rt = new Runtime(), w = startMission(m, rt);
   rt.define('caller', 'group.first.kite(group[1]);');

@@ -45,7 +45,14 @@ function memoryViews(roots: object[], restore?: (key: object) => Unit | null | u
   const seen = new Set<object>();
   function visit(value: unknown): unknown {
     if (!value || typeof value !== 'object') return value;
-    if (value instanceof Unit) { units.set(value, Unit.reference(value)); return value; }
+    if (value instanceof Unit) {
+      if (!units.has(value)) {
+        const ref = Unit.reference(value);
+        units.set(value, ref);
+        visit(ref.ship.mem);
+      }
+      return value;
+    }
     const unit = restore?.(value);
     if (unit !== undefined) return unit;
     if (seen.has(value)) return value;
@@ -150,10 +157,13 @@ export class Runtime {
     this.nextId = save.nextId;
     if (save.views) {
       for (const f of save.views.fleets) Object.setPrototypeOf(f, Fleet.prototype);
-      memoryViews(this.memories(), key => {
+      // Wrecks can leave byId while a doctrine still holds their last ship view.
+      const roots = this.memories();
+      for (const { ship } of save.views.units.values()) if (ship && !ship.alive) roots.push(ship.mem);
+      memoryViews(roots, key => {
         const ref = save.views.units.get(key);
         if (!ref) return undefined;
-        const ship = this.world.byId.get(ref.id);
+        const ship = ref.ship ?? this.world.byId.get(ref.id); // 0.10.1 stored only IDs
         return ship ? view(this.hosts[ref.faction].host, ship) : null;
       });
     }

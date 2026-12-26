@@ -83,7 +83,7 @@ export class RegionView {
 export class Unit {
   #h: Host; #s: Ship;
   constructor(h: Host, s: Ship) { this.#h = h; this.#s = s; }
-  static reference(u: Unit) { return { faction: u.#h.faction, id: u.#s.id }; }
+  static reference(u: Unit) { return { faction: u.#h.faction, id: u.#s.id, ship: u.#s }; }
   get id() { return this.#s.id; }
   get name() { return this.#s.name; }
   get role(): Role { return this.#s.role; }
