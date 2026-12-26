@@ -61,7 +61,20 @@ async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectSt
 }
 
 export const readSlots = () => transaction<Save[]>('readonly', store => store.getAll());
-export const writeSlot = (save: Save) => transaction('readwrite', store => store.put(save));
+
+/** Check the slot shown when choosing Replace, under the same lock as the write. */
+export async function writeSlot(save: Save, expected?: number) {
+  let changed = false;
+  await transaction('readwrite', store => {
+    const current = store.get(save.slot);
+    current.onsuccess = () => {
+      changed = current.result?.savedAt !== expected;
+      if (!changed) store.put({ ...save, savedAt: Math.max(save.savedAt, (expected ?? 0) + 1) });
+    };
+    return current;
+  });
+  return !changed;
+}
 
 export function describe(save: Save) {
   const m = MISSIONS.find(m => m.id === save.mission), time = Math.floor(save.world?.state?.time);

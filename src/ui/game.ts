@@ -193,12 +193,16 @@ export class Game {
     this.saving = true;
     o.innerHTML = '<div class="slab"><p>Saving…</p></div>';
     try {
-      await writeSlot(capture(slot, this.m, this.w, this.rt, {
+      const written = await writeSlot(capture(slot, this.m, this.w, this.rt, {
         camera: this.view.goal, tilt: this.view.tiltBias, follow: this.view.follow,
         selection: this.sel, groups: this.groups, port: this.port, site: this.site,
         shape: this.shape, speed: this.speed, acc: this.acc, firstHauls: this.firstHauls,
         pupil: { from: this.pupil.from, mem: this.pupil.mem },
-      }));
+      }), save?.savedAt);
+      if (!written) {
+        o.innerHTML = '<div class="slab"><p>This slot changed in another window. Nothing was overwritten.</p><button data-act="saveGame">Refresh slots</button></div>';
+        return;
+      }
       this.act('resume', {});
       this.say(`Game saved in slot ${slot}`, 'good');
     } catch {
