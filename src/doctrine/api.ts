@@ -5,6 +5,7 @@ import { angTo, clamp, dist, type Craft, type Gear, type FactionId, type Guns, t
 export interface Host {
   world: World;
   faction: FactionId;
+  unit: typeof Unit;
   /** Name of the doctrine currently running, used to attribute claims. */
   by: string;
 }
@@ -82,6 +83,7 @@ export class RegionView {
 export class Unit {
   #h: Host; #s: Ship;
   constructor(h: Host, s: Ship) { this.#h = h; this.#s = s; }
+  static reference(u: Unit) { return { faction: u.#h.faction, id: u.#s.id, ship: u.#s }; }
   get id() { return this.#s.id; }
   get name() { return this.#s.name; }
   get role(): Role { return this.#s.role; }
@@ -186,7 +188,7 @@ export function view(h: Host, s: Ship): Unit {
   let m = cache.get(h);
   if (!m) cache.set(h, (m = new Map()));
   let e = m.get(s.id);
-  if (!e) m.set(s.id, (e = { s, u: new Unit(h, s) }));
+  if (!e) m.set(s.id, (e = { s, u: new h.unit(h, s) }));
   return e.u;
 }
 

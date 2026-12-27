@@ -84,6 +84,36 @@ export class World {
   }
 
   get harbours() { return this.map.harbours; }
+
+  /** Store one connected graph: a convoy, its fleet entry and its berth must not become copies. */
+  snapshot() {
+    const { time, tick, nextId, names, ships, projectiles, treasures, shoals, regions, wind, windGoal,
+      realms, seen, revealed, over, slips, wharves } = this;
+    return {
+      state: { time, tick, nextId, names, ships, projectiles, treasures, shoals, regions, wind, windGoal,
+        realms, seen, revealed, over, slips, wharves },
+      rng: this.rng.s, resources: this.resources.s, harbours: this.harbours, solids: this.map.solids,
+      passage: this.passage?.snapshot(), cyclades: this.cyclades?.snapshot(),
+    };
+  }
+
+  /** Apply to a newly set up mission, leaving its tick hooks and generated terrain intact. */
+  restore(save: ReturnType<World['snapshot']>) {
+    if (!!this.passage !== !!save.passage || !!this.cyclades !== !!save.cyclades ||
+        save.harbours.length < this.harbours.length || save.state.seen.length !== VIS * VIS)
+      throw new Error('Incompatible mission state');
+    for (const h of save.harbours.slice(this.harbours.length)) this.map.settle(h.x, h.z, h.dir);
+    this.map.harbours = save.harbours;
+    this.map.setSolids(save.solids);
+    Object.assign(this, save.state);
+    this.byId = new Map(this.ships.map(s => [s.id, s]));
+    this.rng.s = save.rng;
+    this.resources.s = save.resources;
+    this.events = [];
+    if (this.passage) Object.assign(this.passage, save.passage);
+    if (this.cyclades) Object.assign(this.cyclades, save.cyclades);
+  }
+
   emit(e: SimEvent) { this.events.push(e); if (this.events.length > 2000) this.events.splice(0, 1000); }
   hostile(a: FactionId, b: FactionId) { return a !== b && a !== 0 && b !== 0; }
   get(id: number) { const s = this.byId.get(id); return s?.alive ? s : undefined; }

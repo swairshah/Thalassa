@@ -109,6 +109,12 @@ body.editing :is(#side, #rail, #sheet) { display: none; }
 #ctx .status { min-height: 40px; }
 #ctx header h3 { flex: 1; }
 #over { z-index: 10; }
+.save-slots { display: grid; width: min(440px, 75vw); margin-bottom: 16px; }
+.save-slots button { display: flex; align-items: center; gap: 18px; min-height: 62px; padding: 6px 12px; border-top: 1px solid var(--recess); white-space: normal; }
+.save-slots button:enabled:hover, .save-slots button:focus-visible { background: var(--stone-lit); }
+.save-slots b { font-size: 24px; }
+.save-slots span { color: var(--ink); font-variant-numeric: tabular-nums; }
+.save-slots small { display: block; color: var(--soft); }
 #over > div { max-height: calc(100vh - 32px); overflow-y: auto; }
 .settings-actions { display: flex; align-items: center; gap: 24px; position: sticky; bottom: -26px; background: var(--stone); padding: 10px 0; }
 .settings-actions button:last-child:not([data-act=mute]) { margin-left: auto; }
