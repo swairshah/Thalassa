@@ -24,7 +24,8 @@ function catalogue(w: World, action: 'produce'|'pack'|'fortFit', spaces = 2) {
   return `<p>Cost in amber · light 1 space, heavy 2</p>` +
     A.models.map(m => {
       const [name,slots] = A.machines[m], gun = A.weapon(w,m);
-      return `<button class="deal ${spaces < slots ? 'no' : ''}" data-act="${action}" data-v="${m}" data-tip="${Math.round(gun.hull)} hull · ${gun.crew.toFixed(1)} crew · ${gun.reload.toFixed(1)}s reload">
+      const lock = A.blueprint(w,m);
+      return `<button class="deal ${lock || spaces < slots ? 'no' : ''}" data-act="${action}" data-v="${m}" data-tip="${lock ? lock + '. ' : ''}${Math.round(gun.hull)} hull · ${gun.crew.toFixed(1)} crew · ${gun.reload.toFixed(1)}s reload">
         <span>${name}<small>${slots === 1 ? 'Light' : 'Heavy'} · ${gun.min}–${Math.round(gun.range)}</small></span>${A.price(m)}</button>`;
     }).join('');
 }
@@ -51,11 +52,14 @@ export function equipment(w: World, h: Harbour, s: Ship, show: boolean) {
 
 export function batteryPanel(w: World, h: Harbour, p: Plot, open: boolean) {
   const b = A.battery(p), size = A.sizes[b.size], target = A.priority(w,h,b);
-  const down = h.hp <= h.maxHp*TOWER_DOWN;
+  const down = h.hp <= h.maxHp*TOWER_DOWN || p.fortHp === 0;
   const state = down ? 'Disabled · repair walls' : !h.shot ? 'Out of ammunition' :
     !b.mounts.length ? 'Disarmed' : target ? `Focus: ${target.name} · ${Math.ceil(b.focus!.until-w.time)}s` : 'Auto · nearest enemy in range';
   const stock = h.shot ?? 0, capacity = magazine(h), quote = A.serviceQuote(w,h);
-  const volley = b.mounts.map(m => A.weapon(w,m.model).hull);
+  const volley = b.mounts.map(m => {
+    const gun = A.weapon(w,m.model);
+    return gun.hull * w.impactMultiplier(h.faction,gun.kind);
+  });
   const power = down ? 0 : Math.round(volley.slice(0,stock).reduce((sum,n) => sum+n,0));
   const service = (action: 'repair'|'replenish', label: string) => quote[action] ?
     `<button class="deal" data-act="${action}Fort"><span>${label}</span><small>${quote[action]} amber</small></button>` : '';

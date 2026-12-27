@@ -33,7 +33,7 @@ export default {
       if (have('ram') + have('boarder') < 4 && home.has('yard')) break;
       return;
     }
-    for (const what of ['armour', 'power', 'ram', 'range', 'speed']) if (realm.amber > params.reserve + 300 && realm.craft(what)) return log('Smithy finished', what);
+    for (const what of ['armour', 'power', 'ram', 'range', 'speed']) if (realm.amber > params.reserve + 300 && realm.craft(what)) return log('Research finished', what);
     for (const { role } of wanted) {
       if (realm.amber < realm.cost(role).amber + params.reserve) break;
       if (realm.build(role)) return log('Laid down a', role);

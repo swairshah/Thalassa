@@ -3,7 +3,7 @@
 export default {
   name: 'Standard Orders',
   description: 'Fight what comes close, then return to station.',
-  roles: ['scout', 'boarder', 'ram', 'bomber', 'fire', 'flagship'],
+  roles: ['scout', 'boarder', 'ram', 'bomber', 'fire', 'flagship', 'siege'],
   priority: 0,
 
   tick(ship, { world }) {

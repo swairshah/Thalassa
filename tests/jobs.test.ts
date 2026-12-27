@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { Runtime } from '../src/doctrine/runtime';
 import { MISSIONS, startMission } from '../src/sim/missions';
-import { DT, World } from '../src/sim/world';
+import { World } from '../src/sim/world';
 import { found } from './settle';
 
 const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cyclades')!, new Runtime(), 7); found(w); return { w, me: w.realms[1], home: w.harbours.at(-1)! }; };
@@ -23,8 +23,7 @@ describe('jobs given by hand', () => {
     expect(s.cargo).toBeNull();
     expect(s.freight).toBeUndefined();
     expect(s.orders).toEqual([{ k:'hold' }]);
-    const revenue = kind === 'amber' ? w.incomeAt(home) : home.hq ? .35 : .12;
-    expect(home.stores[kind] - before[kind] - revenue*DT).toBeCloseTo(14.75 + (kind === 'amber' ? 4 : 0), 5);
+    expect(home.stores[kind] - before[kind]).toBeCloseTo(14.75 + (kind === 'amber' ? 4 : 0), 5);
     expect(home.shot).toBe(3);
     for (let i=0;i<300;i++) w.step();
     expect(s.orders).toEqual([{ k:'hold' }]);
@@ -52,13 +51,13 @@ describe('jobs given by hand', () => {
     for (let i=0;i<600 && s.faction===2;i++) w.step();
     expect(s.faction).toBe(1);
     w.brain = brain;
-    const before = me.amber, startTime = w.time;
+    const before = me.amber;
     w.order([s.id], q => ({ k:'dock', harbour:w.unloadPort(q)!.id, unload:true }));
     for (let i=0;i<1800;i++) w.step();
     expect(s.cargo).toBeNull();
     const sales = w.events.filter(e => e.k==='delivered' && e.ship===s.id);
     expect(sales).toMatchObject([{ what:'amber', amount:expect.any(Number) }]);
-    expect(me.amber - before - w.income(1)*(w.time-startTime)).toBeCloseTo((sales[0] as {amount:number}).amount,5);
+    expect(me.amber - before).toBeCloseTo((sales[0] as {amount:number}).amount,5);
     expect(s.orders).toEqual([{ k:'hold' }]);
   });
   test('a scout sees the whole box, then says so', () => {
@@ -71,9 +70,8 @@ describe('jobs given by hand', () => {
   test('a hold empties bit by bit and nothing is lost', () => {
     const { w, me, home } = start(), s = w.fleet(1).find((q) => q.role === 'boat')!; for (const q of w.fleet(1)) if (q !== s) q.alive = false;
     s.x = home.dock.x; s.z = home.dock.z; s.cargo = { kind: 'amber', amount: 24 }; s.orders = [{ k: 'repair', harbour: home.id }]; const before = me.amber, seen = new Set<number>();
-    const startTime = w.time;
     let done = false; for (let i = 0; i < 60 * 20 && !done; i++) { w.step(); if (s.cargo) seen.add(Math.round(s.cargo.amount)); done = w.events.splice(0).some((e) => e.k === 'delivered' && e.ship === s.id); }
-    expect(done).toBe(true); expect(seen.size).toBeGreaterThan(10); expect(me.amber - before - w.income(1)*(w.time-startTime)).toBeCloseTo(24, 5); expect(s.cargo).toBeNull();
+    expect(done).toBe(true); expect(seen.size).toBeGreaterThan(10); expect(me.amber - before).toBeCloseTo(24, 5); expect(s.cargo).toBeNull();
   });
   test('a merchant trades with the harbour it is sent to', () => {
     const { w, me, home } = start(); w.realms[1].explored.fill(1); const s = w.spawn('trader', 1, home.dock), to = w.harbours.filter((h) => h.faction === 0).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0];

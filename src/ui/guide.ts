@@ -2,7 +2,7 @@ import { civil } from '../sim/defs';
 import { dist, type Building, type Role, type Vec } from '../sim/types';
 import type { World } from '../sim/world';
 
-export interface Step { title: string; how: string; progress?: number; at?: Vec; tab?: 'buildings' | 'ships' | 'smithy' | 'powers'; focus?: Building | Role; select?: Role[]; ship?: number; n?: number }
+export interface Step { title: string; how: string; progress?: number; at?: Vec; tab?: 'buildings' | 'ships' | 'workshop' | 'powers'; focus?: Building | Role; select?: Role[]; ship?: number; n?: number }
 
 /** The next useful thing to do, worked out from the state of the war, so it stays right however the player gets there. */
 export function guide(w: World): Step | null {
@@ -22,17 +22,17 @@ export function guide(w: World): Step | null {
   if (!has('hall') && war) return raise('hall', 'become a town', 'Choose your town, then Become a town. It unlocks merchant ships, which earn amber through trade, and later the temples.');
   if (has('hall') && w.fleet(1).filter((q) => q.role === 'trader').length < 2 && war) return { title: 'send out merchants', how: 'Click your town, then Build ships. Select a merchant and click a free port to start a trade route.', progress: w.fleet(1).filter((q) => q.role === 'trader').length / 2, tab: 'ships', focus: 'trader' };
   const full = w.fleet(1).length + home.queue.length >= w.fleetCap(1);
+  if (war >= 2 && !has('workshop')) return raise('workshop', 'build a Workshop', 'Research armour, stronger rams and siege weapons. Build Catapult Barges at your Shipyard.');
   if (war < 4) return { title: 'build your first warships', how: 'Triremes ram. Marine Galleys board. Four of them will hold off a raid.', progress: war / 4, tab: 'ships', focus: war % 2 ? 'boarder' : 'ram' };
-  if (!has('workshop')) return raise('workshop', 'build a Workshop', 'It makes Catapult Barges, which knock down harbour walls.');
-  if (r.amber > 600 && !has('smithy')) return raise('smithy', 'build a Smithy', 'You have amber to spare. A Smithy sells armour, speed and stronger rams for every ship.');
-  if (r.amber > 600 && r.craft.armour + r.craft.ram + r.craft.speed < 2) return { title: 'strengthen your fleet', how: 'Choose armour, speed or rams at the Smithy. Every ship gets it at once.', tab: 'smithy' };
+  if (r.amber > 600 && !has('smithy')) return raise('smithy', 'build a Smithy', 'You have amber to spare. A Smithy improves fleet speed and opens the Temple of War.');
+  if (r.amber > 600 && r.craft.armour + r.craft.ram + r.craft.speed < 2) return { title: 'strengthen your fleet', how: 'Research armour or rams at the Workshop. Every ship gets it at once.', tab: 'workshop' };
   const free = w.harbours.filter((h) => h.faction === 0), taken = w.harbours.filter((h) => h.faction === 1).length;
   if (taken < 2 && free.length) return { title: 'take a free harbour', how: 'Drag a box around your warships, then click it. Catapults break the walls, then marines land.', at: near(free), select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
   const rock = w.harbours[1]; if (war >= 10 && rock?.faction === 3 && rock.name === 'Gull Rock') return { title: 'silence Gull Rock', how: 'The raids come from here and will not stop until you take it. Bring a catapult for the walls and marines to land.', at: rock, select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] };
-  if (!has('smithy')) return raise('smithy', 'build a Smithy', 'It sells armour, speed and stronger rams for every ship.');
-  if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Choose armour, speed or rams at the Smithy.', tab: 'smithy' };
-  if (!has('war')) return raise('war', 'build a Temple of War', 'Its powers turn battles: a great wave, a healing tide, a war cry and a fair wind.');
-  if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'It gives your catapults fire pots and quicklime, and unlocks Fire Siphons.');
+  if (!has('smithy')) return raise('smithy', 'build a Smithy', 'Improve fleet speed and unlock the Temple of War.');
+  if (r.craft.armour + r.craft.ram + r.craft.speed === 0) return { title: 'buy an upgrade', how: 'Research armour or rams at the Workshop.', tab: 'workshop' };
+  if (!has('war')) return raise('war', 'build a Temple of War', 'Learn Power of Fire to unlock Fire Siphons at the Shipyard. Cast it for burning stones, or learn Shield or War Cry.');
+  if (!has('sea')) return raise('sea', 'build a Temple of the Sea', 'Learn Fair Wind, Mending Tide or Wrath of the Sea. Each cast costs amber.');
   if (war < 14 && full && home.moorage < 3) return raise('moorage', 'make room for more ships', 'Your fleet is at its limit. A Moorage holds four more ships.');
   if (war < 14 && !full) return { title: 'gather a war fleet', how: 'Halikarnassos is well defended. Bring at least fourteen warships.', progress: war / 14, tab: 'ships', focus: 'bomber' };
   const foe = w.harbours.find((h) => h.faction === 2); return foe ? { title: `attack ${foe.name}`, how: 'Bring catapults for the walls and marines to land. Keep a power ready.', at: foe, select: ['ram', 'boarder', 'bomber', 'fire', 'flagship'] } : null;

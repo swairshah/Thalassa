@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CLASSES } from '../sim/defs';
-import { slipway } from '../sim/berths';
+import type { LaunchSite } from '../sim/berths';
 import type { World } from '../sim/world';
 import type { Harbour, Role, Ship } from '../sim/types';
 import { clamp } from '../sim/types';
@@ -11,7 +11,7 @@ import { ShipView, type Crowd } from './ships';
 const LOAD = { fish: 0x9fc4cc, amber: 0xff9a1c, trade: 0xb58a4a, plank: 0x8d6f4c };
 const MEN = [0xd8432a, 0xf6ead2, 0x7a94a8];
 
-interface Site { job: object; ship: ShipView; frame: THREE.Mesh; props: THREE.Mesh; at: ReturnType<typeof slipway>; y: number; land: boolean; L: number; staging: number }
+interface Site { ship: ShipView; frame: THREE.Mesh; props: THREE.Mesh; at: LaunchSite; L: number; staging: number }
 interface Pier { a: THREE.Vector2; b: THREE.Vector2; c: THREE.Vector2 }
 
 /** People at work: shipwrights on the slip, and porters between a moored ship and the quay. */
@@ -30,17 +30,22 @@ export class Work {
   /** The ship on the slip: keel and ribs first, then planks from the keel up, then mast and sail. */
   build(w: World, h: Harbour, t: number, chips: (x: number, y: number, z: number) => void) {
     const job = w.visible(1, h.x, h.z) ? h.queue[0] : undefined; let v = this.sites.get(h.id);
-    if (v && v.job !== job) { v.ship.dispose(); v.frame.removeFromParent(); v.props.removeFromParent(); v.frame.geometry.dispose(); v.props.geometry.dispose(); this.sites.delete(h.id); v = undefined; }
-    if (!job) return; if (!v) { v = this.lay(w, h, job.cls); v.job = job; this.sites.set(h.id, v); }
+    if (v && v.at !== job?.site) { v.ship.dispose(); v.frame.removeFromParent(); v.props.removeFromParent(); v.frame.geometry.dispose(); v.props.geometry.dispose(); this.sites.delete(h.id); v = undefined; }
+    if (!job?.site) return;
+    if (!v) { v = this.lay(h, job.cls, job.site); this.sites.set(h.id, v); }
     const u = clamp(1 - job.t / CLASSES[job.cls].time, 0, 1), { at, L } = v;
     v.ship.built.value = u < 0.18 ? -9 : u < 0.68 ? -1.2 + ((u - 0.18) / 0.5) * 4.4 : u < 0.84 ? 3.2 + ((u - 0.68) / 0.16) * 16 : 99;
     v.frame.visible = u < 0.6; v.frame.geometry.setDrawRange(0, Math.ceil((v.frame.geometry.attributes.position.count / 3) * clamp(0.12 + u / 0.2, 0, 1)) * 3);
     for (const g of v.ship.sails) { g.visible = u > 0.8; g.scale.y = clamp((u - 0.8) / 0.15, 0.05, 1); } for (const g of v.ship.arms) g.visible = u > 0.75;
     const men = job.cls === 'boat' ? 3 : 6, cs = Math.cos(at.r), sn = Math.sin(at.r);
-    for (let i = 0; i < men; i++) { const side = i % 2 ? 1 : -1, a = side * v.staging, d = (Math.floor(i / 2) - (Math.ceil(men / 2) - 1) / 2) * L * 0.24 + Math.sin(t * 0.35 + i) * 0.95, x = at.x + a * cs + d * sn, z = at.z - a * sn + d * cs, y = v.land ? Math.max(0.3, w.map.h(x, z)) : 1.1, hit = Math.max(0, Math.sin(t * 6 + i * 2)); this.crowd.man(x, y + hit * 0.022, z, at.r - side * 1.57 + Math.sin(t * 6 + i * 2) * 0.075, MEN[i % 3]); if (hit > 0.98 && Math.random() < 0.3) chips(x - side * cs * 0.8, y + 1.2, z + side * sn * 0.8); }
+    const afloat = clamp((u - .85) / .15, 0, 1);
+    const bow = this.env.wave(at.x + sn*L*.35, at.z + cs*L*.35), stern = this.env.wave(at.x - sn*L*.35, at.z - cs*L*.35);
+    v.ship.root.position.y = .35 * (1 - afloat) + afloat * (bow + stern + this.env.wave(at.x,at.z)) / 3;
+    v.ship.root.rotation.x = -afloat * Math.atan2(bow - stern, L*.7);
+    for (let i = 0; i < men; i++) { const side = i % 2 ? 1 : -1, a = side * v.staging, d = (Math.floor(i / 2) - (Math.ceil(men / 2) - 1) / 2) * L * 0.24 + Math.sin(t * 0.35 + i) * 0.95, x = at.x + a * cs + d * sn, z = at.z - a * sn + d * cs, y = 1.1, hit = Math.max(0, Math.sin(t * 6 + i * 2)); this.crowd.man(x, y + hit * 0.022, z, at.r - side * 1.57 + Math.sin(t * 6 + i * 2) * 0.075, MEN[i % 3]); if (hit > 0.98 && Math.random() < 0.3) chips(x - side * cs * 0.8, y + 1.2, z + side * sn * 0.8); }
   }
-  private lay(w: World, h: Harbour, role: Role): Site {
-    const L = CLASSES[role].length, at = slipway(h, role, L), land = role === 'boat' || !h.plots.some((q) => q.what === 'yard'), y = land ? Math.max(0.4, w.map.h(at.x, at.z)) + 0.55 : 1.5;
+  private lay(h: Harbour, role: Role, at: LaunchSite): Site {
+    const L = CLASSES[role].length, y = .35;
     const ship = new ShipView(this.env, { role, faction: h.faction, cls: CLASSES[role], id: 0 } as Ship);
     const { beam: B, keels, Z, half, top } = ship.model!.form;
     ship.root.position.set(at.x, y, at.z); ship.root.rotation.y = at.r; this.scene.add(ship.root);
@@ -57,11 +62,16 @@ export class Work {
       }
     }
     const f = new THREE.Mesh(k.build(), this.wood); f.position.set(at.x, y, at.z); f.rotation.y = at.r; f.castShadow = true;
-    // Shores and a staging of planks hold the hull up while it is worked on.
-    const c = new Kit(), D = B + .95, base = land ? -1.4 : -4.5; if (!land) { c.box(D * 2 + 1.6, 0.22, L * 0.9, 0x8d6f4c, [0, -0.5, -L * 0.04]); for (let i = 0; i < 5; i++) for (const e of [-1, 1]) c.rod([e * D, base, (i / 4 - 0.5) * L * 0.82], [e * D, -0.5, (i / 4 - 0.5) * L * 0.82], 0.2, 0x5a4632); }
-    for (let i = 0; i < 4; i++) for (const e of [-1, 1]) c.rod([e * (D - 0.2), -0.5, (i / 3 - 0.5) * L * 0.6], [e * B * 0.44, 0.7, (i / 3 - 0.5) * L * 0.6], 0.09, 0x94714a); for (let i = 0; i < 5; i++) c.box(0.3, 0.2, L * 0.3, 0xb58a58, [D + 0.5 - i * 0.02, -0.3 + (i % 3) * 0.22, -L * 0.2 + (i > 2 ? 0.4 : 0)]);
+    const c = new Kit(), D = B + .95;
+    for (const e of [-1, 1]) {
+      c.box(1.65, .3, L*.9, 0x8d6f4c, [e*D, .6, 0]);
+      for (let i = 0; i < 5; i++) {
+        const z = (i/4 - .5)*L*.82;
+        c.rod([e*D, -4.5, z], [e*D, .6, z], .2, 0x5a4632);
+      }
+    }
     const p = new THREE.Mesh(c.build(), this.wood); p.position.copy(f.position); p.rotation.y = at.r; p.castShadow = p.receiveShadow = true; this.scene.add(f, p);
-    return { job: {}, ship, frame: f, props: p, at, y, land, L, staging: D };
+    return { ship, frame: f, props: p, at, L, staging: D };
   }
 
   /** The way from a berth onto its pier and along to the quay. */

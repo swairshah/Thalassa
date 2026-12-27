@@ -39,11 +39,13 @@ export function berthsOf(m: GameMap, h: Harbour): Berth[] {
   return out;
 }
 
-/** Where the next ship takes shape: on the slip in front of the Shipyard, or for boats, on the beach beside the quay. `out` is where it floats free. */
-export function slipway(h: Harbour, role: Role, length: number): { x: number; z: number; r: number; out: Vec } {
+export interface LaunchSite extends Vec { r: number; berth?: Berth }
+
+/** Open water just beyond the yard, or beside the quay for small craft. */
+export function slipway(h: Harbour, role: Role, length: number): LaunchSite {
   const y = role === 'boat' ? undefined : h.plots.find((q) => q.what === 'yard' && h.works?.plot !== q);
-  if (y) return { ...at(y, y.r, 0, 3 + length / 2), r: y.r, out: at(y, y.r, 0, 17 + length / 2) };
-  const x = -quayWidth(h) / 2 - 5; return { ...at(h, h.dir, x, 2 + length * 0.3), r: h.dir, out: at(h, h.dir, x, 18 + length / 2) };
+  if (y) return { ...at(y, y.r, 0, 17 + length / 2), r: y.r };
+  return { ...at(h, h.dir, -quayWidth(h) / 2 - 5, 18 + length / 2), r: h.dir };
 }
 
 export const fits = (b: Berth, role: Role) => !b.small || role === 'boat';
