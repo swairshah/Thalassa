@@ -241,7 +241,21 @@ export class Runtime {
         return helm({ k: 'keep', target: t.id, dist: 24 });
       }
       case 'dock': {
-        const h = w.harbours[o.harbour];
+        let h = w.harbours[o.harbour];
+        if (o.unload && (!h || !w.canUnloadAt(s,h))) {
+          const fallback = w.unloadPort(s);
+          if (!fallback) {
+            if (s.faction === 1) w.emit({ k:'message',text:`${s.name}: no suitable dock. Cargo remains aboard.` });
+            if (h?.faction === s.faction && s.cargo?.kind === 'trade' && s.tradeFrom === h.id) {
+              delete o.unload;
+              return helm({k:'dock',harbour:h.id});
+            }
+            s.orders[0] = {k:'hold'};
+            return helm({k:'hold'});
+          }
+          h = fallback;
+          o.harbour = h.id;
+        }
         if (!h || h.faction !== s.faction || (!o.unload && s.docked && s.berth?.b.harbour === h.id && s.orders.length > 1)) return done();
         return helm({ k: 'dock', harbour: h.id });
       }
@@ -264,7 +278,7 @@ export class Runtime {
         return helm({ k: 'move', ...p, arrive: 6 });
       }
       case 'fish': {
-        // Gather until full, unload at the nearest dock, go back.
+        // Gather until full, unload at the preferred or nearest dock, go back.
         const bed = w.shoals.find((q) => q.id === o.shoal); if (!bed || s.grain || !civil(s.role)) return done();
         if (bed.fish <= 0 && !s.cargo) {
           if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: site depleted. Waiting for orders.` });
@@ -274,9 +288,10 @@ export class Runtime {
           if (s.faction === 1) w.emit({ k: 'message', text: `${s.name}: unload the hold first.` });
           return done();
         }
-        const full = s.cargo && (bed.fish <= 0 || s.cargo.kind !== bed.kind || space(w, s, bed.kind) <= 1e-6 || !!s.mem.landed), home = w.port(s.faction, bed);
-        if (full && !home) return helm({ k: 'hold' });
-        return helm(full && home ? { k: 'dock', harbour: home.id } : { k: 'fish', shoal: o.shoal });
+        const full = s.cargo && (bed.fish <= 0 || s.cargo.kind !== bed.kind || space(w, s, bed.kind) <= 1e-6 || !!s.mem.landed);
+        if (!full) return helm({ k:'fish',shoal:o.shoal });
+        const home = w.unloadPort(s);
+        return helm(home ? { k:'dock',harbour:home.id } : { k:'hold' });
       }
       case 'scout': {
         const contact = o.home && foe(s.cls.vision);
@@ -295,7 +310,8 @@ export class Runtime {
         return helm({ k: 'move', x: o.tx, z: o.tz!, arrive: 8 });
       }
       case 'trade': {
-        const to = w.harbours[o.harbour], home = w.port(s.faction, s); if (s.freight || to.outpost || !home || w.hostile(s.faction, to.faction)) return done();
+        const to = w.harbours[o.harbour], home = w.returnPort(s,s,false,to) ?? w.port(s.faction,s);
+        if (s.freight || to.outpost || !home || w.hostile(s.faction, to.faction)) return done();
         const here = s.berth?.stage === 2 ? s.berth.b.harbour : dist(s, to) < dist(s, home) ? to.id : home.id;
         return helm({ k: 'dock', harbour: !s.cargo ? here : s.cargo.kind !== 'trade' || s.tradeFrom === to.id ? home.id : to.id });
       }

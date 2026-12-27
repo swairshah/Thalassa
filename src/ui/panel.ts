@@ -28,7 +28,7 @@ function reconcile(parent: Node, next: Node) {
 }
 
 export function purpose(ship: Ship, passage: boolean) {
-  if (ship.grain) return 'Deliver sealed grain to Naxos';
+  if (ship.grain) return passage ? 'Deliver sealed grain to Naxos' : 'Deliver sealed grain across the islands';
   return {
     boat: 'Gather fish and amber',
     trader: 'Haul goods and supply forts',

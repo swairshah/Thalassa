@@ -10,6 +10,15 @@ function run(w: World, seconds: number) {
   for (let i = 0; i < seconds * 20 && !w.over; i++) w.step();
 }
 
+test('Workshop speed also shortens the Salt Passage convoy estimate', () => {
+  const w = game(), route = w.passage!, s = route.available[0];
+  const initial = route.speed(s,0), eta = route.preview([s],'north').seconds;
+  w.harbours[0].workshop = 1;
+  expect(w.craft(1,'speed')).toBe(true);
+  expect(route.speed(s,0)).toBeCloseTo(initial*1.06);
+  expect(route.preview([s],'north').seconds).toBeLessThan(eta);
+});
+
 test('Paros spends only landed goods; fitted hulls wait for a clear launch', () => {
   const w = game(), home = w.harbours[0], r = w.realms[1];
   w.step();

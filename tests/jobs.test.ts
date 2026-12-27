@@ -8,6 +8,45 @@ const start = () => { const w = startMission(MISSIONS.find((m) => m.id === 'cycl
 const box = (x: number, z: number, r: number) => [{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }];
 
 describe('jobs given by hand', () => {
+  test('a preferred dock persists through partial unloading and future harvests for that ship only', () => {
+    const {w,home} = start(), away = w.harbours[2];
+    away.faction = 1;
+    away.stores = {fish:0,amber:0};
+    const s = w.spawn('boat',1,home.dock), other = w.spawn('boat',1,home.dock);
+    s.cargo = {kind:'amber',amount:10};
+    expect(w.unloadPort(s)).toBe(home);
+    expect(w.orderUnload(s,away)).toBe(true);
+    expect(w.returnPort(other)).toBe(home);
+    for (let i=0;i<2400 && s.cargo;i++) w.step();
+    expect(away.stores.amber).toBe(10);
+    expect(s.orders).toEqual([{k:'hold'}]);
+    expect(s.unloadAt).toBe(away.id);
+    const bed = w.shoals[0];
+    s.berth = null; s.docked = false;
+    Object.assign(s,home.dock);
+    s.cargo = {kind:bed.kind,amount:w.hold(s)};
+    w.order([s.id],()=>({k:'fish',shoal:bed.id}));
+    for (let i=0;i<5;i++) w.step();
+    expect(s.helm?.v).toMatchObject({k:'dock',harbour:away.id});
+    expect(w.orderUnload(s)).toBe(true);
+    expect(s.unloadAt).toBeUndefined();
+    expect(w.unloadPort(s)).toBe(home);
+  });
+  test('a lost or invalid port never takes cargo or changes the saved preference', () => {
+    const {w,home} = start(), other = w.harbours[2], s = w.spawn('trader',1,home.dock);
+    other.faction = 1;
+    s.cargo = {kind:'trade',amount:1}; s.tradeFrom = home.id;
+    expect(w.orderUnload(s,other)).toBe(true);
+    expect(w.orderUnload(s,home)).toBe(false);
+    expect(s.unloadAt).toBe(other.id);
+    other.faction = 2;
+    expect(w.unloadPort(s)).toBeUndefined();
+    s.cargo = {kind:'fish',amount:8};
+    for (let i=0;i<5;i++) w.step();
+    expect(s.helm?.v).toMatchObject({k:'dock',harbour:home.id});
+    w['capture'](s,w.spawn('boarder',2,s));
+    expect(s.unloadAt).toBeUndefined();
+  });
   test.each(['amber','fish'] as const)('return a partial %s harvest and mixed freight, then wait', kind => {
     const { w, home } = start(), s = w.spawn('trader',1,home.dock);
     s.cargo = { kind, amount: 14.75 };

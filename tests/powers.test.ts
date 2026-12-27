@@ -107,6 +107,30 @@ test('shield blocks projectiles only on the chosen ship, tower or town and expir
   expect(tower.fortHp).toBeDefined();
 });
 
+test('Workshop speed levels improve current, future and formation sailing, but not the enemy', () => {
+  const {w,h,realm} = battle();
+  const first = w.spawn('ram',1,{x:-410,z:50});
+  h.workshop = 0;
+  expect(w.canCraft(1,'speed')).toMatch(/Workshop/);
+  h.workshop = 1; h.smithy = 0;
+  const before = realm.amber;
+  expect(w.craft(1,'speed')).toBe(true);
+  expect(realm.amber).toBe(before-180);
+  w.wind.strength = 0;
+  const second = w.spawn('ram',1,{x:-410,z:-100});
+  second.speedCap = second.cls.speed;
+  const foe = w.spawn('ram',2,{x:-410,z:-250});
+  for (const s of [first,second,foe]) {
+    s.helm = {by:'test',v:{k:'steer',heading:0,throttle:1}};
+    for (let i=0; i<80; i++) w['stepShip'](s);
+    expect(s.speed).toBeCloseTo(s.cls.speed*(s.faction === 1 ? 1.06 : 1));
+  }
+  expect(w.craft(1,'speed')).toBe(true);
+  expect(w.craft(1,'speed')).toBe(true);
+  expect(w.speedFactor(1)).toBeCloseTo(1.18);
+  expect(w.craft(1,'speed')).toBe(false);
+});
+
 test('Workshop research applies to existing and future hulls and unlocks siege equipment', () => {
   const {w,h,realm,barge,tower} = battle();
   expect(w.canBuild(1,h,'siege')).toMatch(/Siegecraft/);

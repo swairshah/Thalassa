@@ -12,7 +12,7 @@ export const CLASSES: Record<Role, ShipClass> = {
   },
   scout: {
     role: 'scout', name: 'Pentekonter', plural: 'Scouts', blurb: 'Fast eyes of the fleet. Outruns everything, fights nothing.',
-    hull: 95, crew: 14, speed: 17.5, turn: 1.15, accel: 6, length: 13, vision: 165, ram: 0, boarding: 0.6,
+    hull: 95, crew: 14, speed: 20.5, turn: 1.15, accel: 7, length: 13, vision: 165, ram: 0, boarding: 0.6,
     weapons: [W({ kind: 'arrows', range: 46, reload: 2.6, hull: 3, crew: 1.1, volley: 6 })],
     amber: 120, fish: 40, time: 14, yard: 0,
   },
@@ -84,8 +84,8 @@ export const BUILDINGS: Record<Building, BuildingDef> = {
   moorage: { name: 'Moorage', max: 3, cost: [price(120), price(240), price(400)], time: 14, blurb: 'Covered slips along the quay.', gives: 'Room for 4 more ships, and more ships repair at once.' },
   yard: { name: 'Shipyard', max: 2, cost: [price(180), price(480)], time: 20, blurb: 'Where warships are laid down.', gives: 'Builds triremes and marine galleys. Improve it into a Dock for the flagship, faster building and bigger merchant holds.' },
   market: { name: 'Market', max: 3, cost: [price(140), price(280), price(460)], time: 14, blurb: 'Stalls for merchants from every island.', gives: 'Sell nearby ships and stored weapons for 50%, 60% or 70% of their value. Buy fish and improve trade.' },
-  workshop: { name: 'Workshop', max: 1, cost: [price(250)], time: 22, needs: ['yard'], blurb: 'Timber, sinew and engineers.', gives: 'Research armour, rams and siege engines. Build weapons for ships and forts.' },
-  smithy: { name: 'Smithy', max: 1, cost: [price(240)], time: 22, needs: ['yard'], blurb: 'Bronze for hulls and beaks.', gives: 'Improve fleet speed and unlock the Temple of War.' },
+  workshop: { name: 'Workshop', max: 1, cost: [price(250)], time: 22, needs: ['yard'], blurb: 'Timber, sinew and engineers.', gives: 'Research speed, armour, rams and siege engines. Build weapons for ships and forts.' },
+  smithy: { name: 'Smithy', max: 1, cost: [price(240)], time: 22, needs: ['yard'], blurb: 'Bronze for hulls and beaks.', gives: 'Unlock the Temple of War in a Town.' },
   tower: { name: 'Fortress', max: 4, cost: [price(180), price(300), price(470), price(690)], time: 24, blurb: 'Walls and catapults over the harbour.', gives: 'Stronger walls, a larger garrison and faster shots.' },
   sea: { name: 'Temple of the Sea', max: 1, cost: [price(410)], time: 30, needs: ['hall', 'workshop'], blurb: 'Command the wind and tides.', gives: 'Learn Fair Wind, Mending Tide and Wrath of the Sea.' },
   war: { name: 'Temple of War', max: 1, cost: [price(430)], time: 30, needs: ['hall', 'smithy'], blurb: 'Offerings in amber, answered in battle.', gives: 'Learn Power of Fire to unlock Fire Siphons, or study Ammunition Shield and War Cry.' },
@@ -107,7 +107,6 @@ export const CRAFTS: Record<Craft, { name: string; max: number; cost: Price[]; b
   siegecraft: { name: 'Siegecraft', max: 1, cost: [price(480)], blurb: 'Unlock Siege Ships at the Shipyard, heavy catapults for forts and quicklime for ship catapults.' },
 };
 /** Which building sells each craft. */
-export const CRAFT_AT: Record<Craft, Building> = { armour: 'workshop', speed: 'smithy', ram: 'workshop', power: 'workshop', range: 'workshop', siegecraft: 'workshop' };
 export const GEAR: Record<Gear, { name: string; cost: Price; blurb: string; weapon: WeaponDef }> = {
   scorpion: { name: 'Scorpion', cost: price(100), blurb: 'Fast bolts that thin out a crew.', weapon: W({ kind: 'bolt', range: 64, reload: 2.8, hull: 8, crew: 2.2, speed: 80, splash: 4 }) },
   catapult: { name: 'Catapult', cost: price(175), blurb: 'Heavy stones that break hulls and walls from afar.', weapon: W({ kind: 'stone', range: 90, min: 24, reload: 7, hull: 24, crew: 1.2, speed: 38, splash: 7 }) },

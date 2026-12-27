@@ -17,6 +17,11 @@ export default {
     const have = (role) => world.fleet.role(role).length + queued.filter((q) => q === role).length;
     const home = realm.harbours.find((h) => h.capital) ?? realm.harbours[0];
     if (!home) return;
+    if (world.grainRoute && home.yard && have('ram') + have('boarder') < 2 &&
+        world.time >= (mem.nextHull ?? 0) && realm.build(have('ram') ? 'boarder' : 'ram')) {
+      mem.nextHull = world.time + params.pace;
+      return;
+    }
     if (have('boat') < 4 && realm.build('boat')) return;
     if (have('trader') < params.traders && realm.build('trader')) return;
     const town = [['yard', 60], ['workshop', 200], ['market', 260], ['smithy', 320], ['hall', 400], ['sea', 480], ['war', 640]];
@@ -31,7 +36,7 @@ export default {
   },
 
   squad(group, { world, mem, params }) {
-    const army = group.warships.without(group.scouts);
+    let army = group.warships.without(group.scouts);
     const ports = world.harbours;
     const home = ports.find((h) => h.mine && h.capital) ?? ports.find((h) => h.mine);
 
@@ -39,6 +44,26 @@ export default {
     const alarm = ports.find((h) => h.mine && (h.underAttack || world.enemies.warships.within(h, 130).length));
     const invaders = alarm ? world.enemies.warships.within(alarm, 190) : null;
     if (alarm && invaders.length) return this.fight(army, invaders, world);
+
+    // The destination is public. The merchant itself must be sighted.
+    const gate = world.grainRoute;
+    if (gate) {
+      const grain = world.enemies.traders.find(s => s.grain);
+      const patrol = group.warships.above(0.35).by(s => s.distanceTo(gate)).slice(0, 3);
+      for (const s of patrol) {
+        if (grain) {
+          if (s.role === 'boarder' && s.marines > grain.marines) s.board(grain);
+          else if (s.role === 'ram' && s.ramReady) s.ram(grain);
+          else s.engage(grain);
+        } else {
+          const enemy = world.enemies.warships.within(s, 85).nearest(s);
+          if (enemy) s.engage(enemy);
+          else s.moveTo(gate, { arrive: 20 });
+        }
+      }
+      group = group.without(patrol);
+      army = army.without(patrol);
+    }
 
     // Commit once strong enough, and call it off when the fleet is spent.
     if (mem.goal === undefined && army.strength >= params.mass) {

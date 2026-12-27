@@ -90,6 +90,7 @@ export interface Ship {
   px: number; pz: number; ph: number;
   throttle: number;
   turnRate?: number;
+  passing?: { ship: number; side: number; until: number };
   landing?: Vec & { bed: number };
   hull: number; maxHull: number;
   crew: number; maxCrew: number;
@@ -123,6 +124,8 @@ export interface Ship {
   lastHitBy: number;
   kills: number;
   cargo: { kind: Good | 'trade'; amount: number } | null;
+  /** Return here after harvesting unless the quay can no longer receive the cargo. */
+  unloadAt?: number;
   /** Manually loaded goods stay aboard until the player unloads them. */
   freight?: Partial<Record<Supply, number>>;
   handling?: { kind: Supply; load: boolean; until: number; harbour: number };
@@ -134,7 +137,7 @@ export interface Ship {
   /** Where the ship is tying up: 0 on the way, 1 sliding in, 2 tied, 3 backing out. */
   berth: { b: Berth; stage: 0 | 1 | 2 | 3; t: number } | null;
   /** Where the ship last made headway. If it stops getting anywhere, it squeezes past others until `free`. */
-  way: { x: number; z: number; t: number; free: number };
+  way: { x: number; z: number; t: number; free: number; detour?: Vec };
   /** Fortune in the boarding under way. */
   luck: number;
   gear: Gear | null;

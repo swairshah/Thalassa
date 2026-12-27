@@ -11,7 +11,7 @@ export function magazine(h: Harbour) {
   return MAGAZINE + size * BATCH + (h.yard > 1 ? BATCH : 0);
 }
 export function lowStock(h: Harbour) {
-  return !!h.tower && h.faction === 1 && (h.shot ?? 0) <= magazine(h) / 4;
+  return !!h.tower && (h.faction === 1 || h.faction === 2) && (h.shot ?? 0) <= magazine(h) / 4;
 }
 
 export function aboard(s: Ship, kind: Supply) {
@@ -45,7 +45,7 @@ export function transferable(w: World, s: Ship, h: Harbour, kind: Supply, load: 
   return Math.max(0, load || kind === 'shot' ? Math.floor(n) : n);
 }
 
-export function transfer(w: World, s: Ship, h: Harbour, kind: Supply, load: boolean, limit: number) {
+export function transfer(w: World, s: Ship, h: Harbour, kind: Supply, load: boolean, limit: number, manual = true) {
   if (!supplies.includes(kind) || !(limit > 0) || !Number.isInteger(limit)) return 0;
   const n = Math.min(limit, transferable(w, s, h, kind, load));
   if (n <= 0) return 0;
@@ -69,7 +69,7 @@ export function transfer(w: World, s: Ship, h: Harbour, kind: Supply, load: bool
   delete s.mem.landed;
   s.handling = { kind, load, until: w.time + 3, harbour: h.id };
   // A manual handoff takes control from a repeating gather/trade job.
-  if (s.orders[0]?.k !== 'dock') w.order([s.id], () => ({ k: 'dock', harbour: h.id }));
+  if (manual && s.orders[0]?.k !== 'dock') w.order([s.id], () => ({ k: 'dock', harbour: h.id }));
   return n;
 }
 

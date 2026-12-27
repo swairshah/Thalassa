@@ -23,6 +23,8 @@ test.each([0,1])('a Fire Siphon closes to the wall of Rival tower %i', index => 
 test('a siege order silences the chosen tower without damaging its neighbour', () => {
   const w = game(), h = w.harbours.find(h => h.tower === 3)!;
   const [other,chosen] = forts(h);
+  // Isolate tower damage from exhaustion of the shared magazine.
+  h.shot = 100;
   const before = w.enemyFort(h,other.id)!;
   const ship = w.spawn('bomber',1,w.landing(h,2));
   ship.hull = ship.maxHull = 4000;

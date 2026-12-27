@@ -1,4 +1,5 @@
 import { passage } from './passage';
+import { CROSSINGS, Cyclades, GRAIN_FISH } from './cyclades';
 import { civil } from './defs';
 import type { Runtime } from '../doctrine/runtime';
 import type { MapDef } from './map';
@@ -24,6 +25,8 @@ const warships = (w: World, f: FactionId) => w.fleet(f).filter((s) => !civil(s.r
 /** The last stragglers give up instead of being chased across the map. */
 const routed = (w: World) => { const foe = w.fleet(2).length; return !foe || (foe <= 2 && warships(w, 1).length >= foe * 3); };
 const since = new WeakMap<World, { bare: number; raid: number; next: number; band: number[] }>();
+const dominance = (w: World) => w.time - (since.get(w)?.bare ?? w.time) > 45 &&
+  w.harbours.filter(h => h.faction === 1).length >= 4 && warships(w,1).length >= 8;
 
 const group = (w: World, f: FactionId, at: Vec, face: number, roles: Role[]) => {
   const ships = roles.map((r) => w.spawn(r, f, at, face));
@@ -82,7 +85,7 @@ export const MISSIONS: Mission[] = [
   passage,
   {
     id: 'cyclades', title: 'War for the Cyclades', kicker: 'Full campaign map', sky: 'morning',
-    brief: 'Start with one shipload of settlers and an empty coast. Raise a town, build a fleet, and in time carry the war to Halikarnassos.',
+    brief: `Take Halikarnassos, destroy Persia’s fleet and hold four ports, or keep your home town and escort ${CROSSINGS} grain shipments across the islands. Persian forts depend on ammunition merchants.`,
     map: {
       seed: 5,
       islands: [
@@ -107,6 +110,7 @@ export const MISSIONS: Mission[] = [
       chests: [{ x: -40, z: 380 }, { x: -120, z: 170 }, { x: -260, z: 130 }, { x: 60, z: 20 }, { x: -60, z: -30 }, { x: 440, z: 180 }, { x: -440, z: -100 }],
     },
     setup(w, r) {
+      w.cyclades = new Cyclades(w);
       const crew = group(w, 1, SHORE, 0.6, ['trader', 'boat', 'boat']); crew[0].name = 'Settlers'; for (const q of crew) q.orders = [{ k: 'hold' }];
       const en = w.harbours[0].dock;
       group(w, 2, { x: en.x - 50, z: en.z + 20 }, -1.7, ['boat', 'boat', 'trader', 'scout']);
@@ -117,6 +121,7 @@ export const MISSIONS: Mission[] = [
       mind(r, 2, 'persian-admiral', { traders: 2, mass: 20, pace: 62, peace: 420 }); mind(r, 3, 'raiders', { rest: 780, pack: 4 }); r.assign('kraken-mind', { faction: 4, params: { wakes: 600 } });
     },
     tick(w) {
+      w.cyclades!.tick();
       const s = since.get(w) ?? { bare: w.time, raid: 0, next: 0, band: [] }; since.set(w, s); if (warships(w, 2).length || w.time < 480) s.bare = w.time;
       const h = w.harbours.find((q) => q.faction === 1 && q.hq), mine = warships(w, 1).length;
       // Lone pirates come for your boats once you can answer them, each a little bolder than the last.
@@ -132,12 +137,14 @@ export const MISSIONS: Mission[] = [
     },
     objectives: (w) => [
       { text: 'Found a settlement', done: w.harbours.some((h) => h.faction === 1) },
-      { text: 'Capture Halikarnassos', done: w.harbours[0].faction === 1 },
-      { text: 'Hold four harbours', done: w.harbours.filter((h) => h.faction === 1).length >= 4, progress: `${w.harbours.filter((h) => h.faction === 1).length}/4` },
-      { text: 'Silence the raiders at Gull Rock', done: w.harbours[1].faction !== 3 },
+      { text: 'Win by capturing Halikarnassos', done: w.harbours[0].faction === 1 },
+      { text: 'Or hold four harbours and eight warships with no Persian warships for 45s after 8:00', done: dominance(w), progress: `${w.harbours.filter(h => h.faction === 1).length}/4 ports · ${warships(w,1).length}/8 ships` },
+      { text: `Or hold ${w.cyclades!.home?.name ?? 'home'} and deliver grain to the ${w.cyclades!.gate ? w.cyclades!.destination : 'far passage'}. Dispatch empty merchants from your home Town for ${GRAIN_FISH} fish each.`, done:w.cyclades!.won, progress:w.cyclades!.report },
+      { text: 'Optional: silence the raiders at Gull Rock', done: w.harbours[1].faction !== 3 },
     ],
     outcome: (w) => w.harbours[0].faction === 1 ? { won: true, text: 'Halikarnassos has fallen. The islands are free, and they owe you a statue.' }
-      : w.time - (since.get(w)?.bare ?? w.time) > 45 && w.harbours.filter((h) => h.faction === 1).length >= 4 && warships(w, 1).length >= 8 ? { won: true, text: 'Persia has no fleet left to fight with. Halikarnassos opens its gates.' }
+      : w.cyclades!.won ? { won:true, text:'The grain route is open. The islands can feed themselves again.' }
+      : dominance(w) ? { won: true, text: 'Persia has no fleet left to fight with. Halikarnassos opens its gates.' }
       : !w.harbours.some((h) => h.faction === 1) && !w.fleet(1).some((q) => civil(q.role)) ? { won: false, text: 'Your last harbour burns, and there is nobody left to found another.' } : null,
   },
   {

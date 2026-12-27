@@ -3,19 +3,94 @@ import { Game } from '../src/ui/game';
 import { Runtime } from '../src/doctrine/runtime';
 import { MISSIONS, startMission } from '../src/sim/missions';
 import { forts } from '../src/sim/artillery';
+import { grainOrders } from '../src/ui/cargo';
+import { found } from './settle';
 
-test('1× advances one game second in five real seconds; speed and pause scale the same clock', () => {
+test('Cyclades gives a docked merchant a grain route and hides unseen ammunition counts', () => {
+  const rt = new Runtime(), w = startMission(MISSIONS.find(m => m.id === 'cyclades')!,rt,7);
+  const home = found(w), s = w.fleet(1).find(s => s.role === 'trader')!;
+  w.step();
+  const game: Game = Object.assign(Object.create(Game.prototype), {
+    w,rt,port:null,sel:new Set([s.id]),say:vi.fn(),audio:{play:vi.fn()},
+  });
+  expect(grainOrders(w,s)).toBe('');
+  home.hall = 1;
+  expect(grainOrders(w,s)).toContain('Send grain');
+  game['act']('dispatchGrain',{id:String(s.id)});
+  expect(grainOrders(w,s)).toContain('Sail to the passage');
+  expect(grainOrders(w,s)).not.toContain('Send grain');
+  expect(w.cyclades!.convoy).toBe(s);
+  const fort = w.harbours[0], p = forts(fort)[0];
+  expect(game['fortInfo'](fort,p.id)).toBe('');
+  w.realms[1].visible.fill(1);
+  expect(game['fortInfo'](fort,p.id)).toContain(`${fort.shot} shots`);
+  fort.shot = 0;
+  expect(game['fortInfo'](fort,p.id)).toContain('Out of ammunition');
+});
+
+test('Unload lists friendly ports without ordering; a dock click or picker choice sets the return port', () => {
+  const rt = new Runtime(), w = startMission(MISSIONS.find(m => m.id === 'cyclades')!,rt,7);
+  const home = found(w), away = w.harbours[2], s = w.fleet(1).find(s => s.role === 'boat')!;
+  away.faction = 1;
+  s.cargo = {kind:'fish',amount:10};
+  const game: Game = Object.assign(Object.create(Game.prototype), {
+    w,rt,port:null,sel:new Set([s.id]),say:vi.fn(),audio:{play:vi.fn()},ping:vi.fn(),
+    siteAt:()=>undefined,treasureAt:()=>undefined,under:()=>undefined,view:{ground:()=>away},
+    setMode:(m:Game['mode'])=>{game.mode=m;},
+  });
+  vi.stubGlobal('document',{getElementById:()=>({scrollTop:0})});
+  try {
+    const initial = s.orders;
+    game['act']('unload',{});
+    const html = game['crew']([s]);
+    expect(html).toContain('Nearest dock');
+    expect(html).toContain(away.name);
+    expect(html).not.toContain(w.harbours[0].name);
+    expect(s.orders).toBe(initial);
+    game['act']('deliver',{id:String(home.id)});
+    expect(s.unloadAt).toBe(home.id);
+    game['intent'](1,1,true)!.run(false);
+    expect(s.unloadAt).toBe(away.id);
+    expect(s.orders).toEqual([{k:'dock',harbour:away.id,unload:true}]);
+    game['act']('unload',{});
+    game['act']('deliver',{id:'auto'});
+    expect(s.unloadAt).toBeUndefined();
+    expect(s.orders[0]).toMatchObject({k:'dock',harbour:home.id,unload:true});
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test('right-clicking the trade origin repairs the merchant without selling or changing its preferred dock', () => {
+  const rt = new Runtime(), w = startMission(MISSIONS.find(m => m.id === 'cyclades')!,rt,7);
+  const home = found(w), s = w.spawn('trader',1,home.dock);
+  const game: Game = Object.assign(Object.create(Game.prototype), {
+    w,rt,port:null,sel:new Set([s.id]),say:vi.fn(),audio:{play:vi.fn()},ping:vi.fn(),
+    siteAt:()=>undefined,treasureAt:()=>undefined,under:()=>undefined,view:{ground:()=>home},
+  });
+  w.harbours[2].faction = 1;
+  s.unloadAt = 2;
+  s.hull = s.maxHull/2;
+  s.cargo = {kind:'trade',amount:1}; s.tradeFrom = home.id;
+  s.orders = [{k:'move',x:200,z:200}];
+  game['intent'](1,1,true)!.run(false);
+  for (let i=0;i<1800 && s.hull < .99*s.maxHull;i++) w.step();
+  expect(s.hull).toBeGreaterThan(.98*s.maxHull);
+  expect(s.cargo?.kind).toBe('trade');
+  expect(s.unloadAt).toBe(2);
+  expect(w.realms[1].earned).toBe(0);
+});
+
+test('1× advances 1.1 game seconds in five real seconds; speed and pause scale the same clock', () => {
   const step = vi.fn();
   const game: Game = Object.assign(Object.create(Game.prototype), {
     w:{step}, rt:new Runtime(), port:null, playing:true, speed:1, paused:false, acc:0,
   });
-  for (const speed of [1,2,4,8]) {
+  for (const speed of [.5,1,2,4,8]) {
     step.mockClear();
     game['act']('speed',{v:String(speed)});
     for (let i = 0; i < 100; i++) game['advance'](.05);
     game['act']('pause',{});
     expect(game['advance'](.1)).toBe(0);
-    expect(step).toHaveBeenCalledTimes(20*speed);
+    expect(step).toHaveBeenCalledTimes(22*speed);
   }
 });
 
@@ -58,6 +133,10 @@ test('temple panels separate learning from casting and the Workshop offers resea
   game['act']('learn',{v:'fire'});
   expect(panel('war')).toContain('Cast · Y');
   expect(panel('workshop')).toContain('Siegecraft');
+  expect(panel('workshop')).toContain('Long oars');
+  game['act']('craft',{v:'speed'});
+  expect(panel('workshop')).toContain('Speed · +6%');
+  expect(panel('smithy')).not.toContain('data-v="speed"');
 });
 
 test('resource bars shrink proportionally without counts and treasure orders have no preview', () => {
